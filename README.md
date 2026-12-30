@@ -8,6 +8,7 @@ A home-built hardware security module on the RP2350/RP2354A, with ML-DSA-65 cert
 
 | Path | Contents |
 | --- | --- |
+| [diagrams/](diagrams/) | **Start here to use it.** Block schematics, and a diagram with commands for each process: root CA, intermediate CA, PKCS#11, backup, updates |
 | [yubikeys-and-lab-hsm.md](yubikeys-and-lab-hsm.md) | Choosing YubiKeys and an HSM for the lab |
 | [diy-pqc-hsm.md](diy-pqc-hsm.md) | Overview of building your own |
 | [product/](product/) | Specification, security policy, provisioning and recovery |
