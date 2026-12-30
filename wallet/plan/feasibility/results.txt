@@ -1,0 +1,11 @@
+2-of-3 inputs= 1 psbt=935 without_prev_tx=795 accepted=true one_short_refused=true swapped_output_refused=true
+2-of-3 inputs= 2 psbt=1463 without_prev_tx=1183 accepted=true one_short_refused=true swapped_output_refused=true
+2-of-3 inputs= 5 psbt=3049 without_prev_tx=2349 accepted=true one_short_refused=true swapped_output_refused=true
+2-of-3 inputs=10 psbt=5689 without_prev_tx=4289 accepted=true one_short_refused=true swapped_output_refused=true
+2-of-3 inputs=20 psbt=10969 without_prev_tx=8169 accepted=true one_short_refused=true swapped_output_refused=true
+3-of-5 inputs= 1 psbt=1327 without_prev_tx=1187 accepted=true one_short_refused=true swapped_output_refused=true
+3-of-5 inputs= 2 psbt=2051 without_prev_tx=1771 accepted=true one_short_refused=true swapped_output_refused=true
+3-of-5 inputs= 5 psbt=4225 without_prev_tx=3525 accepted=true one_short_refused=true swapped_output_refused=true
+3-of-5 inputs=10 psbt=7845 without_prev_tx=6445 accepted=true one_short_refused=true swapped_output_refused=true
+3-of-5 inputs=20 psbt=15085 without_prev_tx=12285 accepted=true one_short_refused=true swapped_output_refused=true
+signatures=190 high_S=0
