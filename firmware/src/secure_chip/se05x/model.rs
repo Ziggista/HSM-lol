@@ -838,15 +838,20 @@ fn serve() {
     let _ = std::fs::remove_file(&path);
     let l = std::os::unix::net::UnixListener::bind(&path).unwrap();
     let mut m = Model::new();
-    // One connection for each run; the objects stay.
-    for _ in 0..std::env::var("SE05X_RUNS").unwrap().parse().unwrap() {
+    // One connection for each run; the objects stay.  For ever, unless told.
+    let runs = std::env::var("SE05X_RUNS").map_or(u32::MAX, |n| n.parse().unwrap());
+    for _ in 0..runs {
         let (mut s, _) = l.accept().unwrap();
         m.power_cycle();
         let mut h = [0u8; 3];
         while s.read_exact(&mut h).is_ok() {
             let mut b = std::vec![0u8; u16::from_be_bytes([h[1], h[2]]) as usize];
             let mut a = Vec::new();
-            if h[0] == b'W' {
+            if h[0] == b'Z' {
+                // The reset pin.
+                m.power_cycle();
+                a.push(0);
+            } else if h[0] == b'W' {
                 s.read_exact(&mut b).unwrap();
                 a.push(u8::from(m.write(&b).is_err()));
             } else {

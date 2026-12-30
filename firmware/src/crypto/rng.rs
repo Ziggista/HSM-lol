@@ -124,15 +124,15 @@ fn noise(health: &mut HealthTests, out: &mut [u8]) -> Result<(), CryptoError> {
 }
 
 impl State {
-    fn reseed(&mut self) -> Result<(), CryptoError> {
-        let r = self.try_reseed();
+    fn reseed(&mut self, extra: &[u8]) -> Result<(), CryptoError> {
+        let r = self.try_reseed(extra);
         if r.is_err() {
             self.drbg = None;
         }
         r
     }
 
-    fn try_reseed(&mut self) -> Result<(), CryptoError> {
+    fn try_reseed(&mut self, extra: &[u8]) -> Result<(), CryptoError> {
         if !self.started {
             let mut discard = [0u8; BLOCK_LEN];
             for _ in 0..STARTUP_BYTES / BLOCK_LEN {
@@ -144,13 +144,13 @@ impl State {
         let mut seed = Zeroizing::new([0u8; SEED_LEN]);
         noise(&mut self.health, &mut seed[..])?;
         match self.drbg.as_mut() {
-            Some(d) => d.reseed(&[&seed[..]]),
+            Some(d) => d.reseed(&[&seed[..], extra]),
             None => {
                 // The chip ID as personalization string.
                 let id = embassy_rp::otp::get_chipid()
                     .unwrap_or_default()
                     .to_le_bytes();
-                self.drbg = Some(HmacDrbg::new(&[&seed[..], b"pico2hsm", &id]));
+                self.drbg = Some(HmacDrbg::new(&[&seed[..], b"pico2hsm", &id, extra]));
             }
         }
         self.requests = 0;
@@ -163,7 +163,7 @@ pub fn fill_random(buf: &mut [u8]) -> Result<(), CryptoError> {
     buf.fill(0);
     with_state(|s| {
         if s.drbg.is_none() || s.requests >= RESEED_INTERVAL {
-            s.reseed()?;
+            s.reseed(&[])?;
         }
         s.requests += 1;
         s.drbg
@@ -192,5 +192,11 @@ pub fn fill_or_reset(buf: &mut [u8]) {
 
 /// Reseed now.
 pub fn reseed() -> Result<(), CryptoError> {
-    with_state(State::reseed)
+    reseed_with(&[])
+}
+
+/// Reseed now, with bytes from another source as well.  They can't make
+/// the generator worse, whatever they are, and no entropy is claimed.
+pub fn reseed_with(extra: &[u8]) -> Result<(), CryptoError> {
+    with_state(|s| s.reseed(extra))
 }

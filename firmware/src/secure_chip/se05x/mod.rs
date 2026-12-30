@@ -49,6 +49,22 @@ const FACTORY_KEYS: Keys = Keys {
     dek: *b"\xB0\xE6\xA5\x69\x7D\xBD\x92\x92\x43\xA4\x82\xCF\x9E\x4D\x65\x22",
 };
 
+/// This board's link keys and its part of every PIN key, all from the
+/// storage master key, and so from the fuses.
+pub fn board_secrets(smk: &[u8; 32]) -> (Keys, Zeroizing<[u8; 32]>) {
+    let mut k = Zeroizing::new([0u8; 80]);
+    hkdf::Hkdf::<sha2::Sha256>::new(Some(b"pico2hsm-secure-chip"), smk)
+        .expand(b"SE05x link keys, PIN secret", &mut k[..])
+        .expect("80 bytes are not too many");
+    let mut keys = Keys::default();
+    keys.enc.copy_from_slice(&k[..16]);
+    keys.mac.copy_from_slice(&k[16..32]);
+    keys.dek.copy_from_slice(&k[32..48]);
+    let mut pin = Zeroizing::new([0u8; 32]);
+    pin.copy_from_slice(&k[48..]);
+    (keys, pin)
+}
+
 /// No frame, or a bad one.
 #[derive(Debug)]
 pub struct NoAnswer;
