@@ -54,6 +54,10 @@ put_bundle() { # repo, branch, folder, who
   sha=$(git -C "$1" rev-parse "$2"); mkdir -p "$dir"
   name="$(date -u +%Y%m%dT%H%M%SZ)-$4-${sha:0:10}.bundle"; tmp=$(mktemp)
   git -C "$1" bundle create -q "$tmp" "refs/heads/$2"
+  # Prove it restores on its own before relying on it.
+  local try; try=$(mktemp -d)
+  git clone -q --bare "$tmp" "$try/r" 2>/dev/null || { rm -rf "$try" "$tmp"; die "the bundle does not restore, so it was not saved"; }
+  rm -rf "$try"
   cp "$tmp" "$dir/$name.part"; cmp -s "$tmp" "$dir/$name.part" || die "copy to $dir did not match, try again"
   mv "$dir/$name.part" "$dir/$name"; rm -f "$tmp"
   echo "saved $name"
@@ -113,6 +117,7 @@ firmware() {
   local who=$1 co=$2 br=${3:-} last old; [ -d "$co" ] || usage
   br=${br:-$(git -C "$co" symbolic-ref --short HEAD)}
   git -C "$co" rev-parse -q --verify "refs/heads/$br" >/dev/null || die "no branch $br in $co"
+  [ "$(git -C "$co" rev-parse --is-shallow-repository)" = false ] || die "$co is a shallow clone, so its history is incomplete. Run: git -C $co fetch --unshallow <pico2hsm remote>"
   git -C "$co" merge-base --is-ancestor $UPSTREAM "$br" || die "$br does not contain pico2hsm ${UPSTREAM:0:7}"
   scan "$co" log -m -p "$UPSTREAM..$br" || exit 1
   last=$(ls "$STORE"/bundles/firmware/*.bundle 2>/dev/null | sort | tail -1 || true)
