@@ -1,5 +1,7 @@
 # pico2hsm-wallet
 
+> **Shelved on 30 December 2026.** This work lives only on the branch `claude/project-thread-2lz14o`. It isn't in the `firmware` branch or in any release, and nobody is working on it. [plan/README.md](plan/README.md) says where it stands and how to pick it up.
+
 Reads a Bitcoin PSBT and decides whether this device may sign it, as one signer of a P2WSH multisig wallet (2-of-2 up to 5-of-5). **Test networks only, never tried on a real board, and not independently reviewed.**
 
 The crate never sees a private key. It returns what to show on the screen and, once the user has approved that, the hashes to sign. `src/lib.rs` lists the steps, and `src/session.rs` takes them one message at a time.
@@ -27,7 +29,7 @@ cargo test --target x86_64-unknown-linux-gnu
 
 These run the real firmware image: both cores, USB, storage, the screen's pins and both buttons. They are skipped unless asked for.
 
-1. Take [rp2350sim](https://github.com/akhenakh/rp2350sim) at commit `1587281`, apply `mldsa-firmware/emulator/rp2350sim-smartcard.patch` and then `bitcoin-multisig/emulator/rp2350sim-screen.patch` (both in `pki-lab` on the `main` branch), and build `./cmd/hsmsim`.
+1. Take [rp2350sim](https://github.com/akhenakh/rp2350sim) at commit `1587281`, apply `pki-lab/mldsa-firmware/emulator/rp2350sim-smartcard.patch` from the `main` branch and then `plan/emulator/rp2350sim-screen.patch` from this folder, and build `./cmd/hsmsim`.
 2. Build and lay out a test image, from the top folder:
 
 ```sh
@@ -45,3 +47,13 @@ cd wallet/check
 HSMSIM=/path/hsmsim FLASH=/path/board.flash OUT=/path/out \
     cargo test --target x86_64-unknown-linux-gnu emulated -- --ignored --nocapture --test-threads 1
 ```
+
+### Payments on a private Bitcoin network
+
+`check/regtest.py` starts Bitcoin Core in regtest mode and emulated boards, and drives them with `tools/python/psbt-tool.py`. It needs `bitcoind` and `bitcoin-cli` (version 32 was built from source at tag `v32.2`) and the emulator and image from above. It uses no real coins and no network.
+
+```sh
+python3 wallet/check/regtest.py 2 3 --bitcoin DIR --hsmsim FILE --flash board.flash --out OUT
+```
+
+`--sparrow` adds a payment whose PSBT goes through [drongo](https://github.com/sparrowwallet/drongo), Sparrow's own library. Build drongo with Java 25, compile `check/SparrowFile.java` against it, and give the command that runs it.
