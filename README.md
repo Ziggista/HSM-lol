@@ -48,6 +48,7 @@ compatibility, which bounds what one device can usefully hold.
 | Waveshare RP2350-LCD-1.47-B | 16MB | ~7.8 MB internal | 251 | ST7789V3 LCD, WS2812B LED | `waveshare_rp2350_lcd_16m` |
 | Waveshare RP2350-LCD-1.47-B, SD-card build | 16MB | microSD card | 251 | ST7789V3 LCD, WS2812B LED | `waveshare_rp2350_lcd_sdcard` |
 | Custom RP2354A board, version 3 | 2MB in package | 1,020 KB, three copies | 24 with certificates | Green and red LED | `rp2354a_raid` |
+| Custom STM32U5A5 board, version 5 (not yet run on a chip, [docs/STM32U5.md](docs/STM32U5.md)) | 4MB in chip | 1,020 KB, three copies | 24 with certificates | Green and red LED | `stm32u5a5`, built in `stm32u5/` |
 
 The custom board adds three things to the main chip, and none has run on real
 hardware yet:
