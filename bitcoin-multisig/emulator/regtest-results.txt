@@ -1,0 +1,18 @@
+   54 s  3 boards started
+  121 s  wallet registered; every board shows the same code
+  155 s  receiving address on the board's screen is Bitcoin Core's: bcrt1qvm3k9ely8n38czuukmuxtclvfs4he9hh55l4a8r5ksc95rz86nxqjgn4yz
+  158 s  1.75 test BTC received in transactions of [246, 9579] bytes
+  302 s  payment 1 confirmed, signed one after the other by alice, bob: 27aa99dd2df3e3d39a20159c3b8e8c2050c49c4d428a34e8cba1d4c01fdaf65d
+  353 s  payment 2 confirmed, signed separately by bob, carol: a4a15d7f4da4e1c72e82f87f661bf91a2b4db80136918b6067be6e211811ffb8
+  463 s  payment 3 confirmed, its PSBT written by Sparrow's library before and after: fb63b071e876dbfa419f88984e3d0e89425213d617f91026b638258fdc073cc7
+  506 s  a backup and 2 of 3 shares give 24 words with the same account key
+  506 s  PASS 2-of-3
+   97 s  5 boards started
+  193 s  wallet registered; every board shows the same code
+  229 s  receiving address on the board's screen is Bitcoin Core's: bcrt1q7lk8cnql7s0c30fpk2zxrqk68qrvp74w59k7cxq3xr5cfs3p8thsxqxz52
+  232 s  1.75 test BTC received in transactions of [246, 9579] bytes
+  454 s  payment 1 confirmed, signed one after the other by alice, bob, carol: 3a9cbe04900bec10fa6887e6d7ae9f89f0f1b67bddcb8d94fb0d8cdda8a8a345
+  507 s  payment 2 confirmed, signed separately by carol, dave, erin: efda8bd3e7c04eaf373b01b3b18cc1f718a63b290321f066b6426d5d7fea2e4c
+  653 s  payment 3 confirmed, its PSBT written by Sparrow's library before and after: bdf2f220bd920063ba2ca304f6e3f1151541d99fd890ca32216516b4722aadf6
+  689 s  a backup and 2 of 3 shares give 24 words with the same account key
+  689 s  PASS 3-of-5
