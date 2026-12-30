@@ -2544,6 +2544,8 @@ mod domain_tests;
 
 #[cfg(all(test, feature = "mldsa"))]
 mod mldsa_tests;
+#[cfg(all(test, feature = "w72"))]
+mod w72_tests;
 
 #[cfg(test)]
 mod store_recovery_tests;

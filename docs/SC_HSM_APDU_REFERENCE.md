@@ -1731,6 +1731,12 @@ has no private key descriptor (`C4xx` answers `6A82`).
 | `80 54 63 01` | a share sealed for that key | SO-PIN | number of shares still missing |
 | `80 54 63 00` | a share in clear | SO-PIN | the same; `6985` with `approved-mode` |
 
+With `rp2354a_v4`, `5F 29 01 D7` makes the key in the board's W72 chip instead
+(`w72/README.md`). It is signed with as `D5`; `D6` and WRAP are refused,
+`6F10` means that the W72 doesn't answer or isn't paired, and four such keys fit.
+`80 54 69 00` gives the W72's state and `80 54 69 01` pairs it (SO-PIN and a
+press).
+
 `D6` signs a hash the device can't check, so it works only with a key made with
 `D6` in its algorithm list (`91 02 D5 D6`); otherwise the answer is `6985`.
 
@@ -1829,6 +1835,7 @@ SC-HSM AlgorithmId bytes used in MSE SET (tag `0x80`) and directly in INS=0x68 P
 | `0x10` / `0x11` | AES-CBC encrypt / decrypt | AES | Usage-policy IDs (CIPHER P2 is pico2hsm's own) |
 | `0x18` | AES-CMAC | AES | Usage-policy ID |
 | `0xD5` | ML-DSA-65, input is the message; also the keygen algorithm | `MlDsa65` | pico2hsm ID; empty context, hedged (§3.33) |
+| `0xD7` | ML-DSA-65 keygen in the W72 | `MlDsaChip` | pico2hsm ID; keygen only, sign with `D5` (§3.33) |
 | `0xD6` | ML-DSA-65, input is µ (64 bytes) | `MlDsa65` | pico2hsm ID (§3.33) |
 | `0x92` | WRAP | Any | Usage-policy ID for EXPORT KEY |
 | `0x82` | AES-128 keygen | Symmetric | GENERATE SYMMETRIC KEY only |

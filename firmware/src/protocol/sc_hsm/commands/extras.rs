@@ -32,6 +32,7 @@
 //! - P1=0x65: KEY_TOUCH (SO-PIN; P2 = key ref; data: none = read, 01 = no
 //!   press needed, 00 = press needed; a change needs a press)
 //! - P1=0x66: UPDATE_MODE (SO-PIN and a press; restart into BOOTSEL)
+//! - P1=0x69: W72 (P2 = 00 status, no auth; 01 pair, SO-PIN and a press)
 //! - P1=0x67: BOOT_KEYS (no auth; P2 = 0x80 | slot with that key's
 //!   fingerprint, SO-PIN and a press: retire it for good)
 //! - P1=0x61–0x63: T-of-N DKEK split: start, issue, restore (SO-PIN)
@@ -116,6 +117,10 @@ pub fn handle(
         // ML-DSA public key (PIN), T-of-N DKEK split (SO-PIN).
         #[cfg(feature = "mldsa")]
         0x60..=0x63 | 0x68 => super::pqc::handle_extras(state, store, cmd),
+
+        // The board's W72: status (no PIN), pairing (SO-PIN and a press).
+        #[cfg(feature = "w72")]
+        0x69 => super::chip_key::handle_extras(state, cmd.p2),
 
         // RSA key pool settings: a device policy, SO-PIN only.
         0x51 => {

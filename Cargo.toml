@@ -4,6 +4,7 @@ members = [
     "layout",
     "firmware",
     "pqc",
+    "w72/host",
 
     "tests/integration",
 ]

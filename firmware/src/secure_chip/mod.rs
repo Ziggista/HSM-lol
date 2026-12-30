@@ -189,6 +189,9 @@ pub const fn mode(answers: bool, set_up: bool) -> Mode {
     }
 }
 
+#[cfg(feature = "w72")]
+pub mod w72;
+
 #[cfg(test)]
 pub(crate) mod mock;
 
@@ -249,7 +252,7 @@ pub(crate) mod contract {
         }
     }
 
-    fn signer(s: &mut dyn MlDsaSigner) {
+    pub(crate) fn signer(s: &mut dyn MlDsaSigner) {
         use pico2hsm_pqc::mldsa::{verify, Message, PK_LEN, SIG_LEN};
         // The firmware can check 65 only; 44 and 87 need their own vectors.
         let set = ParameterSet::MlDsa65;

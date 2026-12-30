@@ -69,14 +69,7 @@ pub(crate) fn generate(
     let mut seed = Zeroizing::new([0u8; mldsa::SEED_LEN]);
     FwRng.fill_bytes(&mut seed[..]);
 
-    // 7F49 82 LLLL | 06 09 OID | 86 82 07A0 pk
-    let inner = 2 + mldsa::OID.len() + 4 + mldsa::PK_LEN;
-    let mut resp = ApduResponse::ok(&[0x7F, 0x49, 0x82, (inner >> 8) as u8, inner as u8]);
-    let _ = resp.data.extend_from_slice(&[0x06, mldsa::OID.len() as u8]);
-    let _ = resp.data.extend_from_slice(mldsa::OID);
-    let _ =
-        resp.data
-            .extend_from_slice(&[0x86, 0x82, (mldsa::PK_LEN >> 8) as u8, mldsa::PK_LEN as u8]);
+    let mut resp = public_key_header();
     let pk_at = resp.data.len();
     if !append_public_key(&seed, &mut resp) {
         return ApduResponse::err(SW_CONDITIONS_NOT_SATISFIED);
@@ -107,6 +100,18 @@ pub(crate) fn generate(
     if state.key_index.push(meta).is_err() {
         return ApduResponse::err(SW_CONDITIONS_NOT_SATISFIED);
     }
+    resp
+}
+
+/// `7F49 82 LLLL | 06 09 OID | 86 82 07A0`; the public key goes behind it.
+pub(super) fn public_key_header() -> ApduResponse {
+    let inner = 2 + mldsa::OID.len() + 4 + mldsa::PK_LEN;
+    let mut resp = ApduResponse::ok(&[0x7F, 0x49, 0x82, (inner >> 8) as u8, inner as u8]);
+    let _ = resp.data.extend_from_slice(&[0x06, mldsa::OID.len() as u8]);
+    let _ = resp.data.extend_from_slice(mldsa::OID);
+    let _ =
+        resp.data
+            .extend_from_slice(&[0x86, 0x82, (mldsa::PK_LEN >> 8) as u8, mldsa::PK_LEN as u8]);
     resp
 }
 
@@ -183,6 +188,10 @@ pub(crate) fn sign(
     algo: u8,
     data: &[u8],
 ) -> ApduResponse {
+    #[cfg(feature = "w72")]
+    if super::chip_key::is_chip_key(state, key_ref) {
+        return super::chip_key::sign(store, key_ref, algo, data);
+    }
     let message = if algo == ALGO_MLDSA65_EXTMU {
         match data.try_into() {
             Ok(mu) => mldsa::Message::ExternalMu(mu),
@@ -231,6 +240,10 @@ pub(crate) fn handle_extras(
         return ApduResponse::err(SW_SECURITY_STATUS);
     }
     match cmd.p1 {
+        #[cfg(feature = "w72")]
+        P1_PUBLIC_KEY if super::chip_key::is_chip_key(state, cmd.p2) => {
+            super::chip_key::public_key(store, cmd.p2)
+        }
         P1_PUBLIC_KEY => match load_seed(state, store, cmd.p2, None) {
             Ok(seed) => {
                 let mut resp = ApduResponse::ok(&[]);

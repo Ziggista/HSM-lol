@@ -709,6 +709,11 @@ impl DkekManager {
         key_flags: u8,
         rng: &mut (impl rand_core::CryptoRng + rand_core::RngCore),
     ) -> Result<heapless::Vec<u8, WRAP_MAX_BLOB>, DkekError> {
+        // What is stored of it is useless to any other device: a "backup"
+        // that restores nothing must not exist.
+        if key.key_type == crate::security::key_management::KeyType::MlDsaChip {
+            return Err(DkekError::UnsupportedKey);
+        }
         let dkek = self.get_dkek().ok_or(DkekError::WrongState)?;
         #[cfg(feature = "mldsa")]
         if key.key_type == crate::security::key_management::KeyType::MlDsa {

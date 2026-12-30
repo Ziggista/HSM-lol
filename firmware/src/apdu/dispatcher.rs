@@ -69,7 +69,7 @@ enum ActiveProtocol {
 /// a SELECT AID command is received.
 pub struct Dispatcher {
     active: ActiveProtocol,
-    sc_hsm: ScHsm,
+    pub(crate) sc_hsm: ScHsm,
     piv: Piv,
     #[cfg(feature = "applet-openpgp")]
     openpgp: OpenPgp,
@@ -1153,7 +1153,7 @@ fn km_algo_to_core_key_type(
         }
         AlgorithmId::Ed25519 => CoreKeyType::Ed25519,
         AlgorithmId::X25519 => CoreKeyType::X25519,
-        AlgorithmId::MlDsa65 => CoreKeyType::MlDsa65,
+        AlgorithmId::MlDsa65 | AlgorithmId::MlDsa65Chip => CoreKeyType::MlDsa65,
     }
 }
 

@@ -2739,6 +2739,23 @@ async fn run_pico2_board(p: embassy_rp::Peripherals) {
         m
     };
 
+    // Board version 4: the W72 signing chip (w72/README.md).
+    #[cfg(feature = "rp2354a_v4")]
+    {
+        use embassy_rp::gpio::{Flex, Input, Level, Output, Pull};
+        use pico2hsm_firmware::secure_chip::w72::{install, Wires};
+        let wires = Wires {
+            boot_config: Output::new(p.PIN_23, Level::Low),
+            miso: Input::new(p.PIN_24, Pull::None),
+            cs: Output::new(p.PIN_25, Level::High),
+            sck: Output::new(p.PIN_26, Level::Low),
+            mosi: Output::new(p.PIN_27, Level::Low),
+            ready: Input::new(p.PIN_28, Pull::None),
+            reset: Flex::new(p.PIN_29),
+        };
+        install(wires, smk.as_deref());
+    }
+
     let (ks, ks_init) = new_keystore(qmi, smk);
     let ks_ok = ks_init.is_ok();
     match ks_init {

@@ -11,6 +11,8 @@
 pub mod bip_slip;
 pub mod challenge;
 pub mod change_pin;
+#[cfg(feature = "w72")]
+pub mod chip_key;
 pub mod cipher_sym;
 pub mod create_file;
 #[cfg(feature = "debug")]

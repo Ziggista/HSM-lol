@@ -238,6 +238,8 @@ fn algo_to_key_type(algo: u8) -> Option<CoreKeyType> {
         0x07 => Some(CoreKeyType::RsaPrivate4096), // RSA-4096
         #[cfg(feature = "mldsa")]
         0xD5 => Some(CoreKeyType::MlDsa65), // ML-DSA-65
+        #[cfg(feature = "w72")]
+        0xD7 => Some(CoreKeyType::MlDsa65), // ML-DSA-65 in the W72
         _ => None,
     }
 }
@@ -651,6 +653,10 @@ pub fn handle(
         Err(sw) => return ApduResponse::err(sw),
     };
 
+    #[cfg(feature = "w72")]
+    if algo == 0xD7 {
+        return super::chip_key::generate(state, store, key_id_proto, key_flags, policy);
+    }
     #[cfg(feature = "mldsa")]
     if key_type == CoreKeyType::MlDsa65 {
         return super::pqc::generate(state, store, key_id_proto, key_flags, policy);

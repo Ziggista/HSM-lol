@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Board version 4 (`rp2354a_v4`)**: ML-DSA-65 keys that are made and used in
+  an NXP MCX W72's enclave, and the W72's own firmware (`w72/`). Tested on a PC
+  against a stand-in enclave only, not on a real chip.
+
 ## [2.3.0] - 2026-11-05
 
 Maintenance and hardening release. No flash layout, partition table or

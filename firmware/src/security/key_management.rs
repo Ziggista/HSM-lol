@@ -171,6 +171,9 @@ pub enum KeyType {
     Generic = 0x04,
     /// ML-DSA; `private_key` is the 32-byte seed, `public_key` is empty.
     MlDsa = 0x05,
+    /// ML-DSA in the board's W72; `private_key` is the start of a blob that
+    /// only that chip opens (`commands/chip_key.rs`).  Never backed up.
+    MlDsaChip = 0x06,
 }
 
 impl KeyType {
@@ -182,6 +185,7 @@ impl KeyType {
             0x03 => Some(KeyType::Aes),
             0x04 => Some(KeyType::Generic),
             0x05 => Some(KeyType::MlDsa),
+            0x06 => Some(KeyType::MlDsaChip),
             _ => None,
         }
     }
@@ -224,6 +228,8 @@ pub enum AlgorithmId {
     X25519 = 0x21,
     // Post-quantum (pico2hsm IDs: CardContact defines none)
     MlDsa65 = 0xD5,
+    /// ML-DSA-65 made and used in the W72.
+    MlDsa65Chip = 0xD7,
 }
 
 impl AlgorithmId {
@@ -252,6 +258,7 @@ impl AlgorithmId {
             0x20 => Some(AlgorithmId::Ed25519),
             0x21 => Some(AlgorithmId::X25519),
             0xD5 => Some(AlgorithmId::MlDsa65),
+            0xD7 => Some(AlgorithmId::MlDsa65Chip),
             _ => None,
         }
     }
