@@ -227,9 +227,9 @@ I checked the board file's connections for the secure element, the TPM position 
 
 | # | Gate | Why |
 | --- | --- | --- |
-| G1 | Compare the inductor's pads (L1) with the maker's drawing | **Likely fine.** Another project quotes the datasheet's contacts as 0.6 ± 0.2 mm wide, which our pads cover. Second-hand figures, so look at the first boards' solder joints |
-| G2 | Compare the SE052F's centre pad with NXP's package drawing | **Open, needs your eyes.** Grounding it is right, per an NXP support reply. Compare our 2.1 mm square pad with NXP's SOT917-7.pdf, page 2 and pages 4 to 6 |
-| G3 | Before fitting a QVault TPM 185, check pins 29 and 30 against its drawing | **Closed for ordering.** The TCG profile its datasheet follows puts SDA on 29 and SCL on 30, as wired. The position is unfitted anyway |
+| G1 | Compare the inductor's pads (L1) with the maker's drawing | **Read 30 December 2026.** Abracon recommends two pads 1.00 × 1.60 mm with a 1.00 mm gap. Ours (1.03 × 1.4, 0.8 gap) still cover the contacts; the board thread is asked to match the maker's pattern. **New point:** the drawing puts the white dot at the end where current enters, so the dot's side on the board needs rechecking against Raspberry Pi's guide |
+| G2 | Compare the SE052F's centre pad with NXP's package drawing | **Read 30 December 2026.** The chip's pad is 2.4 to 2.6 mm square, and NXP recommends a 2.5 mm board pad. Our 2.1 mm pad would solder; the board thread is asked to change it to 2.5 mm |
+| G3 | Before fitting a QVault TPM 185, check pins 29 and 30 against its drawing | **Closed.** SEALSQ's drawing shows SDA on 29 and SCL on 30, and every power, ground, reset and interrupt pin as wired |
 | G4 | Settle how the SE052F gets fitted | **Open, needs your JLCPCB account** to see whether Global Sourcing or pre-order can supply it. Fallback: order without it and hand-fit later. Everything but the secure chip can be tested without it |
 
 **Design finding: sealing the case blocks firmware updates.** The boot button can't be reached once the case is closed, and a production firmware build only enters update mode through that button. So today an update means breaking the seals. Fix: a firmware command that restarts into update mode after the SO-PIN and a press of APPROVE. Secure boot still decides what will run. Sent to the firmware thread as an M1 requirement.
