@@ -6,9 +6,9 @@ As of 30 December 2026. This is desk research and emulation: nothing here has be
 
 **Yes, you can build one, but don't order custom boards yet.** The target is in the [product specification](product/product-spec.md): a USB-C key that signs with ML-DSA after a PIN and a button press, keeps three copies of its keys, and backs up to a 2-of-3 split.
 
-Version 3 of the board adds a certified security chip. Its [factory files](hsm-board-v3/README.md) are drawn, but nobody has built it and two pad drawings still need checking. My estimates, before shipping, any GST and cases, are A$245 for 5, A$634 for 20 and A$1,423 for 50.
+Version 3 of the board adds a certified security chip. Its [factory files](hsm-board-v3/README.md) are drawn, and the security chip's and inductor's pads now match their makers' drawings. Nobody has built it. My estimates at JLCPCB's prices, before shipping, any GST and cases, are A$245 for 5, A$634 for 20 and A$1,423 for 50.
 
-The hard part is firmware. I found no open project that combined ML-DSA certificate keys with encrypted backup, so this project has [its own version of pico2hsm](mldsa-firmware/README.md). **It works end to end on two emulated devices, but has never run on a real board.** It needs its own certificate tool, because OpenSC can't use the ML-DSA keys.
+The hard part is firmware. I found no open project that combined ML-DSA certificate keys with encrypted backup, so this project has [its own version of pico2hsm](mldsa-firmware/README.md). **The release passes its tests on a PC and in an emulator, but has never run on a real board.** The first five custom boards will be its first hardware test. It needs its own certificate tool, because OpenSC can't use the ML-DSA keys.
 
 Treat the result as a lab device. No option here protects keys as well as a certified HSM.
 
@@ -16,17 +16,18 @@ Treat the result as a lab device. No option here protects keys as well as a cert
 
 | Step | What | Cost | Status |
 | --- | --- | --- | --- |
-| 1 | Add ML-DSA-65, 2-of-3 backup and a 2 MB layout to pico2hsm | Free | **Done** |
-| 2 | Boot the whole firmware in an emulator: make a key, sign, back it up and restore it to a second device | Free | **Done**, for both the Pico 2 and the RP2354A |
-| 3 | Buy 2 × [Raspberry Pi Pico 2](https://core-electronics.com.au/raspberry-pi-pico-2.html), load the [bench image](mldsa-firmware/README.md) and use throwaway keys | about A$17 plus shipping | **Next** |
-| 4 | Sign a certificate on one board, then restore the key to the other and sign again | Your time | After step 3 |
-| 5 | Finish the first usable firmware: three-copy storage with repair, a button press for each signature, and start-up self-tests | Free | Being built |
-| 6 | Check the security chip's and inductor's pads against their makers' drawings, and arrange supply of the security chip | Free | To do before any order |
-| 7 | Order 5 version 3 boards | about A$245 plus shipping | Only after steps 4 to 6 |
-| 8 | Test all 5. Damage a storage copy on purpose. Lock at least two boards, update them and restore a backup onto them | Your time | Locking can't be undone; practise on a Pico 2 first |
-| 9 | Fix what step 8 shows, then order 20 or 50 | about A$634 or A$1,423 plus shipping | Only after step 8 works |
-| 10 | Turn on the security chip in firmware: PIN limit, random numbers and half the storage key | Free | Planned; boards can be updated later |
+| 1 | Firmware: ML-DSA-65, 2-of-3 backup, three-copy storage with repair, a button press for each signature, and start-up self-tests | Free | **Done**, tested on a PC and in an emulator |
+| 2 | Match the security chip's and inductor's pads to their makers' drawings | Free | **Done** |
+| 3 | Confirm which way round the inductor goes, and choose the maker | Free | In progress |
+| 4 | Pre-order or source the security chips, then order 5 version 3 boards | about A$245 plus shipping, at JLCPCB's prices | After step 3, when you approve it |
+| 5 | Test all 5 with the [bench firmware](mldsa-firmware/README.md) and throwaway keys, in the [bring-up order](product/product-spec.md#bring-up-order-for-the-five-boards) | Your time | Nothing permanent happens in this step |
+| 6 | Lock two boards with the shared test key, one at a time. Update them and restore a backup onto them | Your time | **Can't be undone**, and could cost you a board |
+| 7 | Build the process that gives each board its own signing keys | Free | Planned |
+| 8 | Fix what the tests show, then order 20 or 50 | about A$634 or A$1,423 plus shipping | Only after steps 5 to 7 work |
+| 9 | Turn on the security chip in firmware: PIN limit, random numbers and half the storage key | Free | Planned; boards can be updated later |
 | Optional | Buy a [Dabao board](https://www.crowdsupply.com/baochip/dabao) to try a more security-focused chip | US$12 plus US$18 shipping, about A$46 | |
+
+**Skipping ready-made test boards adds some risk.** If something fails, the fault could be in the board or the firmware. The board plan puts the odds that the first five need no board changes at about 50%. So the plan starts with simple power and USB tests, and one board is never locked.
 
 ## Shopping list
 
@@ -34,9 +35,8 @@ Nothing has been ordered or quoted. Shipping is extra unless stated.
 
 | When | Item | Estimate |
 | --- | --- | --- |
-| Now, if you want to start | 2 × Pico 2, and a micro-USB cable if you don't have one | A$17 for the boards |
-| After steps 4 to 6 | 5 version 3 boards from JLCPCB, including the security chip | A$245 |
-| After step 8 works | The run: 20 boards, or 50 | A$634, or A$1,423 |
+| After step 3 | 5 version 3 boards, including the security chip | A$245 at JLCPCB's prices |
+| After steps 5 to 7 | The run: 20 boards, or 50 | A$634, or A$1,423 |
 | With each board order | Shipping from China | about A$14 to A$28, from one buyer's 2024 figures; 50 may cost more |
 | At checkout | GST, if charged | 10%. A run of 50 is over A$1,000, so also allow for customs fees |
 | After locking | Printed [tamper-evident case](hsm-case/README.md) and seal labels | Not priced |
@@ -45,7 +45,7 @@ You already have soldering equipment and a multimeter, so there are no essential
 
 The [build plan](hsm-board-build-plan.md) has the full parts list, stock warnings, and testing and locking steps.
 
-Don't order custom boards first. Firmware is where this could stall, and a A$9 board tests it just as well.
+**The maker is still open.** JLCPCB looks cheaper for 5 boards. PCBWay's [public calculator](product/product-spec.md) shows US$93 for boards and assembly labour before any parts, but it may be level or cheaper for 50. A full PCBWay price needs an account and the board files uploaded.
 
 ## Which chip to build around
 
@@ -101,7 +101,7 @@ It's version 3 of an adapted [jenschr/RP2354A](https://github.com/jenschr/RP2354
 | Two ST M95P08 chips | Extra copies of the keys |
 | APPROVE button, two lights | Confirm a signature and show status |
 
-A certified chip inside doesn't make the whole device certified. The current firmware doesn't use the security chip or the button yet.
+A certified chip inside doesn't make the whole device certified. The current firmware asks for a button press before each signature, but doesn't use the security chip yet.
 
 ### Three copies of the keys
 
@@ -110,7 +110,7 @@ A certified chip inside doesn't make the whole device certified. The current fir
 | Working copy | Inside the RP2354A | More than 20 years |
 | Copies A and B | Two ST M95P08 chips on separate wiring | 100 years at 40 °C |
 
-This works like RAID 1. The storage chips also correct small errors themselves. The firmware that compares and repairs the copies is still being built.
+This works like RAID 1. The storage chips also correct small errors themselves. The firmware compares the copies and repairs damaged ones. This works in the emulator, but hasn't been tried on the real chips.
 
 **These copies are not a backup.** All three are locked to the main chip, so if it dies, they are useless. Keep the encrypted key file and the 2-of-3 shares away from the board, each on at least two kinds of media.
 
@@ -128,14 +128,15 @@ These use JLCPCB's [published fees](https://jlcpcb.com/help/article/pcb-assembly
 
 ### Before you order
 
-- [x] A 2 MB version of the firmware builds. It uses 540 KB of an 856 KB slot, with room for 24 keys and their certificates.
-- [ ] The firmware works on a Pico 2.
-- [ ] The firmware's three-copy storage works, and it uses version 3's pins for the storage chips, lights and button.
+- [x] The firmware fits in 2 MB, with room for 24 keys and their certificates.
+- [x] The release passes its tests in the emulator, including storage repair, the button and backup.
+- [x] The pads for the security chip (U6) and inductor (L1) match their makers' drawings.
+- [ ] The inductor's direction is confirmed. The [board files](hsm-board-v3/README.md) put its dot on the 1.1 V side.
+- [ ] You've chosen the maker and approved the order.
 - [ ] For a 20 or 50 run, 5 boards have passed every test, including locking and restoring.
-- [ ] You've decided who holds the firmware signing key. Whoever has it can read keys from any board locked with it. The specification recommends one key per board, given to its owner.
+- [x] Who holds the firmware signing keys is decided: one shared test key for now, then separate keys for each board, handed to its owner. **Boards locked with the test key can't be given away.**
 - [ ] The storage chips (U3, U4) are in stock. A run of 50 needs 100 plus spares.
-- [ ] The pads for the security chip (U6) and inductor (L1) match their makers' drawings.
-- [ ] The security chip is sourced. JLCPCB had none; Mouser listed 39,803. The [build plan](hsm-board-build-plan.md) has three ways to get it fitted.
+- [ ] The security chip is sourced. JLCPCB has none in stock but offers pre-order, at about US$48 for 6. The [build plan](hsm-board-build-plan.md) has three ways to get it fitted.
 - [ ] The inductor (L1) is in stock. It's the part most likely to run out.
 - [ ] The chip is revision **A4**. Earlier ones have [known secure boot flaws](https://www.raspberrypi.com/news/rp2350-a4-rp2354-and-a-new-hacking-challenge).
 - [ ] The design uses parts the assembler stocks, on one side of the board.
@@ -165,7 +166,7 @@ To try post-quantum hardware design cheaply, run the open [ML-DSA core from KU L
 | Threat | RP2354A board, locked down | Dabao |
 | --- | --- | --- |
 | Malware on your PC copying the key | Protected, if the firmware is sound | Protected, if the firmware is sound |
-| Malware using the key while it's plugged in | Only a touch button helps | Only a touch button helps |
+| Malware using the key while it's plugged in | Each signature needs a button press, but there's no screen to show what you're signing | Only a touch button helps |
 | Someone steals it and reads the memory | Mostly protected once fuses are set | Weak in developer mode |
 | A well-equipped lab | Not protected | Not proven |
 
@@ -173,7 +174,7 @@ To try post-quantum hardware design cheaply, run the open [ML-DSA core from KU L
 
 - A laser attack [read the fuses of an A4 chip](https://www.waystek.com.tw/en/articles/fault-injection-attacks.html). Raspberry Pi put the equipment at about US$250,000.
 - A November 2026 paper reports [extracting a key](https://arxiv.org/html/2611.25479v1) from Raspberry Pi's hardened AES code by side-channel analysis.
-- Locking the chip burns fuses permanently, and a mistake can [brick the board](https://github.com/TheMaxMur/RS-Key). Practise on a spare.
+- Locking the chip burns fuses permanently, and a mistake can [brick the board](https://github.com/TheMaxMur/RS-Key). The plan names one board to risk first.
 
 **Baochip-1x**
 
@@ -193,7 +194,7 @@ I found no side-channel testing of ML-DSA on the RP2350 or Baochip-1x.
 
 | Your goal | Best choice |
 | --- | --- |
-| Learn how an HSM works inside | DIY on a Pico 2 |
+| Learn how an HSM works inside | DIY |
 | Practise backup and split keys soon | SmartCard-HSM pair, or pico2hsm |
 | Post-quantum CA today | SoftHSM |
 | Post-quantum keys in hardware with least effort | Feitian token, once its drivers are confirmed, or the YubiKey beta |
