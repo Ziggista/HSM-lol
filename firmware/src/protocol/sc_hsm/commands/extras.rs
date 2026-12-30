@@ -35,6 +35,8 @@
 //! - P1=0x67: BOOT_KEYS (no auth; P2 = 0x80 | slot with that key's
 //!   fingerprint, SO-PIN and a press: retire it for good)
 //! - P1=0x61–0x63: T-of-N DKEK split: start, issue, restore (SO-PIN)
+//! - P1=0x6E: FIRMWARE UPDATE (status no auth, the rest SO-PIN; boards with
+//!   our own first-stage loader only, see `port::update`)
 //! - P1=0x68: a new key for shares sent to this device (SO-PIN)
 
 use pico2hsm_core::apdu::{
@@ -56,6 +58,7 @@ pub const P1_KEY_TOUCH: u8 = 0x65;
 pub const P1_UPDATE_MODE: u8 = 0x66;
 pub const P1_BOOT_KEYS: u8 = 0x67;
 pub const P1_SECURE_CHIP: u8 = 0x6A;
+pub const P1_FIRMWARE: u8 = 0x6E;
 
 /// Handle an EXTRAS APDU command.
 pub fn handle(
@@ -91,6 +94,9 @@ pub fn handle(
         // to anyone who holds it.
         P1_SECURE_CHIP if cmd.p2 == 0 => {
             ApduResponse::ok(&crate::secure_chip::vault::status(state.chip_bound()))
+        }
+        P1_FIRMWARE => {
+            crate::port::update::handle(&mut state.update, state.so_pin_verified, cmd.p2, cmd.data)
         }
         P1_BOOT_KEYS => boot_keys(state, cmd).unwrap_or_else(ApduResponse::err),
         P1_KEY_TOUCH | P1_UPDATE_MODE => {

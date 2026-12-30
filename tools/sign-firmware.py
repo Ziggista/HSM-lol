@@ -5,6 +5,8 @@
     sign-firmware.py ELF --check
     sign-firmware.py ELF --flat OUT.bin      (only write the flash image)
 
+Add --board stm32u5 for that board; stm32u5/image.py does it for you.
+
 Run it after `cargo build` and before `picotool seal`, which signs the whole
 image for secure boot.  At every start the firmware checks this signature
 (crypto/selftest.rs) and refuses all commands if its flash is damaged.
@@ -27,6 +29,9 @@ import struct
 import sys
 
 FLASH, BOOT_BLOCK = 0x10000000, 256
+# STM32U5A5: where the installed image starts, and its header's size (u5boot).
+FLASH_U5, FIRST_U5 = 0x0C014000, 1024
+FIRST = 0
 MAGIC, CONTEXT = b"pico2hsm-imgsig1", b"pico2hsm firmware"
 PK, SIG = 1952, 3309
 
@@ -41,8 +46,8 @@ def segments(elf):
         kind, off, _, paddr, size = struct.unpack_from("<5I", elf, table + 32 * i)
         if kind == 1 and size:
             out.append((off, paddr - FLASH, size))
-    if not out or min(s[1] for s in out) != 0:
-        sys.exit("the image does not start at the start of flash")
+    if not out or min(s[1] for s in out) != FIRST:
+        sys.exit("the image does not start at the start of flash (--board?)")
     return out
 
 
@@ -74,13 +79,17 @@ def flatten(elf):
 
 
 def main():
+    global FLASH, FIRST
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("elf")
     p.add_argument("--key", help="file with the 32-byte ML-DSA seed to sign with")
     p.add_argument("--signature-from", metavar="ELF", help="use the signature of this release")
     p.add_argument("--check", action="store_true", help="only check the signature that is there")
     p.add_argument("--flat", metavar="OUT", help="only write the flash image as a flat file")
+    p.add_argument("--board", choices=["rp2350", "stm32u5"], default="rp2350")
     a = p.parse_args()
+    if a.board == "stm32u5":
+        FLASH, FIRST = FLASH_U5, FIRST_U5
     elf = bytearray(open(a.elf, "rb").read())
     if a.flat:
         open(a.flat, "wb").write(flatten(elf))

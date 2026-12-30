@@ -7,7 +7,8 @@
 //!
 //! - `flash`: the store regions on internal flash that is written in
 //!   16-byte units with an error-correcting code (host-tested);
-//! - `run`: start-up, the command loop and the USB side (`cfg(port)`).
+//! - `run`: start-up, the command loop and the USB side (`cfg(port)`);
+//! - `update`: a new image over USB, for the loader to install (host-tested).
 //!
 //! One processor core instead of two.  What ran on the RP2350's core1 runs
 //! in thread mode; USB, time extensions and the watchdog feeder run on an
@@ -17,6 +18,7 @@
 pub mod flash;
 #[cfg(port)]
 pub mod run;
+pub mod update;
 
 use core::cell::UnsafeCell;
 use core::sync::atomic::{AtomicBool, Ordering};
@@ -71,9 +73,9 @@ pub trait Chip: Sync {
     /// Wipe all memory and start the chip's own USB update mode, if it can
     /// still be reached; otherwise just reset.
     fn update_mode(&self) -> !;
-    /// The slot a new image is written to before the loader checks and
-    /// installs it: page numbers of the flash, or `None` without a loader.
-    fn staging(&self) -> Option<flash::Region>;
+    /// The internal flash, if a first-stage loader installs new images from
+    /// its staging slot (`pico2hsm_u5boot::map`).
+    fn staging(&self) -> Option<&'static dyn flash::PageFlash>;
 }
 
 struct Slot(UnsafeCell<Option<&'static dyn Chip>>);
