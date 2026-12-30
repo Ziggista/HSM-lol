@@ -2,6 +2,8 @@
 
 30 December 2026. Ziggista chose ST's STM32N6 for board version 5 and asked whether that is the best way to solve the project's open issues, what else it would need, and whether another chip fits better. This is a desk review from ST's documents and distributor pages. Nothing here was run on a chip. I changed no design.
 
+**Decision, 30 December 2026: Ziggista chose the STM32U5G7 for board version 5 in place of the STM32N6.** Its stock and price are still to be confirmed.
+
 ## Verdict
 
 **The STM32N6 fixes the memory problem with room to spare, and it is the fastest option. It is not the best fit for this product.** It has no built-in storage of any kind, it only comes in ball-grid packages that can't be soldered at home, and it costs about twice as much. The chip that fits the project's goals better is ST's **STM32U5G7** (or its smaller sibling, the STM32U5A5): enough memory for threshold signing, keys kept inside the chip, a package with legs, and the same type of processor core the firmware already runs on.
