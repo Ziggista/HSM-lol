@@ -1,6 +1,6 @@
 # Provisioning procedure (draft)
 
-Version 0.1, 30 December 2026. **Untested: nobody has run this on our board.** It wraps upstream pico2hsm's own guide (`docs/PROVISIONING.md` and `tools/provision-device.py`), which was verified on a different RP2350 board. Run it end to end on a Pico 2 and then on two version 3 boards before trusting it. Fuse steps are permanent.
+Version 0.1, 30 December 2026. **Untested: nobody has run this on our board.** It wraps upstream pico2hsm's own guide (`docs/PROVISIONING.md` and `tools/provision-device.py`), which was verified on a different RP2350 board. Run it end to end on two version 3 boards before trusting it, in the order given in the product spec's bring-up table. Fuse steps are permanent.
 
 ## Before the day
 

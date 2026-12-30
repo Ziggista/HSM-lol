@@ -84,7 +84,7 @@ M1 is what "usable" means. A board can be handed to a friend at M1, and updated 
 
 | Stage | Signing keys | Boards | May go to friends? |
 | --- | --- | --- | --- |
-| **1. Test** | One shared test key pair (working and spare) that you keep | Pico 2 boards and the first custom boards | **No** |
+| **1. Test** | One shared test key that you keep | The first five custom boards | **No** |
 | **2. Pipeline** | Two keys made per board, as in the table below | Every board in a 20 or 50 run | Yes |
 
 **A test board stays a test board.** Locking burns the key fingerprints into fuses and closes the remaining slots, so a board locked with the test key can never move to its own key. Whoever holds the test key can open every test board. So:
@@ -153,10 +153,71 @@ Plus one reader at about A$9, and new software: a signing tool that builds the s
 
 ## Gates before boards go to friends
 
-1. Firmware M1 passes on two ready-made boards.
-2. Five version 3 boards built. At least two fully locked, updated once, and restored from backup.
-3. The provisioning procedure has been run start to finish by following the document, with no improvising.
-4. Then 20 or 50.
+Decided 30 December 2026: no ready-made Pico boards. **The first five version 3 boards are the first hardware the firmware ever runs on.**
+
+1. Everything that can be proven without hardware is proven (list below).
+2. The four board checks (G1 to G4 below) are closed, then five boards are ordered.
+3. The five boards are brought up in the order below. Fuses and update mode come last.
+4. Two boards are fully locked, updated once and restored from backup. The second is done by following the provisioning procedure with no improvising.
+5. Then 20 or 50.
+
+### What skipping the Pico boards adds in risk
+
+| Risk | Why | How the plan limits it |
+| --- | --- | --- |
+| A fault could be the board or the firmware, and nothing tells them apart | New firmware meets a new board for the first time | Start with the plainest tests (power, USB, the chip's own boot mode) before loading our firmware |
+| If the board design has a fault, all firmware testing waits for a new batch | The board thread put first-batch odds at about 75% for power-up and 50% for no changes needed | Close G1 to G4 first. Prove more in the emulator while waiting |
+| Fuse steps are practised on a A$49 board, not a A$9 one | Burning is permanent | One board is named as the one to risk. One fuse stage at a time, checked after each |
+| Fewer boards left for the real tests | Up to two of five may be lost to fuse mistakes | Three boards stay unlocked until two locked ones pass. One stays unlocked for good |
+
+### Prove first, without hardware
+
+- The officer PIN bug after a restart is explained and fixed.
+- The release image itself, not a test build, starts in the emulator and passes the full suite, the 19 storage damage cases and the two-device backup test.
+- The APPROVE button is driven through the emulator's pin, including a stuck button and a timeout.
+- The memory wipe before update mode is run in the emulator up to the jump into the boot ROM, and memory is checked blank.
+- Every fuse row, flag bit and boot ROM call in the fuse and update code is checked line by line against the RP2350 datasheet, and the check is written down.
+- A signed image is checked on the PC with `picotool`, and an unsigned or wrongly signed one is shown to differ where expected.
+- The stage 1 build leaves out the rollback fuses and the retire-a-key command. They become separate, later steps.
+
+The emulator can't prove secure boot, real fuses, the real noise source, USB timing or the storage chips' electrical behaviour.
+
+### Bring-up order for the five boards
+
+| Board | Role |
+| --- | --- |
+| 1 | Reference. **Never locked.** |
+| 2 | Unlocked test board. Locked only if board 3 or 4 is lost |
+| 3 | The board to risk. First to have fuses burned |
+| 4 | Second locked board, done strictly by the document |
+| 5 | Spare, unlocked |
+
+Steps 1 to 8 burn nothing and can be repeated. Do them on all five boards.
+
+| Step | Test | Pass |
+| --- | --- | --- |
+| 1 | Before power: look over the board, measure for shorts between 3.3 V, 1.1 V and ground | No shorts |
+| 2 | Power from USB | 3.3 V and 1.1 V correct, nothing hot |
+| 3 | Hold the boot button, plug in | The chip appears in its own update mode. `picotool` reports revision A4 |
+| 4 | Load the bench firmware | Appears as a smart card. Self-test status reads "passed". Both lights work |
+| 5 | APPROVE button | A press approves once. Held down approves nothing. No press times out with the red light |
+| 6 | Storage | Both chips found. Check-and-repair passes. USB stays connected while it runs. Damage one copy on purpose and see it repaired |
+| 7 | Whole workflow | Make keys, sign with ML-DSA, issue a certificate, split and back up, restore onto a second board |
+| 8 | Update command on an unlocked board | Restarts into update mode. Memory read back over USB is blank. The boot button still works as a fallback |
+
+Then fuses, on board 3 only, one stage at a time:
+
+| Step | Test | Pass |
+| --- | --- | --- |
+| 9 | Provisioning stages with the test key, checking after each | Each stage reads back as expected |
+| 10 | Secure boot | Signed firmware starts. Unsigned and wrongly signed firmware is refused |
+| 11 | Update on a locked board | The update command works, new signed firmware starts, keys survive |
+| 12 | Flash layout | A replacement layout offered in update mode is refused |
+| 13 | Recovery | Restore a backup onto board 3 from shares |
+| 14 | Rollback build | Only now load the build with rollback fuses. An older image is then refused |
+| 15 | Board 4 | Repeat 9 to 13 by following the document only |
+
+The retire-a-key command is not tested on these boards. It needs two keys per board, which is stage 2.
 
 ## Review of board version 3 and the case (30 December 2026)
 
