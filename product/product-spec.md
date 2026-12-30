@@ -252,6 +252,8 @@ Read from PCBWay's public calculator and pages, without signing in. Board entere
 
 Against JLCPCB: labour alone at PCBWay is US$93 for five boards before parts, which is already most of JLCPCB's all-in estimate of A$245. For five boards JLCPCB is cheaper. PCBWay's labour price per board falls quickly, to about US$6 at 50, so it may be level or cheaper for the larger run. That can't be said without its parts quote.
 
+On the same parts prices for both factories, the board build plan (section "PCBWay, for comparison") puts PCBWay at about A$277 / A$885 / A$1,681 for 5 / 20 / 50 against JLCPCB's A$245 / A$634 / A$1,423, before shipping, GST and cases. JLCPCB stays the first choice.
+
 ## Open items
 
 - Price and JLCPCB supply of the SE052F: JLCPCB showed none in stock, so it may need to be ordered in or fitted by hand.
