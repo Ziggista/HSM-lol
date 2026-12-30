@@ -1,5 +1,6 @@
 name: Build All Targets
-on: [push, pull_request]
+# By hand only: this private copy should not use up Actions minutes.
+on: [workflow_dispatch]
 
 # Read-only token by default; build-artifacts asks for contents: write
 # (it attaches the UF2s to a release on version tags).
