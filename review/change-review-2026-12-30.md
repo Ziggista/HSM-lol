@@ -153,3 +153,32 @@ Pending items, in the order I'd do them: fix N5, finish M1, prove what the emula
 2. No ready-made boards will be bought (decided 30 December 2026). The first five custom boards are the first hardware test, in the bring-up order in the [product spec](../product/product-spec.md).
 3. Build stage 1 without the key-retire command.
 4. I update the security policy, provisioning procedure and recipient note to match the new firmware. They still describe several of these features as planned.
+
+## Second look: firmware milestone 1 (`76b4993`, 30 December 2026, evening)
+
+**Verdict: ready for the first five boards.** Nothing in it has run on a chip yet, and it is not yet ready for boards given away.
+
+What I checked myself:
+
+- **PC tests:** 795 passed, 0 failed with default features; 774 passed, 0 failed with the release feature set.
+- **Fuse constants** against Raspberry Pi's SDK header `otp_data.h`: BOOT_FLAGS0 row 0x48, BOOT_FLAGS1 row 0x4B, rollback rows 0x4E and 0x51, boot keys at 0x80 and 0x90, SECURE_PARTITION_TABLE bit 9, ROLLBACK_REQUIRED bit 11, key valid bits from 0 and invalid from 8. All match the firmware and its desk check.
+- **The changes since `b77f3cb`** (4 commits, 359 lines), read in full.
+
+What I did not check: the 26 emulator cases, the update-mode memory wipe and the release image build. Those are the firmware thread's own results.
+
+| Earlier point | Now |
+| --- | --- |
+| N5: SO-PIN refused after restart | Closed by the firmware thread's account: its test wiped the emulated flash first. No firmware change, and I did not rerun it |
+| N1: command that burns a fuse to retire a key | Closed for stage 1. It is a build option, left out of the release, and the command answers "not supported" |
+| N3: rollback used rows 0x0C0 and 0x0C4 | Closed. It uses the chip's own rows, and the release leaves rollback out |
+| Repair command needed no PIN | Closed, with a test |
+| No sign of a failed early self-test | Closed. Ten red blinks before the restart |
+| Bench build with a boot log | Done. It refuses to build without the test key store, so it can't become a real release |
+| N2: update-mode restart | Emulated only. Needs a board |
+| N4: BOOTSEL refusing a replaced flash layout | Open. Needs a board |
+
+New point:
+
+- **N12: the rollback build is one-way for a board.** When a rollback build first starts under secure boot, the chip sets a permanent flag, and from then on it refuses any image without a rollback version. The normal release has none. So the board used for step 14 can never go back to the normal release. `RELEASES_PER_BOARD.md` still says each image carries a rollback version, which is no longer true of the default release. Asked the firmware thread to correct it.
+
+Still open by design: encrypted shares, the SE052F backend, and my own security policy, provisioning procedure and recipient note, which lag the firmware.

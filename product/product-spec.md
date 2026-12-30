@@ -215,7 +215,7 @@ Then fuses, on board 3 only, one stage at a time:
 | 11 | Update on a locked board | The update command works, new signed firmware starts, keys survive |
 | 12 | Flash layout | A replacement layout offered in update mode is refused |
 | 13 | Recovery | Restore a backup onto board 3 from shares |
-| 14 | Rollback build | Only now load the build with rollback fuses. An older image is then refused |
+| 14 | Rollback build | Only now load the build with rollback fuses (extra build features `rollback,retire-boot-key`; it isn't in the release package). An older image is then refused. From then on this board runs only rollback builds: the chip sets a permanent flag that refuses any image without a rollback version, which includes the normal stage 1 release |
 | 15 | Board 4 | Repeat 9 to 13 by following the document only |
 
 The retire-a-key command is not tested on these boards. It needs two keys per board, which is stage 2.
