@@ -4,7 +4,9 @@ Version 0.1, 30 December 2026. **Untested: nobody has run this on our board.** I
 
 ## Before the day
 
-- [ ] Signing keys are per board (decided 30 December 2026, see the [product specification](product-spec.md)): two key pairs made for each board, handed to its owner, your copies deleted.
+- [ ] Know which stage you are in (decided 30 December 2026, see the [product specification](product-spec.md)):
+  - **Stage 1, test:** one shared test key pair that you keep. In step 4, use the test keys and don't generate new ones. Skip the handover in step 17. Mark the board and its record sheet "TEST KEY". **A board locked this way can never change keys and must not be given to anyone.** Lock only as many as testing needs.
+  - **Stage 2, pipeline:** two key pairs made for each board, handed to its owner, your copies deleted. This is the procedure as written below, and the only one for boards that leave your hands.
 - [ ] An offline computer with the build tools, `picotool` (one build with USB, one with signing), Python and `pyscard`.
 - [ ] The release's unsigned firmware and production flash layout for the 2 MB chip, built from a recorded commit, with checksums. They are signed per board in step 4.
 - [ ] A printed record sheet per board (end of this document).
@@ -50,6 +52,7 @@ Board version:           3
 Secure element fitted:   yes / no
 Firmware commit:         
 Firmware image SHA-256:  
+Key stage:               TEST KEY / own keys
 Signing key 0 fingerprint:
 Signing key 1 fingerprint:
 Stages completed:        

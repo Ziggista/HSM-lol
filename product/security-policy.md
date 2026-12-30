@@ -89,7 +89,7 @@ The debug pads are inside the case and disabled by fuse on a locked board. The b
 
 - **Integrity at start-up:** the firmware verifies a signature over its own image (ML-DSA-65 or ECDSA P-256) before offering any service. Status: planned (fix F1).
 - **Loading:** new firmware is loaded through an update command that needs the SO-PIN and a press of APPROVE, or through the boot button inside the case. A locked board runs only images signed by one of its own two keys, whose fingerprints are in its fuses.
-- **Signing keys:** each board has its own working key and spare, held by its owner. The provisioner deletes their copy at handover. No key is shared between boards, and no slot is left for adding one.
+- **Signing keys:** each released board has its own working key and spare, held by its owner. (Test boards share one test key, are marked as such, and are not released.) The provisioner deletes their copy at handover. No key is shared between boards, and no slot is left for adding one.
 - **Release key:** the start-up signature check uses a separate project release key. It shows the image is the published one and gives no ability to load firmware.
 - **No downgrade:** a rollback version in the fuses. Status: upstream supports it for larger boards; to be confirmed for the 2 MB layout.
 
