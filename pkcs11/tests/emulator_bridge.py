@@ -5,8 +5,10 @@
 
 Starts the emulator (`hsmsim`, pki-lab/mldsa-firmware/emulator), which takes
 `apdu HEX` lines and answers `ok CYCLES HEX`, and passes on what vsmartcard's
-vpcd driver sends.  Every button press is simulated.  For tests only.
+vpcd driver sends.  Every button press is simulated, except while the file
+named in PICO2HSM_SIM_NOPRESS exists.  For tests only.
 """
+import os
 import socket
 import subprocess
 import sys
@@ -32,6 +34,10 @@ def main():
             continue  # power off, power on, reset: the emulated board stays on
         else:
             start = time.time()
+            nobody = os.path.exists(os.environ.get("PICO2HSM_SIM_NOPRESS", ""))
+            sim.stdin.write(f"button {'off' if nobody else 'on'}\n")
+            sim.stdin.flush()
+            sim.stdout.readline()
             sim.stdin.write(f"apdu {m.hex()}\n")
             sim.stdin.flush()
             line = sim.stdout.readline().split()
