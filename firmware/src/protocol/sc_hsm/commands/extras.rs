@@ -55,6 +55,7 @@ pub const P1_SELF_TEST: u8 = 0x64;
 pub const P1_KEY_TOUCH: u8 = 0x65;
 pub const P1_UPDATE_MODE: u8 = 0x66;
 pub const P1_BOOT_KEYS: u8 = 0x67;
+pub const P1_SECURE_CHIP: u8 = 0x6A;
 
 /// Handle an EXTRAS APDU command.
 pub fn handle(
@@ -86,6 +87,11 @@ pub fn handle(
         }
         0x48 => handle_store_health(store, cmd),
         P1_SELF_TEST => ApduResponse::ok(&crate::crypto::selftest::status()),
+        // No PIN: whether a secure chip guards this device has to be plain
+        // to anyone who holds it.
+        P1_SECURE_CHIP if cmd.p2 == 0 => {
+            ApduResponse::ok(&crate::secure_chip::vault::status(state.chip_bound()))
+        }
         P1_BOOT_KEYS => boot_keys(state, cmd).unwrap_or_else(ApduResponse::err),
         P1_KEY_TOUCH | P1_UPDATE_MODE => {
             if !state.so_pin_verified {
@@ -1044,6 +1050,10 @@ fn handle_domain_status(state: &mut ScHsmState, store: &mut dyn KeyStore) -> Apd
             out[18..26].copy_from_slice(&kcv);
         }
         out[26..91].copy_from_slice(&domain.q);
+    } else if let Some((_, kcv)) = &state.vault.dkek {
+        // Locked away behind the secure chip: no ID or key before a PIN.
+        flags |= DS_DKEK;
+        out[18..26].copy_from_slice(kcv);
     }
     if crate::protocol::sc_hsm::commands::provisioning::production_mode() {
         flags |= DS_PRODUCTION;

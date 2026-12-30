@@ -69,7 +69,7 @@ enum ActiveProtocol {
 /// a SELECT AID command is received.
 pub struct Dispatcher {
     active: ActiveProtocol,
-    sc_hsm: ScHsm,
+    pub(crate) sc_hsm: ScHsm,
     piv: Piv,
     #[cfg(feature = "applet-openpgp")]
     openpgp: OpenPgp,
@@ -599,6 +599,7 @@ impl Dispatcher {
         let sc = &mut self.sc_hsm.state;
         sc.pin_verified = false;
         sc.so_pin_verified = false;
+        sc.lock_vault();
         sc.session_pin = None;
         sc.challenge = None;
         sc.current_key_id = None;

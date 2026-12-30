@@ -222,6 +222,8 @@ pub enum KeySet {
 pub struct Se05x<B: Bus> {
     bus: B,
     keys: Keys,
+    /// Whether [`SecureChip::make_ours`] may put `keys` on the chip.
+    may_take_over: bool,
     link: Option<Link>,
     key_set: Option<KeySet>,
     /// It answered to neither key set.  Not tried again before the next
@@ -251,11 +253,14 @@ impl Answer {
 }
 
 impl<B: Bus> Se05x<B> {
-    /// `keys` are this board's own link keys.  Nothing is sent yet.
-    pub fn new(bus: B, keys: Keys) -> Self {
+    /// `keys` are this board's own link keys.  A build whose keys aren't
+    /// secret must not put them on a chip: `may_take_over` is `false`.
+    /// Nothing is sent yet.
+    pub fn new(bus: B, keys: Keys, may_take_over: bool) -> Self {
         Self {
             bus,
             keys,
+            may_take_over,
             link: None,
             key_set: None,
             foreign: false,
@@ -488,6 +493,18 @@ impl<B: Bus> Se05x<B> {
 impl<B: Bus> SecureChip for Se05x<B> {
     fn kind(&self) -> Kind {
         Kind::Se052f
+    }
+
+    fn is_ours(&self) -> bool {
+        self.key_set == Some(KeySet::Board)
+    }
+
+    fn make_ours(&mut self) -> Result<(), ChipError> {
+        if self.may_take_over {
+            self.take_over()
+        } else {
+            Ok(())
+        }
     }
 
     fn random(&mut self, out: &mut [u8]) -> Result<(), ChipError> {

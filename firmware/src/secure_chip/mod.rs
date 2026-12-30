@@ -62,6 +62,17 @@ pub enum Kind {
 pub trait SecureChip {
     fn kind(&self) -> Kind;
 
+    /// Whether the link uses keys that only this board has.
+    fn is_ours(&self) -> bool {
+        true
+    }
+
+    /// Give a new chip this board's link keys, if this build may.  Called
+    /// by INITIALIZE.
+    fn make_ours(&mut self) -> Result<(), ChipError> {
+        Ok(())
+    }
+
     /// Fill `out` from the chip's generator.  The caller mixes it into its
     /// own; it never replaces the RP2350's noise source.
     fn random(&mut self, out: &mut [u8]) -> Result<(), ChipError>;
@@ -190,9 +201,13 @@ pub const fn mode(answers: bool, set_up: bool) -> Mode {
 }
 
 pub mod se05x;
+pub mod vault;
 
 #[cfg(test)]
 pub(crate) mod mock;
+
+#[cfg(all(test, feature = "secure-chip", feature = "mldsa"))]
+pub(crate) mod vault_tests;
 
 #[cfg(test)]
 pub(crate) mod contract {

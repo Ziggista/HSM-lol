@@ -631,7 +631,7 @@ const Q: [u8; 16] = [2; 16];
 const USER: Gate = Gate::User;
 
 fn chip() -> Se05x<Model> {
-    Se05x::new(Model::new(), OWN)
+    Se05x::new(Model::new(), OWN, true)
 }
 
 /// The power of the whole board goes.
@@ -688,6 +688,7 @@ fn takes_a_new_chip_over_and_leaves_a_foreign_one_alone() {
             mac: [9; 16],
             ..OWN
         },
+        true,
     );
     for _ in 0..3 {
         assert_eq!(other.probe(), Err(ChipError::Link));
@@ -856,4 +857,15 @@ fn serve() {
         }
         assert_eq!(m.failed_auth, 0);
     }
+}
+
+/// The firmware's commands, down to the frames on the bus.
+#[cfg(all(feature = "secure-chip", feature = "mldsa"))]
+#[test]
+fn a_device_lives_with_it() {
+    use std::boxed::Box;
+    vault::install(Box::leak(Box::new(chip())), Zeroizing::new([3; 32]));
+    vault_tests::life();
+    // INITIALIZE gave the chip the board's own keys.
+    assert_eq!(vault::status(true), [Mode::Protected as u8, 1, 1]);
 }

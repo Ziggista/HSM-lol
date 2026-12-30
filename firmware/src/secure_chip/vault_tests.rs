@@ -1,0 +1,354 @@
+//! The device with a secure chip, APDUs in, as a user meets it.
+
+extern crate std;
+
+use super::*;
+use crate::apdu::dispatcher::Dispatcher;
+use crate::protocol::sc_hsm::policy_tests::BlobStore;
+use crate::protocol::sc_hsm::ScHsm;
+use crate::storage::KeyStore;
+use pico2hsm_core::key::KeyId;
+use std::boxed::Box;
+use std::sync::{Arc, Mutex};
+use std::vec::Vec;
+
+const SO: &[u8] = b"57621880";
+const USER: &[u8] = b"648219";
+const NEW: &[u8] = b"135792";
+
+/// A chip the test keeps a hand on.  `.1`: it doesn't answer.
+#[derive(Clone, Default)]
+struct Shared(Arc<Mutex<(mock::Mock, bool)>>);
+
+impl Shared {
+    fn ask<R>(
+        &self,
+        f: impl FnOnce(&mut mock::Mock) -> Result<R, ChipError>,
+    ) -> Result<R, ChipError> {
+        let c = &mut *self.0.lock().unwrap();
+        if c.1 {
+            return Err(ChipError::Link);
+        }
+        f(&mut c.0)
+    }
+    fn silent(&self, yes: bool) {
+        self.0.lock().unwrap().1 = yes;
+    }
+    fn fitted() -> Self {
+        let c = Self::default();
+        vault::install(Box::leak(Box::new(c.clone())), Zeroizing::new([3; 32]));
+        c
+    }
+}
+
+impl SecureChip for Shared {
+    fn kind(&self) -> Kind {
+        Kind::Mock
+    }
+    fn random(&mut self, out: &mut [u8]) -> Result<(), ChipError> {
+        self.ask(|c| c.random(out))
+    }
+    fn seal(
+        &mut self,
+        g: Gate,
+        p: &[u8; PIN_KEY_LEN],
+        n: u8,
+        s: &[u8; 32],
+    ) -> Result<(), ChipError> {
+        self.ask(|c| c.seal(g, p, n, s))
+    }
+    fn open(&mut self, g: Gate, p: &[u8; PIN_KEY_LEN]) -> Result<Secret, ChipError> {
+        self.ask(|c| c.open(g, p))
+    }
+    fn erase(&mut self, g: Gate) -> Result<(), ChipError> {
+        self.ask(|c| c.erase(g))
+    }
+    fn counter(&mut self) -> Result<u32, ChipError> {
+        self.ask(|c| c.counter())
+    }
+    fn raise_counter(&mut self, to: u32) -> Result<(), ChipError> {
+        self.ask(|c| c.raise_counter(to))
+    }
+}
+
+pub(crate) struct Device {
+    d: Box<Dispatcher>,
+    pub store: BlobStore,
+}
+
+impl Device {
+    pub(crate) fn new() -> Self {
+        let mut me = Device {
+            d: Self::blank(),
+            store: BlobStore::new(),
+        };
+        me.replug();
+        me
+    }
+    fn blank() -> Box<Dispatcher> {
+        let mut b = Box::new(core::mem::MaybeUninit::<Dispatcher>::uninit());
+        Dispatcher::init_in_place(&mut b);
+        // SAFETY: just initialised.
+        unsafe { Box::from_raw(Box::into_raw(b).cast()) }
+    }
+    /// Power off and on.
+    pub(crate) fn replug(&mut self) {
+        self.d = Self::blank();
+        self.d.load_keys_from_store(&mut self.store);
+        self.select();
+    }
+    fn select(&mut self) {
+        let aid = crate::protocol::sc_hsm::SC_HSM_AID;
+        let mut a = std::vec![0, 0xA4, 4, 0, aid.len() as u8];
+        a.extend_from_slice(aid);
+        assert_eq!(self.raw(&a).0, 0x9000);
+    }
+    fn raw(&mut self, apdu: &[u8]) -> (u16, Vec<u8>) {
+        let mut r = self.d.dispatch_with_store(apdu, &mut self.store).to_vec();
+        let sw = r.split_off(r.len() - 2);
+        (u16::from_be_bytes([sw[0], sw[1]]), r)
+    }
+    pub(crate) fn send(&mut self, ins: u8, p1: u8, p2: u8, data: &[u8]) -> (u16, Vec<u8>) {
+        let mut a = std::vec![0, ins, p1, p2];
+        if !data.is_empty() {
+            a.push(data.len() as u8);
+            a.extend_from_slice(data);
+        }
+        self.raw(&a)
+    }
+    fn init(&mut self, so: &[u8], user: &[u8]) -> u16 {
+        let mut d = std::vec![0x82, so.len() as u8];
+        d.extend_from_slice(so);
+        d.extend_from_slice(&[0x81, user.len() as u8]);
+        d.extend_from_slice(user);
+        self.send(0x50, 0, 0, &d).0
+    }
+    fn user(&mut self, pin: &[u8]) -> u16 {
+        self.send(0x20, 0, 0x81, pin).0
+    }
+    fn so(&mut self, pin: &[u8]) -> u16 {
+        self.send(0x20, 0, 0x88, pin).0
+    }
+    fn change(&mut self, p2: u8, old: &[u8], new: &[u8]) -> u16 {
+        self.send(0x24, 0, p2, &[old, new].concat()).0
+    }
+    /// ML-DSA key 1; its seed is the 32 bytes that must stay locked away.
+    fn generate(&mut self) -> u16 {
+        self.send(0x46, 1, 0, &[0x5F, 0x29, 1, 0xD5]).0
+    }
+    fn sign(&mut self) -> u16 {
+        self.send(0x68, 1, 0xD5, b"abc").0
+    }
+    fn mode(&mut self) -> u8 {
+        let (sw, r) = self.send(0x54, 0x6A, 0, &[]);
+        assert_eq!((sw, r.len()), (0x9000, 3));
+        r[0]
+    }
+    fn stored(&mut self, key_ref: u8) -> usize {
+        let o = self.store.fetch_key(KeyId::sc_hsm(0, key_ref)).unwrap();
+        o.unwrap().private_key.len()
+    }
+}
+
+/// The whole life of a device, on any chip that is already installed.
+pub(crate) fn life() {
+    let mut d = Device::new();
+    assert_eq!(d.mode(), Mode::Unused as u8);
+    assert_eq!(d.init(SO, USER), 0x9000);
+    assert_eq!(d.mode(), Mode::Protected as u8);
+
+    // No key without a PIN; with one it is stored under the chip's secret.
+    assert_eq!(d.generate(), 0x6982);
+    assert_eq!(d.user(USER), 0x9000);
+    assert_eq!((d.generate(), d.sign()), (0x9000, 0x9000));
+    assert_eq!((d.stored(1), d.stored(0xFE)), (32 + 29, 32 + 29));
+    d.replug();
+    assert_eq!(d.sign(), 0x6982);
+    assert_eq!(d.user(USER), 0x9000);
+    assert_eq!(d.sign(), 0x9000);
+
+    // A changed PIN holds, the old one doesn't, the key stays.
+    assert_eq!(d.change(0x81, USER, NEW), 0x9000);
+    assert_eq!(d.sign(), 0x6982);
+    assert_eq!(d.user(USER), 0x63C2);
+    d.replug();
+    assert_eq!(d.user(NEW), 0x9000);
+    assert_eq!(d.sign(), 0x9000);
+
+    // Three wrong ones block it, for the right one too, for good.
+    for sw in [0x63C2, 0x63C1, 0x6983, 0x6983] {
+        assert_eq!(d.user(USER), sw);
+    }
+    d.replug();
+    assert_eq!(d.user(NEW), 0x6983);
+
+    // The SO-PIN sets a new one; it can't just reset the chip's count.
+    assert_eq!(d.so(NEW), 0x63C4);
+    assert_eq!(d.send(0x2C, 2, 0x81, USER).0, 0x6982);
+    assert_eq!(d.so(SO), 0x9000);
+    assert_eq!(d.send(0x2C, 0, 0x81, &[]).0, 0x6985);
+    assert_eq!(d.send(0x2C, 2, 0x81, USER).0, 0x9000);
+    d.replug();
+    assert_eq!((d.user(USER), d.sign()), (0x9000, 0x9000));
+
+    // The SO-PIN changes too.  INITIALIZE wants the current one and starts
+    // over with new PINs and no keys.
+    assert_eq!(d.change(0x88, SO, b"11223344"), 0x9000);
+    assert_eq!(d.init(SO, NEW), 0x6982);
+    assert_eq!(d.init(b"11223344", NEW), 0x9000);
+    d.replug();
+    assert_eq!(d.user(NEW), 0x9000);
+    assert_ne!(d.sign(), 0x9000);
+    assert_eq!((d.generate(), d.sign()), (0x9000, 0x9000));
+}
+
+#[test]
+fn a_device_with_a_chip() {
+    Shared::fitted();
+    life();
+}
+
+#[test]
+fn without_a_chip_it_works_and_says_so() {
+    vault::remove();
+    let mut d = Device::new();
+    assert_eq!(d.mode(), Mode::Reduced as u8);
+    assert_eq!(d.init(SO, USER), 0x9000);
+    assert_eq!(
+        (d.user(USER), d.generate(), d.sign()),
+        (0x9000, 0x9000, 0x9000)
+    );
+    assert_eq!(d.stored(1), 32);
+    d.replug();
+    assert_eq!((d.user(USER), d.sign(), d.mode()), (0x9000, 0x9000, 0));
+    // A chip that turns up later changes nothing before INITIALIZE.
+    Shared::fitted();
+    d.replug();
+    assert_eq!((d.user(USER), d.sign()), (0x9000, 0x9000));
+    assert_eq!(d.mode(), Mode::Unused as u8);
+}
+
+#[test]
+fn a_chip_that_goes_silent_is_no_way_in_and_costs_no_attempt() {
+    let chip = Shared::fitted();
+    let mut d = Device::new();
+    assert_eq!(d.init(SO, USER), 0x9000);
+    assert_eq!((d.user(USER), d.generate()), (0x9000, 0x9000));
+    d.replug();
+    chip.silent(true);
+    for _ in 0..8 {
+        assert_eq!(d.user(USER), vault::SW_CHIP);
+        assert_eq!(d.so(SO), vault::SW_CHIP);
+        assert_eq!(d.init(SO, NEW), vault::SW_CHIP);
+        assert_eq!(d.sign(), 0x6982);
+    }
+    assert_eq!(d.mode(), Mode::Missing as u8);
+    chip.silent(false);
+    assert_eq!((d.user(USER), d.sign()), (0x9000, 0x9000));
+    // Within a session the chip isn't needed.
+    chip.silent(true);
+    assert_eq!(d.sign(), 0x9000);
+    assert_eq!(d.change(0x81, USER, NEW), vault::SW_CHIP);
+}
+
+#[test]
+fn another_chip_or_a_new_one_opens_nothing() {
+    Shared::fitted();
+    let mut d = Device::new();
+    assert_eq!(d.init(SO, USER), 0x9000);
+    // Same PINs and even the same link keys, but not the same secret.
+    Shared::fitted();
+    d.replug();
+    assert_eq!(d.user(USER), vault::SW_CHIP);
+    let mut other = Device::new();
+    assert_eq!(other.init(SO, USER), 0x9000);
+    assert_eq!(d.user(USER), vault::SW_CHIP);
+    assert_eq!(d.so(SO), vault::SW_CHIP);
+}
+
+#[test]
+fn an_initialize_that_is_cut_short_can_be_done_again() {
+    let _chip = Shared::fitted();
+    let mut d = Device::new();
+    assert_eq!(d.init(SO, USER), 0x9000);
+    // The chip has the new PINs, flash still says the old ones.
+    let before = (d.store.blobs.clone(), d.store.counters.clone());
+    assert_eq!(d.init(SO, NEW), 0x9000);
+    (d.store.blobs, d.store.counters) = before;
+    d.replug();
+    assert_eq!(d.user(NEW), vault::SW_CHIP);
+    assert_eq!(d.so(SO), vault::SW_CHIP);
+    assert_eq!(d.init(SO, USER), 0x9000);
+    d.replug();
+    assert_eq!(
+        (d.user(USER), d.generate(), d.sign()),
+        (0x9000, 0x9000, 0x9000)
+    );
+}
+
+#[test]
+fn the_dkek_is_locked_away_with_the_session() {
+    Shared::fitted();
+    let mut d = Device::new();
+    let mut i = std::vec![0x82, 8];
+    i.extend_from_slice(SO);
+    i.extend_from_slice(&[0x81, 6]);
+    i.extend_from_slice(USER);
+    i.extend_from_slice(&[0x92, 1, 1]);
+    assert_eq!(d.send(0x50, 0, 0, &i).0, 0x9000);
+    // A share needs a PIN here, or the DKEK could not be stored.
+    assert_eq!(d.send(0x52, 0, 0, &[5; 32]).0, 0x6982);
+    assert_eq!(d.user(USER), 0x9000);
+    let (sw, open) = d.send(0x52, 0, 0, &[5; 32]);
+    assert_eq!((sw, open.len()), (0x9000, 10));
+    assert!(d.d.sc_hsm.state.dkek.is_ready());
+
+    for replug in [false, true] {
+        if replug {
+            d.replug();
+        } else {
+            d.d.clear_session();
+            d.select();
+        }
+        let s = &d.d.sc_hsm.state;
+        assert!(!s.dkek.is_ready() && s.domain.is_none() && s.vault.secret.is_none());
+        // Its check value stays readable, as sc-hsm-tool shows it.
+        assert_eq!(d.send(0x52, 0, 0, &[]), (0x9000, open.clone()));
+        assert_eq!(d.user(USER), 0x9000);
+        assert_eq!(d.d.sc_hsm.state.dkek.get_dkek(), Some(&[5; 32]));
+        assert!(d.d.sc_hsm.state.domain.is_some());
+        assert_eq!(d.send(0x52, 0, 0, &[]), (0x9000, open.clone()));
+    }
+    // A wrong PIN ends the session and what it had open.
+    assert_eq!(d.user(NEW), 0x63C2);
+    assert!(!d.d.sc_hsm.state.dkek.is_ready());
+    assert_eq!(d.stored(0xFD), 33 + 29);
+    let _ = ScHsm::sc_hsm_dkek_key_id();
+}
+
+#[test]
+fn a_locked_key_is_tied_to_its_place_and_use() {
+    let chip = Shared::fitted();
+    let mut d = Device::new();
+    assert_eq!(d.init(SO, USER), 0x9000);
+    assert_eq!((d.user(USER), d.generate()), (0x9000, 0x9000));
+    let secret = d.d.sc_hsm.state.vault.secret.clone();
+    let id = KeyId::sc_hsm(0, 1);
+    let good = d.store.fetch_key(id).unwrap().unwrap();
+    let mut try_with = |change: &dyn Fn(&mut crate::security::key_management::KeyObject)| {
+        let mut o = d.store.fetch_key(id).unwrap().unwrap();
+        change(&mut o);
+        d.store.save_key(&o).unwrap();
+        let r = vault::Guarded::new(&mut d.store, secret.clone()).fetch_key(id);
+        d.store.save_key(&good).unwrap();
+        r.is_ok()
+    };
+    assert!(try_with(&|_| {}));
+    assert!(!try_with(&|o| o.key_flags ^= 8));
+    assert!(!try_with(&|o| o.private_key[3] ^= 1));
+    assert!(!try_with(&|o| {
+        // A key that was never under the secret doesn't pass for one.
+        o.private_key.truncate(32);
+    }));
+    drop(chip);
+}
