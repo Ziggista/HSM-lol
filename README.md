@@ -50,4 +50,6 @@ Private keys, firmware signing keys, key shares, wrapped key backups, flash dump
 
 ## Licences
 
-The boards, firmware and emulator changes build on other people's work. See [THIRD-PARTY.md](THIRD-PARTY.md). No licence has been chosen yet for this project's own files.
+This project's own work is under the [MIT License](LICENSE): the firmware changes, board and case designs, scripts and documents, on every branch. Anyone may use, change, make and sell it if they keep the notice, and it comes with no warranty.
+
+The boards, firmware and emulator changes build on other people's work, which keeps its own licences. See [THIRD-PARTY.md](THIRD-PARTY.md), and pass those notices on with any copy, firmware image or board. A version 4 board loaded with NXP's enclave firmware also carries NXP's own terms, which aren't open source.
