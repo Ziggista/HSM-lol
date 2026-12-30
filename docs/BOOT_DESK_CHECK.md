@@ -39,6 +39,7 @@ The datasheet PDF itself could not be opened where this was done, so it was not 
 | Rollback fuses burned by the ROM | A lower version is refused, and an image with none |
 | BOOTSEL itself: what USB may read and write | The layout can't be replaced, the stores can't be read, RAM reads back as zero after update mode. The emulator runs our wipe up to the ROM call and finds all 520 KB zero |
 | Permanent page locks and key-protected pages | Pages 1, 2 and 4 behave as provisioned |
+| The SE052F: a software model of it stands in | The first checks in [SECURE_CHIP.md](SECURE_CHIP.md) |
 | Glitch detector, debug lock, power supply | Stages 7 and 9 |
 | The noise source: its output is predictable | Health tests pass on real noise, cold and warm |
 | Real speed, stack depth under real interrupts | Signing time; free stack |

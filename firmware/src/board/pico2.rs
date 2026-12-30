@@ -168,3 +168,120 @@ impl Board for Pico2Board {
         &SPI1_CS
     }
 }
+
+/// The SE052F's wires: I2C0 on GPIO 20 (SDA) and 21 (SCL), reset on GPIO 22.
+///
+/// embassy's own blocking calls wait for ever on a bus that something holds
+/// low, or that has no chip and no pull-ups.  Every wait here has an end.
+#[cfg(feature = "secure-chip")]
+pub struct ChipBus {
+    _i2c: embassy_rp::i2c::I2c<'static, embassy_rp::peripherals::I2C0, embassy_rp::i2c::Blocking>,
+    /// Pulls low or lets go; never drives high.
+    reset: embassy_rp::gpio::OutputOpenDrain<'static>,
+}
+
+/// Ordinary fast-mode I2C.  The chip can do more; the board needn't.
+#[cfg(feature = "secure-chip")]
+pub const I2C_FREQ_HZ: u32 = 400_000;
+
+#[cfg(feature = "secure-chip")]
+impl ChipBus {
+    /// The longest frame takes 6 ms, and the chip may hold the clock.
+    const LIMIT: embassy_time::Duration = embassy_time::Duration::from_millis(50);
+
+    pub fn new(
+        i2c: embassy_rp::Peri<'static, embassy_rp::peripherals::I2C0>,
+        sda: embassy_rp::Peri<'static, embassy_rp::peripherals::PIN_20>,
+        scl: embassy_rp::Peri<'static, embassy_rp::peripherals::PIN_21>,
+        reset: embassy_rp::Peri<'static, embassy_rp::peripherals::PIN_22>,
+    ) -> Self {
+        let mut config = embassy_rp::i2c::Config::default();
+        config.frequency = I2C_FREQ_HZ;
+        Self {
+            _i2c: embassy_rp::i2c::I2c::new_blocking(i2c, scl, sda, config),
+            reset: embassy_rp::gpio::OutputOpenDrain::new(reset, Level::High),
+        }
+    }
+
+    /// One transfer, from START to STOP.
+    fn transfer(&mut self, mut data: Data<'_>) -> Result<(), crate::secure_chip::se05x::NoAnswer> {
+        use crate::secure_chip::se05x::{NoAnswer, I2C_ADDRESS};
+        let r = embassy_rp::pac::I2C0;
+        let end = embassy_time::Instant::now() + Self::LIMIT;
+        let wait = |done: &dyn Fn() -> bool| {
+            while !done() {
+                if embassy_time::Instant::now() > end {
+                    // Switching off lets go of the bus and empties the FIFOs.
+                    r.ic_enable().write(|w| w.set_enable(false));
+                    return Err(NoAnswer);
+                }
+            }
+            Ok(())
+        };
+        let aborted = || r.ic_raw_intr_stat().read().tx_abrt();
+
+        r.ic_enable().write(|w| w.set_enable(false));
+        r.ic_tar().write(|w| w.set_ic_tar(I2C_ADDRESS.into()));
+        r.ic_enable().write(|w| w.set_enable(true));
+        r.ic_clr_intr().read();
+        let n = match &data {
+            Data::Out(d) => d.len(),
+            Data::In(d) => d.len(),
+        };
+        for i in 0..n {
+            r.ic_data_cmd().write(|w| {
+                w.set_stop(i + 1 == n);
+                match &data {
+                    Data::Out(d) => w.set_dat(d[i]),
+                    Data::In(_) => w.set_cmd(true),
+                }
+            });
+            match &mut data {
+                // Empty once the byte has left the shift register.
+                Data::Out(_) => wait(&|| aborted() || r.ic_raw_intr_stat().read().tx_empty())?,
+                Data::In(d) => {
+                    wait(&|| aborted() || r.ic_rxflr().read().rxflr() != 0)?;
+                    if !aborted() {
+                        d[i] = r.ic_data_cmd().read().dat();
+                    }
+                }
+            }
+            if aborted() {
+                break;
+            }
+        }
+        // The controller ends a refused transfer with a STOP of its own.
+        wait(&|| r.ic_raw_intr_stat().read().stop_det())?;
+        let failed = aborted();
+        r.ic_clr_intr().read();
+        if failed {
+            Err(NoAnswer)
+        } else {
+            Ok(())
+        }
+    }
+}
+
+#[cfg(feature = "secure-chip")]
+enum Data<'a> {
+    Out(&'a [u8]),
+    In(&'a mut [u8]),
+}
+
+#[cfg(feature = "secure-chip")]
+impl crate::secure_chip::se05x::Bus for ChipBus {
+    fn write(&mut self, data: &[u8]) -> Result<(), crate::secure_chip::se05x::NoAnswer> {
+        self.transfer(Data::Out(data))
+    }
+    fn read(&mut self, data: &mut [u8]) -> Result<(), crate::secure_chip::se05x::NoAnswer> {
+        self.transfer(Data::In(data))
+    }
+    fn sleep_ms(&mut self, ms: u32) {
+        embassy_time::block_for(embassy_time::Duration::from_millis(ms.into()));
+    }
+    fn reset(&mut self) {
+        self.reset.set_low();
+        embassy_time::block_for(embassy_time::Duration::from_micros(100));
+        self.reset.set_high();
+    }
+}

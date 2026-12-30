@@ -60,8 +60,9 @@ Still not approved in this mode:
   block's own decorrelation. They catch a stuck or strongly biased source, not
   a slow loss of entropy.
 - The TRNG is the only noise source. Upstream also hashed in low ADC bits, with
-  no estimate of what they were worth; this version doesn't. A second source is
-  planned from the secure chip.
+  no estimate of what they were worth; this version doesn't. On boards with a
+  secure chip, 32 bytes from its generator are mixed in at each start, and no
+  entropy is claimed for them ([SECURE_CHIP.md](SECURE_CHIP.md)).
 
 ## The APPROVE button (`approve-button`, part of `rp2354a_raid`)
 

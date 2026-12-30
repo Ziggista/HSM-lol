@@ -239,3 +239,10 @@ def test_holders_are_confirmed_before_the_device_is_used(tmp_path, monkeypatch):
         monkeypatch.setattr("sys.argv", ["x", "split", *args])
         with pytest.raises(SystemExit, match="nothing done|the same|give --holder"):
             ca.main()
+
+
+def test_secure_chip_report():
+    assert "guards" in ca.secure_chip(b"\2\1\1")[0]
+    assert "published" in ca.secure_chip(b"\2\1\0")[0]
+    assert "NONE" in ca.secure_chip(bytes(3))[0]
+    assert not ca.secure_chip(b"\3\0\0")[1]
