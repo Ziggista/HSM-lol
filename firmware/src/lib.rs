@@ -52,6 +52,8 @@ pub mod rsa_pool;
 pub mod secure_chip;
 pub mod security;
 pub mod serial_debug;
+#[cfg(all(test, feature = "mldsa"))]
+mod sim_tests;
 pub mod update_mode;
 pub mod watchdog;
 
