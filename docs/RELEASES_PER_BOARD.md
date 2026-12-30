@@ -50,7 +50,20 @@ tools/python/mldsa-ca.py status
 
 Keys and PINs stay. The flash layout is loaded once, at provisioning. A finished board won't let it be replaced, and an update doesn't need it.
 
-**Older firmware.** Each image carries a rollback version (`ROLLBACK` in `firmware/src/image_version.rs`), which comes from the release, whoever signs it. With secure boot on, the first start of a higher version burns it into fuses, and the board then refuses anything lower for good. It goes up only when a release closes a security hole, so other releases can still be swapped back. A board has room for 47 steps.
+**Older firmware.** The default release carries no rollback version, so any release signed for the board can be put back, older ones included.
+
+A build with the `rollback` feature carries one (`ROLLBACK` in `firmware/src/image_version.rs`). It comes from the release, whoever signs it. With secure boot on, the first start of a higher version burns it into fuses, and the board then refuses anything lower for good. It should go up only when a release closes a security hole, so other releases can still be swapped back. A board has room for 47 steps.
+
+> **There is no way back from the first `rollback` build.** That first start also burns `ROLLBACK_REQUIRED`. From then on the boot ROM refuses every image without a rollback version, and the default release has none. Such a board needs `rollback` builds for the rest of its life. Load one only on a board you have set aside for that test.
+
+To make that build, for the rollback test:
+
+```sh
+FEATURES=rp2354a_raid,rsa,mldsa,applet-piv,applet-openpgp,approved-mode,rollback \
+  tools/release.sh rollback-test --key <release key>
+```
+
+**Before boards go to friends,** decide whether every release carries a rollback version from the start. Mixing the two kinds on one board doesn't work.
 
 ## A key leaked, or might have
 
@@ -101,6 +114,6 @@ The emulator doesn't check boot signatures or burn rollback fuses itself. So the
 
 1. An unsigned image, and one signed with another board's key, are refused.
 2. In update mode, loading a different flash layout is refused. **If it isn't, stop:** the PIN counters could be opened and rolled back.
-3. An image with a lower rollback version is refused after a higher one has run.
+3. An image with a lower rollback version is refused after a higher one has run, and so is one with none, such as the default release. The board can't go back to the default release after this test.
 4. After `retire-boot-key`, the retired key's image is refused, and the board still starts with the other.
 5. After update mode, memory read back over USB is all zero.

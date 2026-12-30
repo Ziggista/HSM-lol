@@ -22,6 +22,7 @@ The datasheet PDF itself could not be opened where this was done, so it was not 
 | `image_def.rs` VERSION item | count in the top byte, size `2 + (1 + n + 1) / 2` = 4 words for 2 rows, version then rows as 16-bit values | ROM `varm_blocks.c`; `picotool info` reads back version 1 and both rows | matches |
 | highest rollback version | 47 | ROM refuses `version >= rows * 24` | matches |
 | who burns it | the ROM, when it starts the image with secure boot on; it also sets `ROLLBACK_REQUIRED` (bit 11 of BOOT_FLAGS0) | ROM `varm_launch_image.c` | as documented |
+| an image with no rollback version, once `ROLLBACK_REQUIRED` is set | refused for good | ROM `varm_blocks.c` rejects the block, `varm_launch_image.c` checks again before launch | as documented; the default release is such an image |
 | `update_mode.rs` flags | 0x0002 BOOTSEL, 0x0100 no return; delay 10 ms, no GPIO, no interface disabled | SDK `picoboot_constants.h` | matches; the ROM itself uses the same two flags |
 
 ## What follows for provisioning
@@ -35,7 +36,7 @@ The datasheet PDF itself could not be opened where this was done, so it was not 
 | Not modelled | So this needs a board |
 |---|---|
 | Boot signature checks | Unsigned and wrongly signed images are refused |
-| Rollback fuses burned by the ROM | A lower version is refused |
+| Rollback fuses burned by the ROM | A lower version is refused, and an image with none |
 | BOOTSEL itself: what USB may read and write | The layout can't be replaced, the stores can't be read, RAM reads back as zero after update mode. The emulator runs our wipe up to the ROM call and finds all 520 KB zero |
 | Permanent page locks and key-protected pages | Pages 1, 2 and 4 behave as provisioned |
 | Glitch detector, debug lock, power supply | Stages 7 and 9 |
