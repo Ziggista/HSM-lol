@@ -185,3 +185,13 @@ def test_reports():
     assert ca.self_test(bytes([1, 1, 0, 1, 0]))[1]
     text, ok = ca.self_test(bytes([1, 0, 13, 2, 0]))
     assert not ok and "firmware image" in text
+
+
+def test_boot_key_report():
+    a, b = b"\x0a" * 32, bytes.fromhex(ca.shared_test_key())
+    text, prints = ca.boot_keys(bytes([1, 1, 3, 13, 1, 1]) + a + b)
+    assert prints == [a.hex(), b.hex()]
+    lines = text.splitlines()
+    assert "key 0 (working): retired" in lines[1] and "TEST" not in lines[1]
+    assert "in use" in lines[2] and "signed the running" in lines[2] and "TEST KEY" in lines[2]
+    assert "OFF" in ca.boot_keys(bytes([1, 0, 0, 0, 255, 0]) + bytes(64))[0]

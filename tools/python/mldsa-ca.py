@@ -16,6 +16,8 @@
   mldsa-ca.py status
   mldsa-ca.py touch   --key 1 off
   mldsa-ca.py update-mode
+  mldsa-ca.py boot-keys
+  mldsa-ca.py retire-boot-key 0
 
 PINs are asked for, never taken from the command line.  `split` writes each
 share to its own file: whoever holds T of them can open every backup, so
@@ -32,6 +34,7 @@ import argparse
 import datetime as dt
 import getpass
 import hashlib
+import pathlib
 import os
 import sys
 
@@ -374,6 +377,29 @@ def self_test(answer):
     return "\n".join(lines), passed == 1
 
 
+def shared_test_key():
+    f = pathlib.Path(__file__).parents[1] / "test-boot-key.sha256"
+    return f.read_text().split()[0] if f.exists() else None
+
+
+def boot_keys(answer):
+    """BOOT KEYS: (report, fingerprints by slot)."""
+    if len(answer) != 70 or answer[0] != 1:
+        raise SystemExit("unknown boot key report")
+    flags, valid, invalid, running, rollback = answer[1:6]
+    prints = [answer[6 + 32 * i:38 + 32 * i].hex() for i in range(2)]
+    lines = ["secure boot: " + ("on" if flags & 1 else "OFF: this board runs any firmware")]
+    for i, f in enumerate(prints):
+        state = ("retired" if invalid >> i & 1 else "in use" if valid >> i & 1 else "not set up")
+        lines.append(f"key {i} ({'working' if i == 0 else 'spare'}): {state}, {f}"
+                     + (", signed the running firmware" if running == i else "")
+                     + (", THE SHARED TEST KEY: for tests only" if f == shared_test_key() else ""))
+    if running > 3:
+        lines.append("the running firmware is not signed with a key in use")
+    lines.append(f"rollback version: {rollback or 'none'}")
+    return "\n".join(lines), prints
+
+
 def connect():
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from pico2hsm.device import Pico2HSM
@@ -425,6 +451,8 @@ def main():
     cmd("touch", ("state", {"choices": ("on", "off"), "help": "whether signing needs a press"}))
     cmd("status", key=False)
     cmd("update-mode", key=False)
+    cmd("boot-keys", key=False)
+    cmd("retire-boot-key", ("slot", {"type": int, "choices": (0, 1)}), key=False)
     p = sub.add_parser("health", help="state of the three key store copies (no PIN)")
     p.add_argument("--check", action="store_true", help="check and repair every copy first")
     a = ap.parse_args()
@@ -445,13 +473,23 @@ def main():
         if not good:
             raise SystemExit(1)
         return
+    if a.cmd in ("boot-keys", "retire-boot-key"):
+        text, prints = boot_keys(hsm.command(0x80, 0x54, 0x67, 0))
+        print(text)
+        if a.cmd == "boot-keys":
+            return
+        print(f"\nRetiring key {a.slot} is for good: the board will never run firmware signed with\n"
+              "it again, and no key can be added.  The board allows it only while it runs firmware\n"
+              "signed with the other key.")
+        if input("Type the first 8 characters of that key's fingerprint: ") != prints[a.slot][:8]:
+            raise SystemExit("not retired")
     if a.cmd == "health":
         text, good = health(hsm.command(0x80, 0x54, 0x48, int(a.check)))
         print(text)
         if not good:
             raise SystemExit("needs attention: make a backup now")
         return
-    hsm.login(a.cmd in ("split", "restore", "touch", "update-mode"))
+    hsm.login(a.cmd in ("split", "restore", "touch", "update-mode", "retire-boot-key"))
     if a.cmd == "keygen":
         key = serialization.load_der_public_key(spki(hsm.generate(a.key, a.allow_hash)))
         write(a.pub, key.public_bytes(pem, serialization.PublicFormat.SubjectPublicKeyInfo))
@@ -478,6 +516,10 @@ def main():
         print("press APPROVE on the device", file=sys.stderr)
         hsm.command(0x80, 0x54, 0x65, a.key, bytes([a.state == "off"]))
         print(f"key {a.key} signs {'after a press' if a.state == 'on' else 'WITHOUT a press'}")
+    elif a.cmd == "retire-boot-key":
+        print("press APPROVE on the device", file=sys.stderr)
+        answer = hsm.command(0x80, 0x54, 0x67, 0x80 | a.slot, bytes.fromhex(prints[a.slot]))
+        print(boot_keys(answer)[0])
     elif a.cmd == "update-mode":
         print("press APPROVE on the device", file=sys.stderr)
         hsm.command(0x80, 0x54, 0x66, 0)
