@@ -17,6 +17,7 @@ A USB-C key that holds post-quantum (ML-DSA-65) and classical certificate keys, 
 | ST ST33KTPM2X TPM 2.0 | Can be fitted in that position now | [FIPS 140-3 Level 1 overall, Level 3 physical, certificate 5570](https://csrc.nist.gov/projects/cryptographic-module-validation-program/certificate/5570), November 2026. Classical algorithms only. [Sold through ST's own store](https://www.st.com/en/secure-mcus/st33ktpm2xi2c.html); I found no price. |
 | SEALSQ QVault TPM 185 | **The upgrade to aim for** | A TPM with ML-DSA-44, 65 and 87 inside, using standard TPM commands, in the same package. Its [datasheet](https://www.sealsq.com/hubfs/Data%20Sheets/QVaultTPM_185_Datasheet.pdf?hsLang=en) is preliminary, part numbers are "TBD", and its certifications are "targeted". Not buyable yet. |
 | SEALSQ QS7001 | Dropped as a target | It's a blank secure microcontroller: we'd write its firmware under an NDA. The QVault TPM 185 is the same silicon family with the firmware already done. |
+| NXP MCX W72 | Noted, not adopted | A microcontroller you can buy now (from about US$8) whose secure enclave makes ML-DSA-65 and ML-DSA-87 keys and signs with them, by NXP's example code. Unproven here: not run by us, no certification covers those functions, keys are kept as wrapped blobs in the host's flash, and it would need its own firmware and board changes, since it doesn't fit the TPM position. See [the chip survey](../pqc-chips-at-distributors.md). |
 
 ### What a TPM would and wouldn't add
 
@@ -31,7 +32,7 @@ A USB-C key that holds post-quantum (ML-DSA-65) and classical certificate keys, 
 | Buy in small numbers | ST: maker's store, price unknown. Infineon: no FIPS 140-3 TPM found | Distributors, price known | SE052F today |
 | ML-DSA key held inside the chip | **Yes, with the QVault TPM 185, once it ships** | No | The reason to keep the TPM position |
 
-**Does a TPM change the architecture?** Partly. It doesn't replace secure boot, and it doesn't beat the SE052F on anything you can buy today. But it is the only route here to an ML-DSA key that never leaves a tamper-resistant chip, so the empty position is now a standard TPM position, and the firmware keeps the secure chip behind one interface so the SE052F can be swapped for a TPM without rework.
+**Does a TPM change the architecture?** Partly. It doesn't replace secure boot, and it doesn't beat the SE052F on anything you can buy today. But it is the only route that fits this board to an ML-DSA key that never leaves a tamper-resistant chip (NXP's MCX W72 is a buyable but unproven alternative that would need a redesign), so the empty position is now a standard TPM position, and the firmware keeps the secure chip behind one interface so the SE052F can be swapped for a TPM without rework.
 
 ### What each chip does
 
