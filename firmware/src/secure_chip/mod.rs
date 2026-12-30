@@ -189,6 +189,8 @@ pub const fn mode(answers: bool, set_up: bool) -> Mode {
     }
 }
 
+pub mod se05x;
+
 #[cfg(test)]
 pub(crate) mod mock;
 
