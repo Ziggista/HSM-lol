@@ -1,0 +1,5 @@
+commit:   0b7be96797cd24d23f0783eee15a2f4d5e11749f
+features: rp2354a_raid,rsa,mldsa,applet-piv,applet-openpgp,approved-mode
+rust:     rustc 1.100.1 (20ddd0171 2026-11-25)
+C:        arm-none-eabi-gcc (15:13.2.rel1-2) 13.2.1 20231009
+release key: e42ab9a5055667d610b847db693609b41d21a7938b9b54131f33948a4bcf7aaa

@@ -3,16 +3,30 @@
 
   mldsa-ca.py keygen  --key 1 --pub ca.pub
   mldsa-ca.py root    --key 1 --cn "Lab Root" --days 3650 --out root.pem
-  mldsa-ca.py issue   --key 1 --ca root.pem --csr leaf.csr --days 90 --out leaf.pem
+  mldsa-ca.py csr     --key 2 --cn "Lab Issuing CA" --out issuing.csr
+  mldsa-ca.py intermediate --key 1 --ca root.pem --csr issuing.csr --out issuing.pem
+  mldsa-ca.py issue   --key 2 --ca issuing.pem --csr leaf.csr --days 90 --out leaf.pem
+  mldsa-ca.py crl     --key 2 --ca issuing.pem --revoke leaf.pem --out issuing.crl
   mldsa-ca.py split   --threshold 2 --shares 3 --out-prefix share
   mldsa-ca.py restore share1.bin share3.bin
   mldsa-ca.py backup  --key 1 --out key1.wrapped
   mldsa-ca.py import  --key 1 key1.wrapped
+  mldsa-ca.py verify  share1.bin share3.bin --backup key1.wrapped
   mldsa-ca.py health  --check
+  mldsa-ca.py status
+  mldsa-ca.py touch   --key 1 off
+  mldsa-ca.py update-mode
+  mldsa-ca.py boot-keys
+  mldsa-ca.py retire-boot-key 0
 
 PINs are asked for, never taken from the command line.  `split` writes each
 share to its own file: whoever holds T of them can open every backup, so
-run it on a clean offline computer and move each file to its keeper.
+run it on a clean offline computer and move each file to its keeper.  The
+same goes for `verify`, which puts shares together on the computer, without a
+device, to show that they still open a backup.
+
+A board with an APPROVE button waits for one press for every signature,
+backup and split.
 
 Needs `cryptography` 47 or later (ML-DSA) and `pyscard`.
 """
@@ -20,6 +34,7 @@ import argparse
 import datetime as dt
 import getpass
 import hashlib
+import pathlib
 import os
 import sys
 
@@ -82,9 +97,10 @@ def key_id(public_key_info):
         serialization.load_der_public_key(public_key_info)).digest
 
 
-def certificate(sign, issuer, subject, public_key_info, days, issuer_key_id, ca, path_len=None):
+def certificate(sign, issuer, subject, public_key_info, days, issuer_key_id, ca, path_len=None,
+                names=None):
     """A v3 certificate; `sign(tbs)` returns the ML-DSA-65 signature."""
-    now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+    now = now_utc()
     usage = dict.fromkeys(("digital_signature", "content_commitment", "key_encipherment",
                            "data_encipherment", "key_agreement", "key_cert_sign", "crl_sign",
                            "encipher_only", "decipher_only"), False)
@@ -95,6 +111,9 @@ def certificate(sign, issuer, subject, public_key_info, days, issuer_key_id, ca,
         extension(x509.SubjectKeyIdentifier(key_id(public_key_info)), False),
         extension(x509.AuthorityKeyIdentifier(issuer_key_id, None, None), False),
     ]
+    if names is not None:
+        # RFC 5280 4.2.1.6: critical when there is no subject name.
+        exts.append(extension(names, not list(subject)))
     tbs = der(0x30,
               der(0xA0, integer(2)),
               integer(int.from_bytes(os.urandom(16), "big") >> 1 | 1),
@@ -107,31 +126,165 @@ def certificate(sign, issuer, subject, public_key_info, days, issuer_key_id, ca,
     return x509.load_der_x509_certificate(der(0x30, tbs, ALG, der(0x03, b"\0" + sign(tbs))))
 
 
+def now_utc():
+    return dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+
+
 def external_mu(pk, message):
     """FIPS 204 µ for pure ML-DSA with an empty context."""
     tr = hashlib.shake_256(pk).digest(64)
     return hashlib.shake_256(tr + b"\0\0" + message).digest(64)
 
 
-def root(hsm, key, cn, days):
+def root(hsm, key, cn, days, path_len=None):
     pk = hsm.public_key(key)
     name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, cn)])
     info = spki(pk)
-    return certificate(lambda m: hsm.sign(key, pk, m), name, name, info, days, key_id(info), True)
+    return certificate(lambda m: hsm.sign(key, pk, m), name, name, info, days, key_id(info), True,
+                       path_len)
 
 
-def issue(hsm, key, ca, csr, days):
+def request(hsm, key, cn):
+    """A PKCS#10 request for a key on the device."""
+    pk = hsm.public_key(key)
+    name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, cn)])
+    info = der(0x30, integer(0), name.public_bytes(), spki(pk), der(0xA0))
+    csr = der(0x30, info, ALG, der(0x03, b"\0" + hsm.sign(key, pk, info)))
+    return x509.load_der_x509_csr(csr)
+
+
+def signer(hsm, key, ca, crl=False):
+    """Check that `ca` may sign with this key: (public key, its key id)."""
+    pk = hsm.public_key(key)
+    info = ca.public_key().public_bytes(serialization.Encoding.DER,
+                                        serialization.PublicFormat.SubjectPublicKeyInfo)
+    if info != spki(pk):
+        raise SystemExit("the CA certificate is not for this key")
+    usage = ca.extensions.get_extension_for_class(x509.KeyUsage).value
+    if not ca.extensions.get_extension_for_class(x509.BasicConstraints).value.ca \
+            or not (usage.crl_sign if crl else usage.key_cert_sign):
+        raise SystemExit("that certificate is not a CA's")
+    return pk, key_id(info)
+
+
+def issue(hsm, key, ca, csr, days, as_ca=False, path_len=None):
+    """A certificate for `csr`: a leaf, or an intermediate CA."""
     if not csr.is_signature_valid:
         raise SystemExit("the CSR's signature is not valid")
-    pk = hsm.public_key(key)
-    ca_info = ca.public_key().public_bytes(serialization.Encoding.DER,
-                                           serialization.PublicFormat.SubjectPublicKeyInfo)
-    if ca_info != spki(pk):
-        raise SystemExit("the CA certificate is not for this key")
+    pk, issuer_id = signer(hsm, key, ca)
+    if now_utc() + dt.timedelta(days=days) > ca.not_valid_after_utc:
+        raise SystemExit(f"--days goes past the CA's own end, {ca.not_valid_after_utc:%Y-%m-%d}")
+    limit = ca.extensions.get_extension_for_class(x509.BasicConstraints).value.path_length
+    if as_ca and limit is not None and (path_len is None or path_len >= limit):
+        raise SystemExit(f"this CA allows {limit} level(s) of CAs below it; use a smaller --path-len")
+    # Only the names are copied from the request; every other extension is ours.
+    try:
+        names = csr.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+    except x509.ExtensionNotFound:
+        names = None
+    if names is None and not list(csr.subject):
+        raise SystemExit("the CSR has no name at all")
     info = csr.public_key().public_bytes(serialization.Encoding.DER,
                                          serialization.PublicFormat.SubjectPublicKeyInfo)
     return certificate(lambda m: hsm.sign(key, pk, m), ca.subject, csr.subject, info, days,
-                       key_id(ca_info), False)
+                       issuer_id, as_ca, path_len, names)
+
+
+def revocation_list(hsm, key, ca, certs, days, previous=None):
+    """A v2 CRL: the entries of `previous`, plus `certs`."""
+    pk, issuer_id = signer(hsm, key, ca, crl=True)
+    now, number, entries = now_utc(), 1, {}
+    if previous is not None:
+        if previous.issuer != ca.subject or not previous.is_signature_valid(ca.public_key()):
+            raise SystemExit("the previous CRL is not from this CA")
+        number += previous.extensions.get_extension_for_class(x509.CRLNumber).value.crl_number
+        entries = {r.serial_number: r.revocation_date_utc for r in previous}
+    for c in certs:
+        try:
+            c.verify_directly_issued_by(ca)
+        except Exception:
+            raise SystemExit(f"certificate {c.serial_number:x} is not from this CA") from None
+        entries.setdefault(c.serial_number, now)
+    listed = [der(0x30, integer(n), when(t)) for n, t in sorted(entries.items())]
+    exts = [extension(x509.AuthorityKeyIdentifier(issuer_id, None, None), False),
+            extension(x509.CRLNumber(number), False)]
+    tbs = der(0x30, integer(1), ALG, ca.subject.public_bytes(),
+              when(now), when(now + dt.timedelta(days=days)),
+              der(0x30, *listed) if listed else b"",
+              der(0xA0, der(0x30, *exts)))
+    return x509.load_der_x509_crl(der(0x30, tbs, ALG, der(0x03, b"\0" + hsm.sign(key, pk, tbs))))
+
+
+# --- Shares and backups, without a device ----------------------------------
+
+def gf_mul(a, b):
+    p = 0
+    for _ in range(8):
+        p ^= a * (b & 1)
+        a = (a << 1) ^ (0x11B if a & 0x80 else 0)
+        b >>= 1
+    return p
+
+
+def read_share(data):
+    """(set id, T, N, x, y, KCV) of a share (layout: pqc/src/shamir.rs)."""
+    if len(data) != 56 or data[:5] != b"P2KS\x01" \
+            or hashlib.sha256(data[:52]).digest()[:4] != data[52:]:
+        raise SystemExit("not a share, or a damaged one")
+    return data[5:9], data[9], data[10], data[11], data[12:44], data[44:52]
+
+
+def combine(shares):
+    """The DKEK from T or more shares; every one given is checked."""
+    parsed = [read_share(s) for s in shares]
+    if len({(p[0], p[1], p[2], p[5]) for p in parsed}) != 1:
+        raise SystemExit("these shares are from different splits")
+    threshold = parsed[0][1]
+    points = {p[3]: p[4] for p in parsed}
+    if len(points) != len(parsed):
+        raise SystemExit("the same share was given twice")
+    if len(points) < threshold:
+        raise SystemExit(f"each share is intact, but {threshold} are needed to check them together")
+
+    def at(x0, xs):
+        out = bytearray(32)
+        for i in xs:
+            c = 1
+            for j in xs:
+                if j != i:
+                    # (x0 - xj) / (xi - xj); a^254 is 1/a.
+                    d, inverse = i ^ j, 1
+                    for _ in range(254):
+                        inverse = gf_mul(inverse, d)
+                    c = gf_mul(c, gf_mul(x0 ^ j, inverse))
+            for k in range(32):
+                out[k] ^= gf_mul(c, points[i][k])
+        return bytes(out)
+    base = sorted(points)[:threshold]
+    dkek = at(0, base)
+    if hashlib.sha256(dkek).digest()[:8] != parsed[0][5]:
+        raise SystemExit("the shares do NOT give the key they were made from")
+    for x in points:
+        if at(x, base) != points[x]:
+            raise SystemExit(f"share {x} does not belong to the others")
+    return dkek
+
+
+def open_backup(dkek, blob):
+    """The public key of an ML-DSA backup (layout: security/mldsa_blob.rs)."""
+    from cryptography.hazmat.primitives import hashes, keywrap
+    from cryptography.hazmat.primitives.asymmetric import mldsa
+    from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+    if len(blob) < 58 or blob[8:10] != b"\xd5\x02":
+        raise SystemExit("not a backup of an ML-DSA key")
+    if blob[:8] != hashlib.sha256(dkek).digest()[:8]:
+        raise SystemExit("this backup needs the shares of another split")
+    key = HKDF(hashes.SHA256(), 32, blob[10:42], b"pico2hsm ML-DSA-65 key wrap").derive(dkek)
+    try:
+        plain = keywrap.aes_key_unwrap_with_padding(key, blob[42:])
+    except keywrap.InvalidUnwrap:
+        raise SystemExit("the backup is damaged") from None
+    return mldsa.MLDSA65PrivateKey.from_seed_bytes(plain[:32]).public_key()
 
 
 # --- Device ----------------------------------------------------------------
@@ -156,6 +309,10 @@ class Hsm:
         head = bytes([cla, ins, p1, p2, 0])
         lc = len(data).to_bytes(2, "big") + data if data else b""
         out, sw = self._transmit(head + lc + b"\0\0")
+        if sw == 0x6600:
+            raise SystemExit("not approved: nobody pressed the button in time")
+        if sw == 0x6F5F:
+            raise SystemExit("the device failed its self-test and refuses everything; try `status`")
         if sw != 0x9000:
             raise SystemExit(f"device refused INS {ins:02X} P1 {p1:02X}: {sw:04X}")
         return out
@@ -166,18 +323,24 @@ class Hsm:
         pin = so_pin(pin) if security_officer else pin.encode()
         self.command(0x00, 0x20, 0x00, 0x88 if security_officer else 0x81, pin)
 
-    def generate(self, key):
-        r = self.command(0x00, 0x46, key, 0, bytes.fromhex("5F2901D5"))
+    def generate(self, key, allow_hash=False):
+        policy = bytes.fromhex("9102D5D6") if allow_hash else b""
+        r = self.command(0x00, 0x46, key, 0, bytes.fromhex("5F2901D5") + policy)
         return r[-PK_LEN:]
 
     def public_key(self, key):
         return self.command(0x80, 0x54, 0x60, key)
 
     def sign(self, key, pk, message):
+        print("press APPROVE on the device", file=sys.stderr)
         if len(message) <= MAX_MESSAGE:
             sig = self.command(0x80, 0x68, key, 0xD5, message)
         else:
-            sig = self.command(0x80, 0x68, key, 0xD6, external_mu(pk, message))
+            try:
+                sig = self.command(0x80, 0x68, key, 0xD6, external_mu(pk, message))
+            except SystemExit as e:
+                raise SystemExit(f"{e} (over {MAX_MESSAGE} bytes: needs a key made with "
+                                 "--allow-hash)") from None
         assert len(sig) == SIG_LEN
         return sig
 
@@ -194,6 +357,47 @@ def health(answer):
     lines += [f"damaged beyond repair: {n[5]}", f"failed chip writes: {n[6]}",
               f"repairs over the device's life: {int.from_bytes(answer[16:], 'big')}"]
     return "\n".join(lines), answer[1] == 3 and n[5] == 0 and n[6] == 0
+
+
+TESTS = ("none", "SHA-2", "HMAC", "key derivation", "AES-GCM", "AES-CBC", "AES-CMAC", "AES-KWP",
+         "random generator", "ECDSA", "ECDH", "ML-DSA", "RSA", "firmware image", "new key pair")
+
+
+def self_test(answer):
+    """SELF-TEST STATUS: (report, all well)."""
+    if len(answer) < 5 or answer[0] != 1:
+        raise SystemExit("unknown self-test report")
+    _, passed, test, image, approved = answer[:5]
+    failed = TESTS[test] if test < len(TESTS) else test
+    lines = [f"self-tests: {'passed' if passed else f'FAILED ({failed})'}",
+             f"firmware signature: {'good' if image == 1 else 'NONE OR BAD'}",
+             f"approved mode: {'yes' if approved else 'no'}"]
+    if len(answer) == 37:
+        lines.append(f"firmware release key: {answer[5:].hex()}")
+    return "\n".join(lines), passed == 1
+
+
+def shared_test_key():
+    f = pathlib.Path(__file__).parents[1] / "test-boot-key.sha256"
+    return f.read_text().split()[0] if f.exists() else None
+
+
+def boot_keys(answer):
+    """BOOT KEYS: (report, fingerprints by slot)."""
+    if len(answer) != 70 or answer[0] != 1:
+        raise SystemExit("unknown boot key report")
+    flags, valid, invalid, running, rollback = answer[1:6]
+    prints = [answer[6 + 32 * i:38 + 32 * i].hex() for i in range(2)]
+    lines = ["secure boot: " + ("on" if flags & 1 else "OFF: this board runs any firmware")]
+    for i, f in enumerate(prints):
+        state = ("retired" if invalid >> i & 1 else "in use" if valid >> i & 1 else "not set up")
+        lines.append(f"key {i} ({'working' if i == 0 else 'spare'}): {state}, {f}"
+                     + (", signed the running firmware" if running == i else "")
+                     + (", THE SHARED TEST KEY: for tests only" if f == shared_test_key() else ""))
+    if running > 3:
+        lines.append("the running firmware is not signed with a key in use")
+    lines.append(f"rollback version: {rollback or 'none'}")
+    return "\n".join(lines), prints
 
 
 def connect():
@@ -225,38 +429,105 @@ def main():
         for flags, kw in args:
             p.add_argument(flags, **kw)
     out = ("--out", {"required": True})
-    cmd("keygen", ("--pub", {"required": True}))
-    cmd("root", ("--cn", {"required": True}), ("--days", {"type": int, "default": 3650}), out)
-    cmd("issue", ("--ca", {"required": True}), ("--csr", {"required": True}),
-        ("--days", {"type": int, "default": 90}), out)
+    days = lambda n: ("--days", {"type": int, "default": n})
+    path_len = ("--path-len", {"type": int, "help": "how many levels of CAs may follow"})
+    ca, csr = ("--ca", {"required": True}), ("--csr", {"required": True})
+    cmd("keygen", ("--pub", {"required": True}),
+        ("--allow-hash", {"action": "store_true",
+                          "help": "let the key sign a hash too, which the device can't check"}))
+    cmd("root", ("--cn", {"required": True}), days(3650), path_len, out)
+    cmd("csr", ("--cn", {"required": True}), out)
+    cmd("intermediate", ca, csr, days(1825), ("--path-len", {"type": int, "default": 0}), out)
+    cmd("issue", ca, csr, days(90), out)
+    cmd("crl", ca, ("--revoke", {"action": "append", "default": [], "metavar": "CERT"}),
+        ("--previous", {"help": "the CRL this one replaces: its entries are kept"}), days(30), out)
     cmd("backup", out)
     cmd("import", ("file", {}))
     cmd("split", ("--threshold", {"type": int, "default": 2}),
         ("--shares", {"type": int, "default": 3}), ("--out-prefix", {"default": "share"}), key=False)
     cmd("restore", ("files", {"nargs": "+"}), key=False)
-    p = sub.add_parser("health", help="state of the three key store copies (no PIN)")
-    p.add_argument("--check", action="store_true", help="check and repair every copy first")
+    cmd("verify", ("files", {"nargs": "+"}),
+        ("--backup", {"action": "append", "default": []}), key=False)
+    cmd("touch", ("state", {"choices": ("on", "off"), "help": "whether signing needs a press"}))
+    cmd("status", key=False)
+    cmd("update-mode", key=False)
+    cmd("boot-keys", key=False)
+    cmd("retire-boot-key", ("slot", {"type": int, "choices": (0, 1)}), key=False)
+    p = sub.add_parser("health", help="state of the three key store copies")
+    p.add_argument("--check", action="store_true", help="check and repair every copy first (user PIN)")
     a = ap.parse_args()
 
     pem = serialization.Encoding.PEM
+    read = lambda path: open(path, "rb").read()
+    if a.cmd == "verify":
+        dkek = combine([read(f) for f in a.files])
+        print(f"these {len(a.files)} shares belong together and give their key")
+        for f in a.backup:
+            pub = open_backup(dkek, read(f)).public_bytes_raw()
+            print(f"{f}: opens; public key SHA-256 {hashlib.sha256(pub).hexdigest()}")
+        return
     hsm = connect()
+    if a.cmd == "status":
+        text, good = self_test(hsm.command(0x80, 0x54, 0x64, 0))
+        print(text)
+        if not good:
+            raise SystemExit(1)
+        return
+    if a.cmd in ("boot-keys", "retire-boot-key"):
+        text, prints = boot_keys(hsm.command(0x80, 0x54, 0x67, 0))
+        print(text)
+        if a.cmd == "boot-keys":
+            return
+        print(f"\nRetiring key {a.slot} is for good: the board will never run firmware signed with\n"
+              "it again, and no key can be added.  The board allows it only while it runs firmware\n"
+              "signed with the other key.")
+        if input("Type the first 8 characters of that key's fingerprint: ") != prints[a.slot][:8]:
+            raise SystemExit("not retired")
     if a.cmd == "health":
+        if a.check:
+            hsm.login(False)
         text, good = health(hsm.command(0x80, 0x54, 0x48, int(a.check)))
         print(text)
         if not good:
             raise SystemExit("needs attention: make a backup now")
         return
-    hsm.login(a.cmd in ("split", "restore"))
+    hsm.login(a.cmd in ("split", "restore", "touch", "update-mode", "retire-boot-key"))
     if a.cmd == "keygen":
-        key = serialization.load_der_public_key(spki(hsm.generate(a.key)))
+        key = serialization.load_der_public_key(spki(hsm.generate(a.key, a.allow_hash)))
         write(a.pub, key.public_bytes(pem, serialization.PublicFormat.SubjectPublicKeyInfo))
     elif a.cmd == "root":
-        write(a.out, root(hsm, a.key, a.cn, a.days).public_bytes(pem))
-    elif a.cmd == "issue":
-        ca = x509.load_pem_x509_certificate(open(a.ca, "rb").read())
-        csr = x509.load_pem_x509_csr(open(a.csr, "rb").read())
-        write(a.out, issue(hsm, a.key, ca, csr, a.days).public_bytes(pem))
+        write(a.out, root(hsm, a.key, a.cn, a.days, a.path_len).public_bytes(pem))
+    elif a.cmd == "csr":
+        write(a.out, request(hsm, a.key, a.cn).public_bytes(pem))
+    elif a.cmd in ("issue", "intermediate"):
+        ca = x509.load_pem_x509_certificate(read(a.ca))
+        csr = x509.load_pem_x509_csr(read(a.csr))
+        as_ca = a.cmd == "intermediate"
+        cert = issue(hsm, a.key, ca, csr, a.days, as_ca, a.path_len if as_ca else None)
+        write(a.out, cert.public_bytes(pem))
+        print(f"for {cert.subject.rfc4514_string() or 'no subject name'}")
+        for e in cert.extensions:
+            if isinstance(e.value, x509.SubjectAlternativeName):
+                print("alternative names:", ", ".join(str(n.value) for n in e.value))
+    elif a.cmd == "crl":
+        certs = [x509.load_pem_x509_certificate(read(f)) for f in a.revoke]
+        previous = x509.load_pem_x509_crl(read(a.previous)) if a.previous else None
+        ca = x509.load_pem_x509_certificate(read(a.ca))
+        write(a.out, revocation_list(hsm, a.key, ca, certs, a.days, previous).public_bytes(pem))
+    elif a.cmd == "touch":
+        print("press APPROVE on the device", file=sys.stderr)
+        hsm.command(0x80, 0x54, 0x65, a.key, bytes([a.state == "off"]))
+        print(f"key {a.key} signs {'after a press' if a.state == 'on' else 'WITHOUT a press'}")
+    elif a.cmd == "retire-boot-key":
+        print("press APPROVE on the device", file=sys.stderr)
+        answer = hsm.command(0x80, 0x54, 0x67, 0x80 | a.slot, bytes.fromhex(prints[a.slot]))
+        print(boot_keys(answer)[0])
+    elif a.cmd == "update-mode":
+        print("press APPROVE on the device", file=sys.stderr)
+        hsm.command(0x80, 0x54, 0x66, 0)
+        print("the device restarts as a USB boot device; load a signed image with picotool")
     elif a.cmd == "backup":
+        print("press APPROVE on the device", file=sys.stderr)
         write(a.out, hsm.command(0x80, 0x72, a.key, 0x92))
     elif a.cmd == "import":
         hsm.command(0x80, 0x74, a.key, 0x93, open(a.file, "rb").read())
@@ -265,6 +536,7 @@ def main():
         paths = [f"{a.out_prefix}{x}.bin" for x in range(1, a.shares + 1)]
         if any(os.path.exists(p) for p in paths):
             raise SystemExit("share files with these names exist already")
+        print("press APPROVE on the device", file=sys.stderr)
         hsm.command(0x80, 0x54, 0x61, 0, bytes([a.threshold, a.shares]))
         for x, p in enumerate(paths, 1):
             write(p, hsm.command(0x80, 0x54, 0x62, x), secret=True)
