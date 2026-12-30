@@ -27,7 +27,6 @@ use aes_gcm::{
     aead::{AeadInPlace, KeyInit},
     Aes256Gcm, Nonce, Tag,
 };
-use core::sync::atomic::{AtomicBool, Ordering};
 use hmac::{Hmac, Mac};
 use pico2hsm_core::apdu::SW_AUTH_BLOCKED;
 use pico2hsm_core::error::{CryptoError, HsmError};
@@ -58,6 +57,8 @@ pub struct Fitted {
     chip: &'static mut (dyn SecureChip + Send),
     /// This board's part of every PIN key.
     pin_secret: Zeroizing<[u8; 32]>,
+    /// It has answered since the start.
+    answered: bool,
 }
 
 #[cfg(not(test))]
@@ -103,7 +104,13 @@ mod slot {
 
 /// Hand over the driver, whether or not a chip answers it.
 pub fn install(chip: &'static mut (dyn SecureChip + Send), pin_secret: Zeroizing<[u8; 32]>) {
-    slot::with(|s| *s = Some(Fitted { chip, pin_secret }));
+    slot::with(|s| {
+        *s = Some(Fitted {
+            chip,
+            pin_secret,
+            answered: false,
+        })
+    });
 }
 
 #[cfg(test)]
@@ -112,18 +119,17 @@ pub(crate) fn remove() {
 }
 
 fn with<R>(f: impl FnOnce(&mut Fitted) -> Result<R, ChipError>) -> Result<R, ChipError> {
-    slot::with(|s| s.as_mut().map_or(Err(ChipError::Link), f))
+    slot::with(|s| {
+        let fitted = s.as_mut().ok_or(ChipError::Link)?;
+        let r = f(fitted);
+        fitted.answered |= !matches!(r, Err(ChipError::Link));
+        r
+    })
 }
-
-/// A chip has answered since the start.
-static ANSWERED: AtomicBool = AtomicBool::new(false);
 
 /// Random bytes from the chip, to be mixed in.
 pub fn random(out: &mut [u8]) -> Result<(), ChipError> {
-    with(|f| f.chip.random(out))?;
-    // Tests share the static, but not the chip.
-    ANSWERED.store(!cfg!(test), Ordering::Relaxed);
-    Ok(())
+    with(|f| f.chip.random(out))
 }
 
 /// EXTRAS 6A: `[mode, kind, link keys are this board's own]`.  The last two
@@ -240,7 +246,7 @@ pub fn new_secret() -> Result<Option<Secret>, u16> {
         return Ok(None);
     }
     if random(&mut [0; 8]).is_err() {
-        return if ANSWERED.load(Ordering::Relaxed) {
+        return if slot::with(|s| s.as_ref().is_some_and(|f| f.answered)) {
             Err(SW_CHIP)
         } else {
             Ok(None)

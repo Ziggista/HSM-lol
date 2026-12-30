@@ -38,6 +38,15 @@ inside that crate's source distribution on <https://crates.io>.
 > See the License for the specific language governing permissions and
 > limitations under the License.
 
+### NXP Plug & Trust middleware
+
+- **Repository:** <https://github.com/NXPPlugNTrust/nano-package>
+- **License:** Apache-2.0, Copyright NXP
+- **Usage:** Not linked and no source file copied. The SE052F driver
+  (`firmware/src/secure_chip/se05x`) takes its command numbers, tags and the
+  published first link keys from NXP's sources. `tools/se05x-check` builds the
+  nano package from a checkout of your own to test the driver's model.
+
 ## BSD-3-Clause / BSD-2-Clause dependencies
 
 The following crates are offered under BSD terms.  They are listed here for

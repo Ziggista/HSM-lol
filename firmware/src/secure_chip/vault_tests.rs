@@ -16,9 +16,9 @@ const SO: &[u8] = b"57621880";
 const USER: &[u8] = b"648219";
 const NEW: &[u8] = b"135792";
 
-/// A chip the test keeps a hand on.  `.1`: it doesn't answer.
+/// A chip the test keeps a hand on.  `.1`: calls it still answers.
 #[derive(Clone, Default)]
-struct Shared(Arc<Mutex<(mock::Mock, bool)>>);
+struct Shared(Arc<Mutex<(mock::Mock, usize)>>);
 
 impl Shared {
     fn ask<R>(
@@ -26,16 +26,18 @@ impl Shared {
         f: impl FnOnce(&mut mock::Mock) -> Result<R, ChipError>,
     ) -> Result<R, ChipError> {
         let c = &mut *self.0.lock().unwrap();
-        if c.1 {
-            return Err(ChipError::Link);
-        }
+        c.1 = c.1.checked_sub(1).ok_or(ChipError::Link)?;
         f(&mut c.0)
     }
     fn silent(&self, yes: bool) {
-        self.0.lock().unwrap().1 = yes;
+        self.answers(if yes { 0 } else { usize::MAX });
+    }
+    fn answers(&self, calls: usize) {
+        self.0.lock().unwrap().1 = calls;
     }
     fn fitted() -> Self {
         let c = Self::default();
+        c.silent(false);
         vault::install(Box::leak(Box::new(c.clone())), Zeroizing::new([3; 32]));
         c
     }
@@ -351,4 +353,32 @@ fn a_locked_key_is_tied_to_its_place_and_use() {
         o.private_key.truncate(32);
     }));
     drop(chip);
+}
+
+#[test]
+fn an_initialize_can_be_cut_anywhere() {
+    for first in [true, false] {
+        for calls in 0..=20 {
+            let chip = Shared::fitted();
+            let mut d = Device::new();
+            if first {
+                // The start-up asks the chip, so a silent one is a fault.
+                assert_eq!(d.mode(), Mode::Unused as u8);
+            } else {
+                assert_eq!(d.init(SO, USER), 0x9000);
+            }
+            chip.answers(calls);
+            let cut = d.init(SO, NEW) != 0x9000;
+            assert_eq!(cut, calls < if first { 3 } else { 4 });
+            chip.silent(false);
+            d.replug();
+            if cut {
+                assert_eq!(d.init(SO, NEW), 0x9000);
+                d.replug();
+            }
+            assert_eq!(d.mode(), Mode::Protected as u8);
+            assert_eq!((d.user(NEW), d.so(SO)), (0x9000, 0x9000));
+            assert_eq!((d.generate(), d.sign()), (0x9000, 0x9000));
+        }
+    }
 }
