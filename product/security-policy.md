@@ -88,7 +88,9 @@ The debug pads are inside the case and disabled by fuse on a locked board. The b
 ## 5. Firmware security
 
 - **Integrity at start-up:** the firmware verifies a signature over its own image (ML-DSA-65 or ECDSA P-256) before offering any service. Status: planned (fix F1).
-- **Loading:** new firmware is loaded through the boot button. A locked board runs only images signed by the key whose fingerprint is in its fuses.
+- **Loading:** new firmware is loaded through an update command that needs the SO-PIN and a press of APPROVE, or through the boot button inside the case. A locked board runs only images signed by one of its own two keys, whose fingerprints are in its fuses.
+- **Signing keys:** each board has its own working key and spare, held by its owner. The provisioner deletes their copy at handover. No key is shared between boards, and no slot is left for adding one.
+- **Release key:** the start-up signature check uses a separate project release key. It shows the image is the published one and gives no ability to load firmware.
 - **No downgrade:** a rollback version in the fuses. Status: upstream supports it for larger boards; to be confirmed for the 2 MB layout.
 
 ## 6. Operational environment
@@ -119,7 +121,8 @@ No side-channel testing has been done. ML-DSA uses a library tested for secret-i
 | Shares | Module | Not stored | Once each, at the split; encrypted per holder from M2 | Not held |
 | PIN and SO-PIN | Operator | As salted PBKDF2 hashes | Never | Initialise |
 | Chip-link keys (M2) | Provisioning | Main chip fuses and SE052F | Never | Not wiped |
-| Firmware signing public key fingerprint | Owner | Main chip fuses | Public | Not secret |
+| Firmware signing key fingerprints (two) | Provisioning, per board | Main chip fuses | Public | Not secret |
+| Firmware signing private keys (two) | Provisioning, per board | **Outside the module,** with the owner | Not applicable | Owner's responsibility |
 
 **Zeroisation:** INITIALIZE (with the SO-PIN) erases every key, the backup key and both PINs in all three copies. Replaced and deleted records are erased, not just unlinked. Status: erase-on-replace is planned with the storage redesign.
 
