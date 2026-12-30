@@ -16,7 +16,7 @@ These are before shipping, any GST and cases. The security chip is most of the i
 
 **Don't go straight to 20 or 50.** Do it in this order:
 
-1. Prove everything that can be proven without hardware, and close the open board check below.
+1. Prove everything that can be proven without hardware, and pre-order the security chips.
 2. Build 5 of these boards. They're the first hardware the firmware runs on, so test in the [bring-up order](product/product-spec.md#bring-up-order-for-the-five-boards) and leave locking until last.
 3. Fix whatever that shows, then order the run.
 
@@ -93,7 +93,7 @@ JLCPCB is still the best price I could verify. Its [published fees](https://jlcp
 | **Total** | **159 (A$245)** | **412 (A$634)** | **924 (A$1,423)** |
 
 - **Board prices** come from another project's quote for a larger board. I filled in the 20 and 50 prices between its figures.
-- **Security chips** are at JLCPCB's pre-order price of about US$7.96. Mouser showed US$4.64 at 25 and US$4.33 at 100, so a 50 run could drop to about A$1,150 if JLCPCB can source them near that price.
+- **Security chips** are at JLCPCB's estimated pre-order price of US$7.97, read on its page on 30 December 2026. Mouser showed US$4.64 at 25 and US$4.33 at 100, so a 50 run could drop to about A$1,150 if JLCPCB can source them near that price.
 - **X-ray:** the table covers the main chip only. If JLCPCB also X-rays the security chip, add about US$8 for 5 boards, US$16 for 20 or US$8 for 50, from its [published rates](https://jlcpcb.com/help/article/pcb-assembly-price).
 - **Other parts** are my estimate of about US$7 to US$8 a board. The 20 and 50 columns include 5% extra.
 - **Shipping** is extra. One Australian buyer's [2024 figures](https://www.petertanner.dev/posts/JLCPCB-shipping-price-hack/) were A$14 to A$21 for parcels of 0.3 to 0.6 kg by the slow option, or about A$28 by DHL. A 50 run may weigh more.
@@ -105,7 +105,7 @@ JLCPCB is still the best price I could verify. Its [published fees](https://jlcp
 
 | Part | JLCPCB number | What I found |
 | --- | --- | --- |
-| **Security chip U6** | [C22461249](https://jlcpcb.com/partdetail/C22461249) | **None in stock.** See below |
+| **Security chip U6** | [C22461249](https://jlcpcb.com/partdetail/C22461249) | **None in stock; pre-order offered.** See below |
 | **Inductor L1** | [C42411119](https://jlcpcb.com/partdetail/C42411119) | **Risky.** Another project saw it [run out on 12 December](https://github.com/passcod/crustose/blob/HEAD/docs/parts.md); an undated listing shows 6,121. Don't swap it for a similar part |
 | **Storage chips U3, U4** | [C22396240](https://jlcpcb.com/partdetail/C22396240) | Listings showed 141 and 165. A 50 run needs 100 plus spares |
 | RP2354A | [C41378174](https://jlcpcb.com/partdetail/C41378174) | About 850 to 900 in stock in December |
@@ -113,9 +113,9 @@ JLCPCB is still the best price I could verify. Its [published fees](https://jlcp
 
 ### Getting the security chip fitted
 
-JLCPCB had no SE052F, but Mouser listed 39,803. In order of preference:
+JLCPCB had no SE052F in stock on 30 December, but its page offers pre-order. In order of preference:
 
-1. **Have JLCPCB buy it.** Search for `SE052F2HN2/Z019HJ` under [Global Sourcing Parts](https://jlcpcb.com/features/global-sourcing-parts), which usually takes 9 to 15 working days, or pre-order C22461249 (minimum 2). I haven't confirmed that Global Sourcing offers this chip. Wait until the chips are in your JLCPCB parts library, then order the boards. Check the full part number, because other SE05x chips aren't the certified one.
+1. **Pre-order it from JLCPCB first.** Order `SE052F2HN2/Z019HJ`, part C22461249, at an estimated US$7.97 each (minimum 2). For 5 boards, order 6: about US$48. When the chips reach your JLCPCB parts library, place the board order. JLCPCB only fits pre-ordered parts to boards; it doesn't post them to you. The page lists the chip for Economic assembly. You'll only see the lead time after signing in. Check the full part number, because other SE05x chips aren't the certified one.
 2. **Send your own.** JLCPCB [accepts parts you supply](https://jlcpcb.com/help/article/how-to-consign-parts-to-jlcpcb), with a handling fee of at least US$10 plus Chinese duty and 13% VAT. Ask first: its [terms](https://jlcpcb.com/help/article/consignment-part-terms-conditions) refuse some export-controlled parts, and a security chip might count.
 3. **Fit it yourself.** Order the boards without U6 and buy the chips from Mouser or DigiKey. It's 4 mm square with 20 contacts 0.5 mm apart and a hidden centre pad, so use flux and hot air or a hot plate, not just an iron. Do this before the case and before locking.
 
@@ -152,7 +152,6 @@ Useful extras: [flux gel](https://core-electronics.com.au/solder-flux-gel-paste-
 ### 1. Order
 
 - [ ] The firmware has passed the [checks that need no hardware](product/product-spec.md#prove-first-without-hardware).
-- [ ] The security chip's centre pad has been compared with [NXP's drawing](https://www.nxp.com/docs/en/package-information/SOT917-7.pdf), pages 2 and 4 to 6.
 - [ ] The security chips are in your JLCPCB parts library, or you've decided to fit them yourself later.
 - [ ] For a 20 or 50 run, 5 test boards have passed everything below.
 - [ ] Upload `gerbers.zip`. Choose 2 layers, 1.6 mm, green, ENIG.
@@ -200,6 +199,6 @@ Print the [tamper-evident case](hsm-case/README.md) and close it only after test
 
 ## What I checked, and what I couldn't
 
-- **Checked:** KiCad's design-rule and electrical checks, with no errors, nothing unconnected and the schematic matching the board; the storage chips' ratings and the TPM pinouts in published documents; the inductor's pads against second-hand figures; the case against a simplified model of the board.
+- **Checked:** KiCad's design-rule and electrical checks, with no errors, nothing unconnected and the schematic matching the board; the storage chips' ratings and the TPM pinouts in published documents; the security chip's and inductor's pads against their makers' drawings; the case against a simplified model of the board.
 - **Reviewed separately:** another pass over version 1 found the LED fault and asked for the fuse, surge protection and approve button. Its [full review](review/hsm-design-review.md) also covers security.
-- **Not checked:** a real board, JLCPCB's own file review, live stock and prices, a printed case, the size of the security chip's centre pad, or how the repair firmware behaves on real hardware.
+- **Not checked:** a real board, JLCPCB's own file review, live stock and prices, a printed case, or how the repair firmware behaves on real hardware.

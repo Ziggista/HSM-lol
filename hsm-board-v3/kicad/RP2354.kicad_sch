@@ -9335,7 +9335,7 @@
 				)
 			)
 		)
-		(property "Footprint" "Package_DFN_QFN:TQFN-20-1EP_4x4mm_P0.5mm_EP2.1x2.1mm"
+		(property "Footprint" "hsm:NXP_SOT917-7_HVQFN20"
 			(at 50.8 243.84 0)
 			(effects
 				(font
@@ -14804,7 +14804,7 @@
 				)
 			)
 		)
-		(property "Footprint" "Resistor_SMD:R_0805_2012Metric"
+		(property "Footprint" "hsm:Abracon_AOTA-B201610S"
 			(at 106.68 25.4 0)
 			(effects
 				(font

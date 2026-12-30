@@ -10,7 +10,7 @@ Based on [jenschr/RP2354A v1.1](https://github.com/jenschr/RP2354A), commit c6c1
 | `bom-jlcpcb.csv` | Parts list with JLCPCB part numbers (56 parts, 23 lines) |
 | `cpl-jlcpcb.csv` | Part positions |
 | `schematic.pdf`, `board-top.png` | For reading and checking |
-| `kicad/` | Editable KiCad 9 project |
+| `kicad/` | Editable KiCad 9 project, with the U6 and L1 footprints in `hsm.pretty` |
 
 ## What changed from version 2
 
@@ -64,7 +64,7 @@ To use it, fit U7, C47 (1 µF), C48 and C49 (100 nF), R66 and R67 (4.7 kΩ), R68
 
 Two cautions:
 
-- SEALSQ's pinout drawing reached me as jumbled text, but its datasheet says the chip follows the TCG specification, version 1.07. [That document](https://medias.cdn.trustedcomputinggroup.org/production/PC_Client_Specific_Platform_TPM_Profile_for_TPM_2p0_v1p07_Pub_5643562943.pdf) puts SDA on pin 29 and SCL on pin 30, as wired here. Glance at the final datasheet before fitting one.
+- SEALSQ's pinout drawing (datasheet page 4) has been read in a browser, and its power, ground, data, reset and interrupt pins match this board. Glance at the final datasheet before fitting one.
 - The centre pad on the board is 3.1 mm square and ST's chip has a 3.6 mm one. Both makers say this pad isn't connected inside the chip, so this is untidy, not a fault.
 
 ## First power-up: what to measure
@@ -118,8 +118,8 @@ None of these changes the board:
 
 ## Known limits
 
-- **SE052F centre pad: one size check left.** An [NXP support reply](https://community.nxp.com/t5/Other-NXP-Products/SE052-I2C-transport-mode-not-working/m-p/2304358) about the SE052 recommends tying this pad to ground, as this board does. I couldn't read its size. Look at figure 1 on page 2 and the soldering figures on pages 4 to 6 of [NXP's SOT917-7 drawing](https://www.nxp.com/docs/en/package-information/SOT917-7.pdf). The board's pad is 2.1 mm square. A somewhat larger pad on the chip is low risk.
-- **Inductor (L1): the pads fit, going by second-hand figures.** [Another project's notes](https://github.com/avwohl/z80replacement/blob/main/hardware/schematic/make_fp.py) quote the maker's datasheet: contacts 0.6 ± 0.2 mm wide, and board pads 1.0 × 1.6 mm with a 1.0 mm gap. This board has 1.03 × 1.4 mm pads with a 0.8 mm gap, which covers those contacts. KiCad's own pads for this part are 0.8 × 1.6 mm with a 0.7 mm gap.
+- **Security chip (U6) and inductor (L1) pads follow the makers' drawings.** Both drawings were read in a browser on 30 December 2026: [NXP SOT917-7](https://www.nxp.com/docs/en/package-information/SOT917-7.pdf), pages 4 to 6, and Abracon AOTA-B201610S3R3-101-T revision A. U6 has a 2.5 mm square centre pad and 0.27 × 0.9 mm contacts. L1 has two 1.0 × 1.6 mm pads with a 1.0 mm gap.
+- **L1's dot goes on the 1.1 V side**, next to the small printed circle. The "+" by the dot in the inductor drawings only shows the current direction used for that picture. [Another RP2350 project](https://github.com/OpenDrone-hw/OpenFC-Lite/issues/50) reports that figure 26 of [Raspberry Pi's datasheet](https://pip-assets.raspberrypi.com/categories/1214-rp2350/documents/RP-008373-DS-4-rp2350-datasheet.pdf#page=412) puts the dot at the 1.1 V end. I couldn't view that figure myself.
 - The storage chips' signals pass under the crystal on the back of the board. The firmware runs them at 10 MHz, in short bursts. I haven't simulated the effect, so check that the clock and USB stay steady on the first boards while the storage chips are busy.
 - In `schematic.pdf`, one row of small capacitors is cut off at the top of the page. The KiCad file shows them all.
 - Pin headers J2 to J4 and the whole TPM group are left out of both CSV files. Leave the debug header J2 unfitted on boards you give away.
