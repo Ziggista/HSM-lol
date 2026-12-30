@@ -80,16 +80,20 @@ M1 is what "usable" means. A board can be handed to a friend at M1, and updated 
 
 ## Firmware signing key
 
-**Recommended: one signing key per board, handed to its owner.**
+**Decided by Ziggista on 30 December 2026: each board has its own signing keys, handed to its owner, and the provisioner's copy is deleted.**
 
-| Board | Who holds its signing key |
+| Point | How it works |
 | --- | --- |
-| Your own boards | You, offline, in two places |
-| A friend's board | A key made for that board at provisioning, given to the friend with the board, your copy deleted |
+| Keys per board | Two key pairs, made for that board at provisioning: a working key and a spare. Both fingerprints go into the board's fuses. No other key can ever be added |
+| Who holds them | The board's owner, on two media, kept apart from the board. For your own boards, that's you |
+| Releases | Published as source, an unsigned image and checksums. Nobody publishes a signed image, because no key covers more than one board |
+| Updating | The owner signs the published image and flash layout with their working key (one command), then loads it through the update command |
+| Release authenticity | The firmware's start-up self-check uses a separate project release key. It proves the image is the published one. It cannot make a board run anything, so it is not a master key |
+| Working key lost | Sign with the spare. Make no further changes; there is no way to add a replacement |
+| Both keys lost | The board keeps working on its current firmware for good, but can never be updated. Back up its keys and plan to replace the board when an update matters |
+| A key leaked | Sign an update with the spare and revoke the leaked key's slot, as upstream's guide describes. If both leaked, retire the board |
 
-Why: no single key opens every board, and nobody has to burn fuses themselves. The cost is that a friend signs each firmware update with their own key, which is one command. You still see the key briefly at provisioning, so they trust you on that day but not afterwards.
-
-The design doesn't depend on this choice. The alternatives (one key for all boards, or each friend provisions their own) use the same procedure with a different key.
+What it means: no single key opens every board. The owner trusts the provisioner on provisioning day only, because that is when the keys are made.
 
 ## Paper set
 
@@ -106,8 +110,7 @@ The design doesn't depend on this choice. The alternatives (one key for all boar
 1. Firmware M1 passes on two ready-made boards.
 2. Five version 3 boards built. At least two fully locked, updated once, and restored from backup.
 3. The provisioning procedure has been run start to finish by following the document, with no improvising.
-4. The signing-key choice is made.
-5. Then 20 or 50.
+4. Then 20 or 50.
 
 ## Review of board version 3 and the case (30 December 2026)
 

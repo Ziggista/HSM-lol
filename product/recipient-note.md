@@ -23,7 +23,7 @@ A USB-C device that holds signing keys, including post-quantum ML-DSA-65 keys, a
 ## Who can open it
 
 - **You,** with your PINs.
-- **Whoever holds this board's firmware signing key.** That key came with the board on [two media]. I deleted my copy on [date]. Anyone with that key and the board in hand could load firmware that reads your keys, so keep it offline and apart from the board.
+- **Whoever holds this board's firmware signing keys.** Two keys, a working one and a spare, were made for this board alone and came with it on [two media]. I deleted my copies on [date]. Anyone with one of those keys and the board in hand could load firmware that reads your keys, so keep them offline and apart from the board and from each other.
 - I never saw your PINs or keys. The board left me initialised blank.
 
 ## First day
@@ -37,6 +37,7 @@ A USB-C device that holds signing keys, including post-quantum ML-DSA-65 keys, a
 
 - Plug it in at least once a year and check its status.
 - Keep the [recovery runbook](recovery-runbook.md).
-- Updates are optional. To install one, sign the published firmware with your signing key and load it.
+- Updates are optional. To install one, check the published firmware's checksum, sign it with your working key, and load it with the update command (SO-PIN and a button press).
+- **If you lose the working key,** use the spare. **If you lose both,** the board keeps working but can never be updated, and nobody, including me, can fix that. Make sure your key backup is current and plan to replace the board.
 
 Built by [name], [date]. Board number [n]. Firmware [version], source and checksums at [link].

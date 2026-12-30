@@ -10,7 +10,7 @@ Version 0.1, 30 December 2026. What to do when something goes wrong. **Rehearse 
 | Share 1, 2, 3 | 1 each, on two media (file and paper) | Three different places or people |
 | Root certificate | Many | Public |
 | A second board | 1 | Ready to restore onto |
-| Firmware signing keys for your board | 2 | Offline, apart from each other |
+| This board's two firmware signing keys (working and spare) | Each on two media | Offline, apart from each other and from the board |
 
 ## Situations
 
@@ -29,7 +29,8 @@ Version 0.1, 30 December 2026. What to do when something goes wrong. **Rehearse 
 | **Storage warning in status** | Yes | One copy was damaged and repaired, or can't be. Export wrapped copies now. If warnings repeat, replace the board |
 | **Secure element not answering** | Yes, in backup | The board reports reduced mode. Restore onto another board |
 | **Firmware update fails on a locked board** | Yes | The board waits in boot mode. Load the previous signed image |
-| **Firmware signing key lost** | Yes | The board keeps working but can never be updated. Plan to replace it |
+| **Working signing key lost** | Yes | Sign future updates with the spare. Nothing can replace the lost key |
+| **Both signing keys lost** | Yes | The board keeps working on its current firmware but can never be updated. Nobody else has a copy. Check your key backup is current and plan to replace the board |
 | **Firmware signing key leaked** | At risk if the thief also gets the board | Sign new firmware with the second key, then revoke the first as upstream's guide describes |
 
 ## Re-split procedure

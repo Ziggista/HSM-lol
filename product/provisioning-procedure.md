@@ -4,9 +4,9 @@ Version 0.1, 30 December 2026. **Untested: nobody has run this on our board.** I
 
 ## Before the day
 
-- [ ] The signing-key choice is made (see the [product specification](product-spec.md)). This procedure assumes **one key pair per board**.
+- [ ] Signing keys are per board (decided 30 December 2026, see the [product specification](product-spec.md)): two key pairs made for each board, handed to its owner, your copies deleted.
 - [ ] An offline computer with the build tools, `picotool` (one build with USB, one with signing), Python and `pyscard`.
-- [ ] Signed firmware and the signed production flash layout for the 2 MB chip, built from a recorded commit, with checksums.
+- [ ] The release's unsigned firmware and production flash layout for the 2 MB chip, built from a recorded commit, with checksums. They are signed per board in step 4.
 - [ ] A printed record sheet per board (end of this document).
 - [ ] Two USB sticks or printed sheets per board for its signing keys.
 
@@ -17,7 +17,7 @@ Version 0.1, 30 December 2026. **Untested: nobody has run this on our board.** I
 | 1 | Inspect the board. Check for shorts and the 3.3 V and 1.1 V rails | As in the build plan | No |
 | 2 | Hold boot, plug in, release straight away. Run `picotool info -a` | Chip is revision **A4**. Reject anything else | No |
 | 3 | Load the bench firmware. Run the board test: both storage chips, both lights, three buttons, secure element answers | All pass | No |
-| 4 | Generate this board's two signing keys on the offline computer. Record both fingerprints | Fingerprints on the sheet | No |
+| 4 | Generate this board's two signing keys on the offline computer. Record both fingerprints. Sign the firmware and flash layout with the working key | Fingerprints on the sheet; signed image's checksum on the sheet | No |
 | 5 | Stage 0: preflight | Fuses blank, keys present | No |
 | 6 | Stage 1: burn the two key fingerprints | Read back matches | **Yes** |
 | 7 | Stage 2: burn the storage secret | Firmware boots and locks the page | **Yes** |
@@ -30,7 +30,7 @@ Version 0.1, 30 December 2026. **Untested: nobody has run this on our board.** I
 | 14 | Disable debug (upstream's "stage 9") | Debug probe refused | **Yes** |
 | 15 | INITIALIZE again so the board leaves with no keys and no PINs set | Status shows uninitialised | No |
 | 16 | Fit and seal the case. Record both seal label numbers and photograph them. After this the boot button can't be reached, so confirm first that the firmware's restart-into-update command works | Numbers and photo filed | No |
-| 17 | Hand over: both signing keys on two media, then securely delete your copies | Recipient confirms they can read them | Your copy is gone |
+| 17 | Hand over: both signing keys on two media, plus the signed image. Have the recipient confirm they can read both keys, then securely delete your copies and wipe the working folder | Recipient's confirmation noted on the sheet | Your copy is gone |
 
 The recipient sets their own PINs and makes their own keys and backup. You never see them.
 
