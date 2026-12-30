@@ -227,14 +227,31 @@ I checked the board file's connections for the secure element, the TPM position 
 
 | # | Gate | Why |
 | --- | --- | --- |
-| G1 | Compare the inductor's pads (L1) with the maker's drawing | **Read 30 December 2026.** Abracon recommends two pads 1.00 × 1.60 mm with a 1.00 mm gap. Ours (1.03 × 1.4, 0.8 gap) still cover the contacts; the board thread is asked to match the maker's pattern. **New point:** the drawing puts the white dot at the end where current enters, so the dot's side on the board needs rechecking against Raspberry Pi's guide |
-| G2 | Compare the SE052F's centre pad with NXP's package drawing | **Read 30 December 2026.** The chip's pad is 2.4 to 2.6 mm square, and NXP recommends a 2.5 mm board pad. Our 2.1 mm pad would solder; the board thread is asked to change it to 2.5 mm |
+| G1 | Compare the inductor's pads (L1) with the maker's drawing | **Closed 30 December 2026.** Pads now match Abracon's pattern (two pads 1.00 × 1.60 mm, 1.00 mm gap). The dot stays on the 1.1 V side: figure 26 of the RP2350 datasheet shows the orientation mark on the pad that feeds the output capacitor, not the switch pin |
+| G2 | Compare the SE052F's centre pad with NXP's package drawing | **Closed 30 December 2026.** The board pad is now NXP's recommended 2.5 mm square, with its four-square paste pattern |
 | G3 | Before fitting a QVault TPM 185, check pins 29 and 30 against its drawing | **Closed.** SEALSQ's drawing shows SDA on 29 and SCL on 30, and every power, ground, reset and interrupt pin as wired |
 | G4 | Settle how the SE052F gets fitted | **Route found, 30 December 2026.** JLCPCB's part page (C22461249) offers pre-order: none in stock, minimum 2, about US$7.97 each (US$47.84 for 6), usable in Economic and Standard assembly, export class 5A992C shown with no restriction notice. Pre-ordered parts stay in the JLCPCB parts library for assembly and can't be shipped out. The page gives no lead time; that only shows after signing in and starting a pre-order. The chip is about US$3.30 dearer here than at DigiKey |
 
 **Design finding: sealing the case blocks firmware updates.** The boot button can't be reached once the case is closed, and a production firmware build only enters update mode through that button. So today an update means breaking the seals. Fix: a firmware command that restarts into update mode after the SO-PIN and a press of APPROVE. Secure boot still decides what will run. Sent to the firmware thread as an M1 requirement.
 
 **Cost.** With the secure element the estimate is A$245 for 5, A$634 for 20 and A$1,423 for 50, before shipping, GST and cases. That is about A$13 a board more than version 2 at 50.
+
+## Other factories: PCBWay (looked at 30 December 2026)
+
+Read from PCBWay's public calculator and pages, without signing in. Board entered as 2 layers, 63.8 × 34 mm, 1.6 mm, default track and hole sizes, with 23 kinds of part, 56 surface-mount parts and 2 fine-pitch chips.
+
+| | 5 boards | 20 boards | 50 boards |
+| --- | --- | --- | --- |
+| Bare boards | US$5.00 | US$27.78 | US$38.17 |
+| Assembly labour | US$88.00 | US$226.95 | US$269.30 |
+| Parts | Not shown | Not shown | Not shown |
+
+- **Shipping to Australia** for five assembled boards: US$8.56 (5 to 10 working days) up to US$34.15 by DHL (2 to 4 working days).
+- **Parts:** PCBWay says it buys parts for you without marking them up and asks your approval of each price. It also accepts parts you send in, or a mix. So the SE052F could come from a distributor at about US$4.70, or you could send chips yourself. The page doesn't name the secure chip or any export limit on it; the quote page only warns against military and export-controlled designs.
+- **Minimum:** 5 boards. **Lead time:** counted from when all parts are in hand; no figure for bought-in parts.
+- **A real total needs** a PCBWay account and the board files and parts list uploaded for their review. That gives the parts price and confirms they can get the secure chip.
+
+Against JLCPCB: labour alone at PCBWay is US$93 for five boards before parts, which is already most of JLCPCB's all-in estimate of A$245. For five boards JLCPCB is cheaper. PCBWay's labour price per board falls quickly, to about US$6 at 50, so it may be level or cheaper for the larger run. That can't be said without its parts quote.
 
 ## Open items
 
