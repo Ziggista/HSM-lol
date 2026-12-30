@@ -71,7 +71,7 @@ Two cautions:
 
 - **SE052F centre pad:** I couldn't read its size or connection in NXP's drawing. The board has a 2.1 mm pad tied to ground. Check it against NXP's package drawing (SOT917-7) before ordering.
 - **Inductor (L1):** I couldn't read the maker's pad drawing. The board uses two 1.03 × 1.4 mm pads, 0.8 mm apart. Another open project drew [0.8 × 1.6 mm pads, 0.9 mm apart](https://github.com/avwohl/z80replacement/blob/main/hardware/schematic/z80r.pretty/L_Abracon_AOTA-B201610S.kicad_mod) for the same part, so they're close, but this check is still open.
-- The storage chips' signals pass under the crystal on the back of the board. They're slow and brief, but check the clock on the first boards.
+- The storage chips' signals pass under the crystal on the back of the board. The firmware runs them at 10 MHz, in short bursts. I haven't simulated the effect, so check that the clock and USB stay steady on the first boards while the storage chips are busy.
 - In `schematic.pdf`, one row of small capacitors is cut off at the top of the page. The KiCad file shows them all.
 - Pin headers J2 to J4 and the whole TPM group are left out of both CSV files. Leave the debug header J2 unfitted on boards you give away.
 - Part rotations come straight from KiCad. Check them in JLCPCB's preview, especially U3 to U6, U14, D1, D2, J1, L1 and Y1.
