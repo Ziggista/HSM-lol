@@ -99,7 +99,23 @@ JLCPCB is still the best price I could verify. Its [published fees](https://jlcp
 - **Shipping** is extra. One Australian buyer's [2024 figures](https://www.petertanner.dev/posts/JLCPCB-shipping-price-hack/) were A$14 to A$21 for parcels of 0.3 to 0.6 kg by the slow option, or about A$28 by DHL. A 50 run may weigh more.
 - **GST** of 10% may be added. A 50 run is now over the A$1,000 import threshold, so allow for a customs declaration and its fees.
 - **Spares:** expect to lose a few to faults or locking mistakes. For 20 good boards, order 23. Economic assembly stops at 50, so a 50 run gives you about 45 to hand out.
-- **PCBWay** is the fallback. One published quote for a different 50-board job was [US$700](https://shenzhenaihardware.com/pcbway-vs-jlcpcb).
+
+### PCBWay, for comparison
+
+PCBWay costs more at every size, so it's the fallback. Board and assembly prices are from its public calculator on 30 December 2026. It doesn't price parts until you upload files, so I used the same parts figures as above.
+
+| US$ | 5 | 20 | 50 |
+| --- | --- | --- | --- |
+| Boards, default finish | 5 | 28 | 38 |
+| Assembly labour | 88 | 227 | 269 |
+| Security chips, with spares (6, 21, 53) | 48 | 167 | 422 |
+| Other parts | 39 | 153 | 362 |
+| **Total** | **180 (A$277)** | **575 (A$885)** | **1,091 (A$1,681)** |
+| More than JLCPCB | A$32 | A$251 | A$258 |
+
+- **Not included:** gold finish, which JLCPCB's total has, and any X-ray charge.
+- **Its advantage is sourcing.** PCBWay says it adds no markup to parts and accepts parts you supply. If it bought the security chips near Mouser's price, a 50 run would be about A$1,410.
+- **Shipping** five assembled boards to Australia was quoted from US$8.56 (5 to 10 working days) to US$34.15 by DHL.
 
 ### Parts to check on the day
 
