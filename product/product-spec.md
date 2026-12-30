@@ -192,7 +192,7 @@ The emulator can't prove secure boot, real fuses, the real noise source, USB tim
 | 4 | Second locked board, done strictly by the document |
 | 5 | Spare, unlocked |
 
-Steps 1 to 8 burn nothing and can be repeated. Do them on all five boards.
+Steps 1 to 8 burn nothing and can be repeated. Do them on all five boards. Boards 1 and 2 get the debug header, and the bench build prints a text log on GPIO0. Where to measure and what to expect in steps 1 and 2 is in the board README, under "First power-up: what to measure".
 
 | Step | Test | Pass |
 | --- | --- | --- |
@@ -227,10 +227,10 @@ I checked the board file's connections for the secure element, the TPM position 
 
 | # | Gate | Why |
 | --- | --- | --- |
-| G1 | Compare the inductor's pads (L1) with the maker's drawing | Carried over from versions 1 and 2; the board thread can't read the drawing |
-| G2 | Compare the SE052F's centre pad with NXP's package drawing | Assumed 2.1 mm and grounded. A pad smaller than the chip's is low risk, but confirm it's ground |
-| G3 | Before fitting a QVault TPM 185, check pins 29 and 30 against its drawing | The drawing was unreadable; the wiring rests on "standard TPM pinout" |
-| G4 | Settle how the SE052F gets fitted | JLCPCB had none in stock, and may refuse chips sent in because of export-control terms. Pre-order through JLCPCB is the likely route |
+| G1 | Compare the inductor's pads (L1) with the maker's drawing | **Likely fine.** Another project quotes the datasheet's contacts as 0.6 ± 0.2 mm wide, which our pads cover. Second-hand figures, so look at the first boards' solder joints |
+| G2 | Compare the SE052F's centre pad with NXP's package drawing | **Open, needs your eyes.** Grounding it is right, per an NXP support reply. Compare our 2.1 mm square pad with NXP's SOT917-7.pdf, page 2 and pages 4 to 6 |
+| G3 | Before fitting a QVault TPM 185, check pins 29 and 30 against its drawing | **Closed for ordering.** The TCG profile its datasheet follows puts SDA on 29 and SCL on 30, as wired. The position is unfitted anyway |
+| G4 | Settle how the SE052F gets fitted | **Open, needs your JLCPCB account** to see whether Global Sourcing or pre-order can supply it. Fallback: order without it and hand-fit later. Everything but the secure chip can be tested without it |
 
 **Design finding: sealing the case blocks firmware updates.** The boot button can't be reached once the case is closed, and a production firmware build only enters update mode through that button. So today an update means breaking the seals. Fix: a firmware command that restarts into update mode after the SO-PIN and a press of APPROVE. Secure boot still decides what will run. Sent to the firmware thread as an M1 requirement.
 
