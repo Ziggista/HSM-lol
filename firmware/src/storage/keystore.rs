@@ -160,6 +160,17 @@ pub trait KeyStore {
         None
     }
 
+    /// Redundant storage: the state of the copies (STORE HEALTH).  `None`:
+    /// this store keeps one copy.
+    fn storage_health(&self) -> Option<super::mirror::Health> {
+        None
+    }
+
+    /// Redundant storage: check every copy and repair what differs.
+    fn scrub(&mut self) -> Result<(), HsmError> {
+        Err(HsmError::Storage(StorageError::NotFormatted))
+    }
+
     /// OPEN DEGRADED (§9.3): mount a refused store read-only, as far as it
     /// verifies.  Needs the SO-PIN.
     fn open_degraded(&mut self, so_pin_verified: bool) -> Result<(), HsmError> {

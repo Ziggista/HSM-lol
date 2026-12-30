@@ -87,6 +87,27 @@ pub trait StoreFlash {
     fn sync(&mut self) -> Result<(), StorageError> {
         Ok(())
     }
+    /// Redundant media (`mirror`): check and repair up to `count` sectors
+    /// from `from`; `Some(next)` while any remain.
+    fn scrub_step(&mut self, from: u32, count: u32) -> Result<Option<u32>, StorageError> {
+        let _ = (from, count);
+        Ok(None)
+    }
+    /// Redundant media: what the checks have found.
+    fn health(&self) -> Option<super::mirror::Health> {
+        None
+    }
+    /// Redundant media: read copy `copy` of the small side record that
+    /// [`Self::aux_write`] stored.  `false`: no such copy.
+    fn aux_read(&mut self, copy: usize, buf: &mut [u8]) -> bool {
+        let _ = (copy, buf);
+        false
+    }
+    /// Redundant media: store a side record next to every external copy,
+    /// as far as possible (failures show in [`Self::health`]).
+    fn aux_write(&mut self, data: &[u8]) {
+        let _ = data;
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -583,6 +604,11 @@ impl<F: StoreFlash> Store<F> {
             }
         }
         Ok(true)
+    }
+
+    /// [`StoreFlash::health`].
+    pub fn media_health(&self) -> Option<super::mirror::Health> {
+        self.flash.borrow().health()
     }
 
     /// Whether the journal ring is blank (for the first-boot rule, §8.3).

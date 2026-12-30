@@ -67,6 +67,9 @@ pub fn handle(
         0x4E => handle_format_store(state, store, cmd),
         // STORE STATUS (§9.3): what recovery needs to know, no PIN.
         0x52 => handle_store_status(store),
+        // STORE HEALTH: the copies of a redundant store, no PIN; P2=1
+        // checks and repairs them first.
+        0x48 => handle_store_health(store, cmd),
         // OPEN DEGRADED (§9.3) and ACCEPT STORE (§16 OD-1): SO-PIN.
         0x4F | 0x53 => {
             if !state.so_pin_verified {
@@ -2902,6 +2905,49 @@ fn handle_store_status(store: &mut dyn KeyStore) -> ApduResponse {
     out[10..14].copy_from_slice(&(opens.unwrap_or(0) as u32).to_be_bytes());
     out[14..18].copy_from_slice(&(reanchors.unwrap_or(0) as u32).to_be_bytes());
     out[18..26].copy_from_slice(&r.head.to_be_bytes());
+    ApduResponse::ok(&out)
+}
+
+/// The copies of a redundant store (`storage::mirror`):
+/// `version u8 (1) | chips u8 (bit 0 chip A, bit 1 chip B in use)
+/// | internal sectors repaired u16 | chip A u16 | chip B u16
+/// | counter log u16 | binding u16 | sectors nothing could repair u16
+/// | failed chip writes u16 | lifetime repairs u32` (big-endian; all but the
+/// last since power-up).
+fn handle_store_health(store: &mut dyn KeyStore, cmd: &ApduCommand<'_>) -> ApduResponse {
+    if store.storage_health().is_none() {
+        return ApduResponse::err(pico2hsm_core::apdu::SW_INS_NOT_SUPPORTED);
+    }
+    if cmd.p2 == 1 && store.scrub().is_err() {
+        return ApduResponse::err(pico2hsm_core::apdu::SW_MEMORY_FAILURE);
+    }
+    let Some(h) = store.storage_health() else {
+        return ApduResponse::err(pico2hsm_core::apdu::SW_MEMORY_FAILURE);
+    };
+    let life = store
+        .retry_counters()
+        .and_then(|l| {
+            l.value(crate::storage::retry_counter::ValueId::StoreRepairs)
+                .ok()
+                .flatten()
+        })
+        .unwrap_or(0);
+    let mut out = [0u8; 20];
+    out[0] = 1;
+    out[1] = u8::from(h.chip_ok[0]) | u8::from(h.chip_ok[1]) << 1;
+    let counts = [
+        h.internal_repaired,
+        h.chip_repaired[0],
+        h.chip_repaired[1],
+        h.log_repaired,
+        h.binding_repaired,
+        h.unrepaired,
+        h.chip_errors,
+    ];
+    for (i, n) in counts.iter().enumerate() {
+        out[2 + 2 * i..4 + 2 * i].copy_from_slice(&n.to_be_bytes());
+    }
+    out[16..].copy_from_slice(&u32::try_from(life).unwrap_or(u32::MAX).to_be_bytes());
     ApduResponse::ok(&out)
 }
 

@@ -114,6 +114,37 @@ impl Pico2Board {
     }
 }
 
+/// The RP2354A board with mirrored storage: green LED on GPIO 17 (status),
+/// red on GPIO 18 (on: a storage copy needs attention, see STORE HEALTH).
+/// Its SPI buses belong to the key store.
+#[cfg(feature = "mirror")]
+pub struct RaidBoard {
+    green: GpioLed,
+    red: Output<'static>,
+}
+
+#[cfg(feature = "mirror")]
+impl RaidBoard {
+    pub fn new(
+        green: embassy_rp::Peri<'static, embassy_rp::peripherals::PIN_17>,
+        red: embassy_rp::Peri<'static, embassy_rp::peripherals::PIN_18>,
+    ) -> Self {
+        Self {
+            green: GpioLed {
+                pin: Output::new(green, Level::Low),
+            },
+            red: Output::new(red, Level::Low),
+        }
+    }
+    pub fn led(&mut self) -> &mut GpioLed {
+        &mut self.green
+    }
+    /// Show whether the storage is whole.
+    pub fn set_storage_ok(&mut self, ok: bool) {
+        self.red.set_level(if ok { Level::Low } else { Level::High });
+    }
+}
+
 #[cfg(feature = "pico2_4m")]
 impl Board for Pico2Board {
     type Led = GpioLed;

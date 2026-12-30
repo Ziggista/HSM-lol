@@ -17,10 +17,14 @@ pub mod binding;
 pub mod flash_layout;
 pub mod keystore;
 pub mod keystore_v2;
+pub mod mirror;
+#[cfg(test)]
+mod mirror_tests;
 pub mod retry_counter;
 #[cfg(feature = "rsa")]
 pub mod rsa_pool;
 pub mod store_v2;
+pub mod twin_log;
 #[cfg(test)]
 mod store_v2_tests;
 pub use keystore::{KeyStore, SoPin, SoPinHome, StoreReport, StoreState};
@@ -44,8 +48,12 @@ pub use board_chips::BoardChip;
 pub use board_chips::{BoardKeyStore, BoardStoreChip};
 
 /// The retry-counter log on internal flash, as every board uses it.
-#[cfg(target_arch = "arm")]
+#[cfg(all(target_arch = "arm", not(feature = "mirror")))]
 pub type BoardCounterLog = retry_counter::CounterLog<flash_chip::QmiCounterFlash>;
+/// The same on a mirrored board: two copies.
+#[cfg(all(target_arch = "arm", feature = "mirror"))]
+pub type BoardCounterLog =
+    retry_counter::CounterLog<twin_log::TwinLog<flash_chip::QmiLogCopyA, flash_chip::QmiLogCopyB>>;
 
 /// The RSA key pool region on internal flash, as every board uses it.
 #[cfg(all(target_arch = "arm", feature = "rsa"))]

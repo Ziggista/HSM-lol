@@ -8,6 +8,7 @@
   mldsa-ca.py restore share1.bin share3.bin
   mldsa-ca.py backup  --key 1 --out key1.wrapped
   mldsa-ca.py import  --key 1 key1.wrapped
+  mldsa-ca.py health  --check
 
 PINs are asked for, never taken from the command line.  `split` writes each
 share to its own file: whoever holds T of them can open every backup, so
@@ -181,6 +182,20 @@ class Hsm:
         return sig
 
 
+def health(answer):
+    """STORE HEALTH of a board with three-copy storage: (report, all well)."""
+    if len(answer) != 20 or answer[0] != 1:
+        raise SystemExit("unknown health report")
+    n = [int.from_bytes(answer[i:i + 2], "big") for i in range(2, 16, 2)]
+    lines = [f"memory chip {c}: {'in use' if answer[1] >> i & 1 else 'NOT WORKING'}"
+             for i, c in enumerate("AB")]
+    names = ("internal flash", "chip A", "chip B", "PIN counter log", "SO-PIN and epoch block")
+    lines += [f"repaired since power-up, {what}: {k}" for what, k in zip(names, n)]
+    lines += [f"damaged beyond repair: {n[5]}", f"failed chip writes: {n[6]}",
+              f"repairs over the device's life: {int.from_bytes(answer[16:], 'big')}"]
+    return "\n".join(lines), answer[1] == 3 and n[5] == 0 and n[6] == 0
+
+
 def connect():
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from pico2hsm.device import Pico2HSM
@@ -219,10 +234,18 @@ def main():
     cmd("split", ("--threshold", {"type": int, "default": 2}),
         ("--shares", {"type": int, "default": 3}), ("--out-prefix", {"default": "share"}), key=False)
     cmd("restore", ("files", {"nargs": "+"}), key=False)
+    p = sub.add_parser("health", help="state of the three key store copies (no PIN)")
+    p.add_argument("--check", action="store_true", help="check and repair every copy first")
     a = ap.parse_args()
 
     pem = serialization.Encoding.PEM
     hsm = connect()
+    if a.cmd == "health":
+        text, good = health(hsm.command(0x80, 0x54, 0x48, int(a.check)))
+        print(text)
+        if not good:
+            raise SystemExit("needs attention: make a backup now")
+        return
     hsm.login(a.cmd in ("split", "restore"))
     if a.cmd == "keygen":
         key = serialization.load_der_public_key(spki(hsm.generate(a.key)))

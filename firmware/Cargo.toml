@@ -38,6 +38,10 @@ pico2_4m = []
 # Custom RP2354A board (2 MB in-package flash): the Pico 2 board code (it
 # turns on pico2_4m) with the 2 MB flash map.  Release builds only.
 rp2354a_2m = ["pico2_4m"]
+# The RP2354A board with two M95P08 memory chips: chip A on SPI1 (GPIO12..15),
+# chip B on SPI0 (GPIO4..7), LEDs on GPIO17 (green) and GPIO18 (red).  Three copies of the key store (storage/mirror.rs).
+rp2354a_raid = ["rp2354a_2m", "mirror"]
+mirror = []        # turned on by rp2354a_raid; never on its own
 waveshare_rp2350_lcd_16m = ["uart-debug"]
 # Waveshare RP2350-LCD-1.47-B: single SD card keystore on SPI1 (CS=GPIO15)
 waveshare_rp2350_lcd_sdcard = ["uart-debug"]

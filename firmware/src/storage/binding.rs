@@ -120,7 +120,7 @@ impl core::fmt::Debug for Binding {
 
 impl Binding {
     /// Serialise with the HMAC under `k_bind`.
-    fn encode(&self, k_bind: &[u8; 32]) -> Zeroizing<[u8; ENCODED_LEN]> {
+    pub(super) fn encode(&self, k_bind: &[u8; 32]) -> Zeroizing<[u8; ENCODED_LEN]> {
         let mut b = Zeroizing::new([0u8; ENCODED_LEN]);
         let mut at = 0;
         let mut put = |bytes: &[u8]| {
@@ -149,7 +149,7 @@ impl Binding {
     }
 
     /// Parse and verify a copy (constant-time MAC check).
-    fn decode(b: &[u8; ENCODED_LEN], k_bind: &[u8; 32]) -> Option<Self> {
+    pub(super) fn decode(b: &[u8; ENCODED_LEN], k_bind: &[u8; 32]) -> Option<Self> {
         if b[0..4] != MAGIC {
             return None;
         }

@@ -24,12 +24,15 @@ use super::binding::{
     derive_k_bind, open_so_pin, seal_so_pin, BindState, Binding, BindingRing, Scan,
 };
 use super::keystore::{SoPin, SoPinHome, StoreReport, StoreState};
-use super::retry_counter::{Anchor, CounterFlash, RetryCounterBackend};
+use super::mirror::Health;
+use super::retry_counter::{Anchor, CounterFlash, RetryCounterBackend, ValueId};
 use super::store_v2::{
     derive_k_idx, derive_k_obj, group_of, object_header, DegradedAuth, Env, Fetched, FormatAuth,
     Meta, MountInfo, Refusal, Store, StoreFlash, MAX_OBJECT_BLOB,
 };
 use super::KeyStore;
+use crate::crypto::kdf::hkdf_sha256;
+use crate::crypto::symmetric::{aes_gcm_decrypt_raw, aes_gcm_encrypt_raw};
 use crate::security::key_management::{KeyObject, MAX_BLOB_SIZE};
 
 /// Where the store stands (shown on the display; FORMAT STORE decides on
@@ -74,6 +77,18 @@ fn on_core1() -> bool {
     }
 }
 
+/// The binding block as the external chips hold it: nonce, ciphertext, tag.
+const MIRROR_BLOB: usize = 12 + super::binding::ENCODED_LEN + 16;
+const _: () = assert!(MIRROR_BLOB <= super::mirror::AUX_MAX);
+const MIRROR_AAD: &[u8] = b"pico2hsm-binding-mirror-v1";
+
+fn derive_k_mirror(smk: &[u8; 32]) -> Zeroizing<[u8; 32]> {
+    let mut k = Zeroizing::new([0u8; 32]);
+    // HKDF-SHA256 with a 32-byte output cannot fail.
+    let _ = hkdf_sha256(&[], smk, b"pico2hsm-binding-mirror-v1", &mut k[..]);
+    k
+}
+
 /// The V2 key store.
 pub struct FlashKeyStoreV2<F: StoreFlash, B: CounterFlash, L: RetryCounterBackend> {
     store: Store<F>,
@@ -83,6 +98,11 @@ pub struct FlashKeyStoreV2<F: StoreFlash, B: CounterFlash, L: RetryCounterBacken
     counters: Option<L>,
     hooks: Option<Hooks>,
     status: StoreStatus,
+    /// Repairs made outside the store region (counter log, binding).
+    log_repaired: u16,
+    binding_repaired: u16,
+    /// Repairs already added to the lifetime count.
+    repairs_counted: u32,
     #[cfg(all(target_arch = "arm", feature = "rsa"))]
     pool: Option<crate::storage::BoardPoolRegion>,
 }
@@ -149,6 +169,9 @@ impl<F: StoreFlash, B: CounterFlash, L: RetryCounterBackend> FlashKeyStoreV2<F, 
             counters: None,
             hooks: None,
             status: StoreStatus::Down,
+            log_repaired: 0,
+            binding_repaired: 0,
+            repairs_counted: 0,
             #[cfg(all(target_arch = "arm", feature = "rsa"))]
             pool: None,
         }
@@ -175,7 +198,125 @@ impl<F: StoreFlash, B: CounterFlash, L: RetryCounterBackend> FlashKeyStoreV2<F, 
             }
             Scan::Valid(b) => self.binding = Some(b),
         }
+        match self.binding.clone() {
+            Some(b) => self.mirror_binding(&b, true),
+            None => {
+                if let Some(mut b) = self.mirrored_binding(&k_bind) {
+                    let ring = self
+                        .binding_ring
+                        .as_mut()
+                        .ok_or(StorageError::NotFormatted)?;
+                    ring.write(&mut b, &k_bind)?;
+                    self.mirror_binding(&b, false);
+                    self.binding = Some(b);
+                    self.status = StoreStatus::Down;
+                    self.binding_repaired += 1;
+                }
+            }
+        }
         Ok(())
+    }
+
+    /// Copy the binding block to the store's external copies, sealed: it
+    /// holds the key epochs and the SO-PIN verifier.  `check`: only if they
+    /// do not hold it already.
+    fn mirror_binding(&mut self, b: &Binding, check: bool) {
+        let Some(smk) = self.smk.as_deref() else {
+            return;
+        };
+        if self.store.flash_mut().health().is_none() {
+            return;
+        }
+        let (k, k_bind) = (derive_k_mirror(smk), derive_k_bind(smk));
+        if check
+            && (0..super::mirror::CHIPS)
+                .all(|c| self.read_mirrored(c, &k, &k_bind).as_ref() == Some(b))
+        {
+            return;
+        }
+        let mut blob = [0u8; MIRROR_BLOB];
+        let Ok(nonce) = random::<12>() else { return };
+        let Ok(ct) = aes_gcm_encrypt_raw(&k, &nonce, &b.encode(&k_bind)[..], MIRROR_AAD) else {
+            return;
+        };
+        blob[..12].copy_from_slice(&nonce);
+        blob[12..].copy_from_slice(&ct);
+        self.store.flash_mut().aux_write(&blob);
+    }
+
+    fn read_mirrored(&mut self, copy: usize, k: &[u8; 32], k_bind: &[u8; 32]) -> Option<Binding> {
+        let mut blob = [0u8; MIRROR_BLOB];
+        if !self.store.flash_mut().aux_read(copy, &mut blob) {
+            return None;
+        }
+        let (nonce, ct) = blob.split_at(12);
+        let pt = aes_gcm_decrypt_raw(k, nonce.try_into().ok()?, ct, MIRROR_AAD).ok()?;
+        let pt = Zeroizing::new(pt);
+        Binding::decode((&pt[..]).try_into().ok()?, k_bind)
+    }
+
+    /// The newest external copy of this device's binding block, for when no
+    /// internal one verifies.  Only if the anchor on internal flash belongs
+    /// to the same format, so an old chip can't bring back a store this
+    /// device has since formatted.
+    fn mirrored_binding(&mut self, k_bind: &[u8; 32]) -> Option<Binding> {
+        let k = derive_k_mirror(self.smk.as_deref()?);
+        let anchor = self.counters.as_mut()?.anchor().ok()??;
+        let mut best: Option<Binding> = None;
+        for c in 0..super::mirror::CHIPS {
+            if let Some(b) = self.read_mirrored(c, &k, k_bind) {
+                if b.format_gen as u16 == anchor.format_gen
+                    && best.as_ref().map_or(true, |o| b.gen > o.gen)
+                {
+                    best = Some(b);
+                }
+            }
+        }
+        best
+    }
+
+    /// Repairs the counter log made when it was opened (before
+    /// [`Self::init`]).
+    pub fn note_log_repairs(&mut self, n: u16) {
+        self.log_repaired = n;
+    }
+
+    /// Check and repair part of a redundant store (core0): `Some(next)`
+    /// while sectors remain.
+    pub fn scrub_step(&mut self, from: u32, count: u32) -> Result<Option<u32>, StorageError> {
+        let next = self.store.flash_mut().scrub_step(from, count)?;
+        if next.is_none() {
+            if let Some(b) = self.binding.clone() {
+                self.mirror_binding(&b, true);
+            }
+            self.count_repairs();
+        }
+        Ok(next)
+    }
+
+    /// Add new repairs to the lifetime count (core0).
+    fn count_repairs(&mut self) {
+        let total = self.health().map_or(0, |h| h.repairs());
+        let new = total.saturating_sub(self.repairs_counted);
+        if new == 0 {
+            return;
+        }
+        if let Some(log) = self.counters.as_mut() {
+            if let Ok(old) = log.value(ValueId::StoreRepairs) {
+                let sum = old.unwrap_or(0).saturating_add(new.into());
+                if log.put_value(ValueId::StoreRepairs, sum).is_ok() {
+                    self.repairs_counted = total;
+                }
+            }
+        }
+    }
+
+    /// The state of a redundant store's copies.
+    pub fn health(&self) -> Option<Health> {
+        let mut h = self.store.media_health()?;
+        h.log_repaired = self.log_repaired;
+        h.binding_repaired = self.binding_repaired;
+        Some(h)
     }
 
     /// Hooks for core1 (SD-card boards).
@@ -222,7 +363,9 @@ impl<F: StoreFlash, B: CounterFlash, L: RetryCounterBackend> FlashKeyStoreV2<F, 
             .binding_ring
             .as_mut()
             .ok_or(StorageError::NotFormatted)?;
-        ring.write(b, &k_bind)
+        ring.write(b, &k_bind)?;
+        self.mirror_binding(b, false);
+        Ok(())
     }
 
     /// Boot (core0, before the first key load): mount, finishing an
@@ -254,6 +397,7 @@ impl<F: StoreFlash, B: CounterFlash, L: RetryCounterBackend> FlashKeyStoreV2<F, 
         if let Some(ring) = self.binding_ring.as_mut() {
             let _ = ring.tidy();
         }
+        self.count_repairs();
         r
     }
 
@@ -463,6 +607,7 @@ impl<F: StoreFlash, B: CounterFlash, L: RetryCounterBackend> FlashKeyStoreV2<F, 
             Ok(())
         });
         if rotated {
+            self.mirror_binding(&nb, false);
             self.binding = Some(nb);
         }
         r.map_err(HsmError::Storage)
@@ -900,6 +1045,18 @@ impl<F: StoreFlash, B: CounterFlash, L: RetryCounterBackend> KeyStore for FlashK
             lost,
             head: self.store.next_seq().map_or(0, |n| n - 1),
         })
+    }
+
+    fn storage_health(&self) -> Option<Health> {
+        self.health()
+    }
+
+    fn scrub(&mut self) -> Result<(), HsmError> {
+        let mut at = 0;
+        while let Some(n) = self.scrub_step(at, u32::MAX).map_err(HsmError::Storage)? {
+            at = n;
+        }
+        Ok(())
     }
 
     fn open_degraded(&mut self, so_pin_verified: bool) -> Result<(), HsmError> {

@@ -213,6 +213,19 @@ pub type QmiCounterFlash = QmiRegionFlash<
     { super::flash_layout::RETRY_COUNTER_SIZE },
 >;
 
+/// The two copies of the counter log on a mirrored board, half the region
+/// each (`twin_log`).
+#[cfg(feature = "mirror")]
+pub type QmiLogCopyA = QmiRegionFlash<
+    { super::flash_layout::RETRY_COUNTER_OFFSET },
+    { super::flash_layout::RETRY_COUNTER_SIZE / 2 },
+>;
+#[cfg(feature = "mirror")]
+pub type QmiLogCopyB = QmiRegionFlash<
+    { super::flash_layout::RETRY_COUNTER_OFFSET + super::flash_layout::RETRY_COUNTER_SIZE / 2 },
+    { super::flash_layout::RETRY_COUNTER_SIZE / 2 },
+>;
+
 /// The version-1 counter log region (`flash_layout::LEGACY_COUNTER_OFFSET`),
 /// read once to migrate it, then erased.
 pub type QmiLegacyCounterFlash = QmiRegionFlash<

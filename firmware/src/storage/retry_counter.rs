@@ -276,10 +276,12 @@ pub enum ValueId {
     /// Storage V2: the last re-anchor, `anchor head_seq << 32 | accepted
     /// head_seq` (low 32 bits of each; not monotonic).
     StoreLastReanchor = 0x08,
+    /// Three-copy storage: repairs over the device's life (monotonic).
+    StoreRepairs = 0x09,
 }
 
 /// Number of [`ValueId`]s (the in-RAM value table).
-pub const MAX_VALUES: usize = 8;
+pub const MAX_VALUES: usize = 9;
 
 impl ValueId {
     /// Every value, in table order (`id − 1`).
@@ -292,6 +294,7 @@ impl ValueId {
         ValueId::StoreDegradedOpens,
         ValueId::StoreReanchors,
         ValueId::StoreLastReanchor,
+        ValueId::StoreRepairs,
     ];
 
     /// The value with record id `id`.
@@ -444,6 +447,16 @@ fn decode_header(b: &[u8; SLOT_SIZE], version: u8) -> Option<u32> {
         && b[8] == version
         && b[12..16] == crc(None, &b[0..12]).to_le_bytes();
     ok.then(|| u32::from_le_bytes([b[4], b[5], b[6], b[7]]))
+}
+
+/// The sequence number of a valid sector header slot (`twin_log`).
+pub(super) fn slot_header_seq(b: &[u8; SLOT_SIZE]) -> Option<u32> {
+    decode_header(b, FORMAT_VERSION)
+}
+
+/// Whether a slot is a valid record of the sector with this `seq`.
+pub(super) fn slot_record_valid(seq: u32, b: &[u8; SLOT_SIZE]) -> bool {
+    Raw::decode(seq, b).is_some()
 }
 
 fn encode_record(seq: u32, cred: Credential, s: &CounterState) -> [u8; SLOT_SIZE] {

@@ -92,12 +92,48 @@ pub type BoardChip = SdCardFlash<
 /// was never populated), the card on the SD boards.
 #[cfg(all(
     target_arch = "arm",
+    not(feature = "mirror"),
     not(any(
         feature = "rp2350_geek_sdcard",
         feature = "waveshare_rp2350_lcd_sdcard"
     ))
 ))]
 pub type BoardStoreChip = QmiFlash;
+/// Internal flash mirrored on two SPI memory chips (`mirror.rs`); the tag
+/// log is in the region of the version-1 counter log.
+#[cfg(all(target_arch = "arm", feature = "mirror"))]
+pub type BoardStoreChip = crate::storage::mirror::Mirrored<
+    QmiFlash,
+    crate::storage::flash_chip::QmiLegacyCounterFlash,
+    crate::storage::mirror::M95p<MirrorPort<embassy_rp::peripherals::SPI1>>,
+    crate::storage::mirror::M95p<MirrorPort<embassy_rp::peripherals::SPI0>>,
+>;
+
+/// An SPI bus with one memory chip on it.
+#[cfg(all(target_arch = "arm", feature = "mirror"))]
+pub struct MirrorPort<T: embassy_rp::spi::Instance + 'static> {
+    pub spi: embassy_rp::spi::Spi<'static, T, embassy_rp::spi::Blocking>,
+    pub cs: embassy_rp::gpio::Output<'static>,
+}
+
+#[cfg(all(target_arch = "arm", feature = "mirror"))]
+impl<T: embassy_rp::spi::Instance + 'static> crate::storage::mirror::SpiPort for MirrorPort<T> {
+    fn select(&mut self, on: bool) {
+        self.cs.set_level(if on {
+            embassy_rp::gpio::Level::Low
+        } else {
+            embassy_rp::gpio::Level::High
+        });
+    }
+    fn transfer(&mut self, buf: &mut [u8]) -> Result<(), pico2hsm_core::error::StorageError> {
+        self.spi
+            .blocking_transfer_in_place(buf)
+            .map_err(|_| pico2hsm_core::error::StorageError::ReadError)
+    }
+    fn delay_us(&mut self, us: u32) {
+        embassy_time::block_for(embassy_time::Duration::from_micros(us.into()));
+    }
+}
 #[cfg(all(
     target_arch = "arm",
     any(

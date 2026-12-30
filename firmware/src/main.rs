@@ -139,6 +139,13 @@ static FLASH_REQ: Channel<SpinlockRawMutex<27>, FlashOp, 1> = Channel::new();
 #[cfg(target_arch = "arm")]
 const WIPE_STEP_KEYS: usize = 4;
 
+/// Sectors per `FlashOp::Scrub`.
+#[cfg(target_arch = "arm")]
+const SCRUB_STEP: u32 = 16;
+/// Set by core0 after a `Scrub`: the next sector, `u32::MAX` when done.
+#[cfg(target_arch = "arm")]
+static SCRUB_NEXT: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(u32::MAX);
+
 /// Set by core0 after a `WipeByOwnerStep`: more of the applet's objects remain.
 #[cfg(target_arch = "arm")]
 static WIPE_MORE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
@@ -204,6 +211,10 @@ enum FlashOp {
     /// ACCEPT STORE (QMI boards; SD boards re-index on core1): "the SO-PIN
     /// was verified" and the lost-record count the host confirmed.
     AcceptStore(bool, u64),
+    /// Check and repair [`SCRUB_STEP`] sectors of a mirrored store from
+    /// this one; sets `SCRUB_NEXT`.  In steps for the same reason as
+    /// `WipeByOwnerStep`.
+    Scrub(u32),
     /// One erase or program of the binding ring for core1 (SD boards'
     /// formats and wipes).  The data points into core1's buffer, which
     /// outlives the op for the same reason as `SaveKey`'s.
@@ -310,7 +321,13 @@ impl pico2hsm_firmware::storage::KeyStore for Core1KeyStore {
     > {
         // Direct read — safe from any core.
         // For QMI flash this is XIP memory-mapped; for SD card it's SPI reads.
-        self.direct().fetch_key(key_id)
+        let r = self.direct().fetch_key(key_id);
+        // A redundant store may have gone bad since its last check: repair
+        // it and read again.
+        if cfg!(feature = "mirror") && r.is_err() && self.scrub().is_ok() {
+            return self.direct().fetch_key(key_id);
+        }
+        r
     }
 
     fn erase_key(
@@ -421,6 +438,21 @@ impl pico2hsm_firmware::storage::KeyStore for Core1KeyStore {
         use pico2hsm_firmware::storage::KeyStore as _;
         // SAFETY: as `so_pin_home`.
         unsafe { &*self.store_ptr }.store_report()
+    }
+
+    fn storage_health(&self) -> Option<pico2hsm_firmware::storage::mirror::Health> {
+        use pico2hsm_firmware::storage::KeyStore as _;
+        // SAFETY: as `so_pin_home`.
+        unsafe { &*self.store_ptr }.storage_health()
+    }
+
+    fn scrub(&mut self) -> Result<(), pico2hsm_core::error::HsmError> {
+        let mut at = 0;
+        while at != u32::MAX {
+            Self::on_core0(FlashOp::Scrub(at))?;
+            at = SCRUB_NEXT.load(core::sync::atomic::Ordering::Acquire);
+        }
+        Ok(())
     }
 
     fn open_degraded(
@@ -653,13 +685,15 @@ fn new_keystore(
     Result<(), pico2hsm_core::error::StorageError>,
 ) {
     use pico2hsm_firmware::storage::{
-        flash_chip::{
-            QmiBindingFlash, QmiCounterFlash, QmiLegacyCounterFlash, RoutedBindingFlash,
-            QMI_FLASH_SIZE,
-        },
-        flash_layout::{BINDING_SECTORS, LEGACY_COUNTER_SECTORS, RETRY_COUNTER_SECTORS},
+        flash_chip::{QmiBindingFlash, RoutedBindingFlash, QMI_FLASH_SIZE},
+        flash_layout::{BINDING_SECTORS, RETRY_COUNTER_SECTORS},
         keystore_v2::{Hooks, StoreStatus},
         retry_counter::CounterLog,
+    };
+    #[cfg(not(feature = "mirror"))]
+    use pico2hsm_firmware::storage::{
+        flash_chip::{QmiCounterFlash, QmiLegacyCounterFlash},
+        flash_layout::LEGACY_COUNTER_SECTORS,
     };
     // SAFETY: on the QMI boards the keystore's `QmiFlash` owns `p.FLASH`.
     // The blocking driver holds no state, and all these drivers are used
@@ -670,11 +704,27 @@ fn new_keystore(
         )
     };
     let mut ks = pico2hsm_firmware::storage::BoardKeyStore::new(chip, smk);
-    let mut legacy = QmiLegacyCounterFlash::new(handle());
+    // No version-1 log ever existed on a mirrored board: its region holds
+    // the tag log.
+    #[cfg(feature = "mirror")]
+    let log = {
+        use pico2hsm_firmware::storage::{
+            flash_chip::{QmiLogCopyA, QmiLogCopyB},
+            twin_log::TwinLog,
+        };
+        let twin = TwinLog::open(
+            QmiLogCopyA::new(handle()),
+            QmiLogCopyB::new(handle()),
+            RETRY_COUNTER_SECTORS / 2,
+        );
+        ks.note_log_repairs(twin.repaired());
+        CounterLog::open(twin, RETRY_COUNTER_SECTORS / 2)
+    };
+    #[cfg(not(feature = "mirror"))]
     let log = CounterLog::open_migrating(
         QmiCounterFlash::new(handle()),
         RETRY_COUNTER_SECTORS,
-        &mut legacy,
+        &mut QmiLegacyCounterFlash::new(handle()),
         LEGACY_COUNTER_SECTORS,
     );
     if log.migrated_v1() {
@@ -1432,6 +1482,16 @@ fn handle_flash_op(
             defmt::warn!("FLASH_SVC: ACCEPT STORE");
             store.accept_store_now(so_pin_verified, lost)
         }
+        FlashOp::Scrub(from) => {
+            let next = store
+                .scrub_step(from, SCRUB_STEP)
+                .map_err(pico2hsm_core::error::HsmError::Storage)?;
+            SCRUB_NEXT.store(
+                next.unwrap_or(u32::MAX),
+                core::sync::atomic::Ordering::Release,
+            );
+            Ok(())
+        }
         FlashOp::ResetScHsm(so) => {
             defmt::info!("FLASH_SVC: reset SC-HSM");
             // SAFETY: as `SetSoPin`.
@@ -1576,6 +1636,7 @@ fn flash_op_code(op: &FlashOp) -> u32 {
         FlashOp::SetSoPin(_) => 17,
         FlashOp::ResetScHsm(_) => 18,
         FlashOp::AcceptStore(..) => 19,
+        FlashOp::Scrub(_) => 20,
         #[cfg(feature = "rsa")]
         FlashOp::PoolPut { .. } => 14,
         #[cfg(feature = "rsa")]
@@ -2550,8 +2611,12 @@ async fn run_pico2_board(p: embassy_rp::Peripherals) {
     use embassy_rp::usb::Driver as UsbDriver;
     use embassy_usb::{Builder as UsbBuilder, Config as UsbConfig};
 
-    use pico2hsm_firmware::board::pico2::{Pico2Board, SPI_FREQ_HZ};
-    use pico2hsm_firmware::board::{Board, LedController, LedStatus};
+    #[cfg(not(feature = "mirror"))]
+    use pico2hsm_firmware::board::pico2::Pico2Board;
+    use pico2hsm_firmware::board::pico2::SPI_FREQ_HZ;
+    #[cfg(not(feature = "mirror"))]
+    use pico2hsm_firmware::board::Board;
+    use pico2hsm_firmware::board::{LedController, LedStatus};
     use pico2hsm_firmware::transport::ccid::CcidError;
     use pico2hsm_firmware::transport::CcidTransport;
 
@@ -2562,15 +2627,20 @@ async fn run_pico2_board(p: embassy_rp::Peripherals) {
     spi0_cfg.frequency = SPI_FREQ_HZ;
     spi0_cfg.phase = Phase::CaptureOnFirstTransition;
     spi0_cfg.polarity = Polarity::IdleLow;
+    #[cfg(not(feature = "mirror"))]
     let spi0 = Spi::new_blocking(p.SPI0, p.PIN_18, p.PIN_19, p.PIN_20, spi0_cfg);
 
     let mut spi1_cfg = SpiConfig::default();
     spi1_cfg.frequency = SPI_FREQ_HZ;
     spi1_cfg.phase = Phase::CaptureOnFirstTransition;
     spi1_cfg.polarity = Polarity::IdleLow;
+    #[cfg(not(feature = "mirror"))]
     let spi1 = Spi::new_blocking(p.SPI1, p.PIN_10, p.PIN_11, p.PIN_12, spi1_cfg);
 
+    #[cfg(not(feature = "mirror"))]
     let mut board = Pico2Board::new(p.PIN_25, spi0, spi1);
+    #[cfg(feature = "mirror")]
+    let mut board = pico2hsm_firmware::board::pico2::RaidBoard::new(p.PIN_17, p.PIN_18);
     board.led().set_status(LedStatus::Busy);
 
     // ── Storage initialization (pico2_4m: RP2350 internal QMI flash) ─────────
@@ -2586,6 +2656,41 @@ async fn run_pico2_board(p: embassy_rp::Peripherals) {
     >::new_blocking(p.FLASH);
     let qmi = pico2hsm_firmware::storage::flash_chip::QmiFlash::new(qmi_flash);
 
+    #[cfg(feature = "mirror")]
+    let qmi = {
+        use embassy_rp::gpio::{Level, Output};
+        use pico2hsm_firmware::storage::{
+            board_chips::MirrorPort,
+            flash_chip::{QmiLegacyCounterFlash, QMI_FLASH_SIZE},
+            flash_layout::LEGACY_COUNTER_SECTORS,
+            mirror::{M95p, Mirrored},
+            store_v2::StoreFlash as _,
+        };
+        let a = M95p(MirrorPort {
+            spi: Spi::new_blocking(p.SPI1, p.PIN_14, p.PIN_15, p.PIN_12, spi1_cfg),
+            cs: Output::new(p.PIN_13, Level::High),
+        });
+        let b = M95p(MirrorPort {
+            spi: Spi::new_blocking(p.SPI0, p.PIN_6, p.PIN_7, p.PIN_4, spi0_cfg),
+            cs: Output::new(p.PIN_5, Level::High),
+        });
+        // SAFETY: as in `new_keystore`.
+        let tags = QmiLegacyCounterFlash::new(embassy_rp::flash::Flash::<
+            _,
+            embassy_rp::flash::Blocking,
+            QMI_FLASH_SIZE,
+        >::new_blocking(unsafe {
+            embassy_rp::peripherals::FLASH::steal()
+        }));
+        let Ok(mut m) = Mirrored::open(qmi, tags, LEGACY_COUNTER_SECTORS, a, b) else {
+            defmt::panic!("storage: the tag log cannot be written");
+        };
+        if m.scrub_step(0, u32::MAX).is_err() {
+            defmt::error!("storage: the check of the copies failed");
+        }
+        m
+    };
+
     let (ks, ks_init) = new_keystore(qmi, smk);
     let ks_ok = ks_init.is_ok();
     match ks_init {
@@ -2593,6 +2698,8 @@ async fn run_pico2_board(p: embassy_rp::Peripherals) {
         Err(_) => defmt::warn!("KeyStore: init failed — degraded mode (blank flash?)"),
     }
     debug_dump_storage(&ks);
+    #[cfg(feature = "mirror")]
+    board.set_storage_ok(ks_ok && ks.health().is_some_and(|h| h.whole()));
     let store: &'static mut _ = KEYSTORE_CELL.init(ks);
 
     // ── USB CCID + CDC-ACM serial transport ─────────────────────────────────
