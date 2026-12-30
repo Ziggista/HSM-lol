@@ -960,7 +960,7 @@ Derives a new asymmetric key pair from a stored master key (EC or symmetric) usi
 |---|---|
 | `9000` | Success |
 | `6982` | PIN not verified |
-| `6985` | No MSE key selected |
+| `6985` | No MSE key selected, or an ML-DSA key |
 | `6A82` | Source key not found |
 | `6A80` | Empty data |
 
@@ -1042,7 +1042,7 @@ Performs symmetric encryption or decryption. Key must be selected by a preceding
 |---|---|
 | `9000` | Success |
 | `6982` | PIN not verified |
-| `6985` | No MSE key selected |
+| `6985` | No MSE key selected, or not an AES key |
 | `6A82` | Key not found |
 | `6700` | Data too short for mode |
 | `6D00` | Unknown mode |
