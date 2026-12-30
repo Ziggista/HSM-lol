@@ -94,6 +94,7 @@ JLCPCB is still the best price I could verify. Its [published fees](https://jlcp
 
 - **Board prices** come from another project's quote for a larger board. I filled in the 20 and 50 prices between its figures.
 - **Security chips** are at JLCPCB's pre-order price of about US$7.96. Mouser showed US$4.64 at 25 and US$4.33 at 100, so a 50 run could drop to about A$1,150 if JLCPCB can source them near that price.
+- **X-ray:** the table covers the main chip only. If JLCPCB also X-rays the security chip, add about US$8 for 5 boards, US$16 for 20 or US$8 for 50, from its [published rates](https://jlcpcb.com/help/article/pcb-assembly-price).
 - **Other parts** are my estimate of about US$7 to US$8 a board. The 20 and 50 columns include 5% extra.
 - **Shipping** is extra. One Australian buyer's [2024 figures](https://www.petertanner.dev/posts/JLCPCB-shipping-price-hack/) were A$14 to A$21 for parcels of 0.3 to 0.6 kg by the slow option, or about A$28 by DHL. A 50 run may weigh more.
 - **GST** of 10% may be added. A 50 run is now over the A$1,000 import threshold, so allow for a customs declaration and its fees.
