@@ -8,7 +8,7 @@ members = [
 
     "tests/integration",
 ]
-exclude = ["pqc/m33"]
+exclude = ["pqc/m33", "pkcs11"]
 resolver = "2"
 
 [workspace.package]
