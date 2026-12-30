@@ -1,0 +1,330 @@
+diff --git a/cmd/hsmsim/main.go b/cmd/hsmsim/main.go
+index d012b17..f0770f4 100644
+--- a/cmd/hsmsim/main.go
++++ b/cmd/hsmsim/main.go
+@@ -5,6 +5,12 @@
+ // blinks, or it is stuck down;
+ // answers the number of presses so far), "bootsel" (run until the firmware
+ // asks the bootrom for BOOTSEL, and check that it wiped the RAM),
++// "stack" (how much of core 1's stack was used so far),
++// "user <keys> <prefix>" (what somebody presses on the pages of the ST7789
++// screen from now on, one letter a page: n NEXT, a APPROVE, b APPROVE and
++// then NEXT, - nothing, _ for no more pages; each
++// page is saved as <prefix>-<n>.png once it is lit and quiet; answers the
++// number of pages so far),
+ // "cut <microseconds> <hex>" (send an APDU, then cut the power after that time).
+ package main
+ 
+@@ -26,8 +32,8 @@ import (
+ const ms = 150_000
+ 
+ func die(c *rp2350.Chip, why string) {
+-	fmt.Printf("fail %s: t=%dms pc0=%08x pc1=%08x halted=%v boots=%d reset=%q usb={%s} %s\n", why,
+-		c.Cycles/ms, c.CPU0.R[15], c.CPU1.R[15], c.Halted, c.BootCount(), c.LastResetReason(), c.USBDebug(), c.DescribeUnhandled())
++	fmt.Printf("fail %s: t=%dms pc0=%08x pc1=%08x halted=%v boots=%d reset=%q usb={%s} %s %s %s\n", why,
++		c.Cycles/ms, c.CPU0.R[15], c.CPU1.R[15], c.Halted, c.BootCount(), c.LastResetReason(), c.USBDebug(), c.DescribeUnhandled(), c.CPU0.HaltReason, c.CPU1.HaltReason)
+ 	os.Exit(1)
+ }
+ 
+@@ -109,7 +115,10 @@ func main() {
+ 	// light (GPIO 17, or 25 on a Pico 2) goes off, for 200 ms.
+ 	pressing, held, ready, presses, pressAt := true, false, false, 0, uint64(0)
+ 	c.Pins.SetExternal(16, true)
++	c.Pins.SetExternal(19, true) // NEXT, version 4 with a screen
++	lcd := &st7789{c: c}
+ 	c.Pins.OnChange = func(pin int, level bool) {
++		lcd.pin(pin, level)
+ 		if se != nil && pin == 22 && !level {
+ 			se.reset()
+ 		}
+@@ -152,6 +161,7 @@ func main() {
+ 	}
+ 	down := false
+ 	button := func() {
++		lcd.user()
+ 		switch {
+ 		case pressAt == 0:
+ 		case !down && c.Cycles >= pressAt:
+@@ -252,6 +262,20 @@ func main() {
+ 			held = f[1] == "held"
+ 			c.Pins.SetExternal(16, !held)
+ 			fmt.Println("ok", presses)
++		case "stack": // bytes of core 1's painted 96 KB stack used so far
++			best, run := 0, 0
++			for i := 0; i+4 <= len(c.SRAM); i += 4 {
++				if binary.LittleEndian.Uint32(c.SRAM[i:]) == 0xC1C1C1C1 {
++					run++
++					best = max(best, run)
++				} else {
++					run = 0
++				}
++			}
++			fmt.Println("ok", 96<<10-best*4)
++		case "user":
++			lcd.keys, lcd.prefix = strings.Trim(f[1], "_"), f[2]
++			fmt.Println("ok", lcd.pages, lcd.fault)
+ 		case "bootsel":
+ 			kind := uint8(0)
+ 			for t := 0; t < 3000 && kind == 0 && !c.Halted; t++ {
+diff --git a/cmd/hsmsim/st7789.go b/cmd/hsmsim/st7789.go
+new file mode 100644
+index 0000000..4b9a76e
+--- /dev/null
++++ b/cmd/hsmsim/st7789.go
+@@ -0,0 +1,194 @@
++package main
++
++import (
++	"fmt"
++	"image"
++	"image/color"
++	"image/png"
++	"os"
++
++	"github.com/akhenakh/rp2350sim/internal/rp2350"
++)
++
++// st7789 is the 240 x 135 screen of board version 4, decoded from the levels
++// of its pins, and the person in front of it.
++type st7789 struct {
++	c          *rp2350.Chip
++	cs, dc     bool
++	data       bool
++	lit        bool // GPIO 2 low
++	awake, on  bool
++	shift      byte
++	bits       int
++	cmd        byte
++	args       []byte
++	madctl     byte
++	colmod     byte
++	x0, x1     int
++	y0, y1     int
++	x, y       int
++	half       []byte
++	mem        [240][320][3]byte
++	lastWrite  uint64
++	version    int
++	keys       string
++	prefix     string
++	pages      int
++	answered   int
++	releaseAt  uint64
++	then       bool
++	nextAt     uint64
++	releasePin int
++	fault      string
++}
++
++func (s *st7789) pin(pin int, level bool) {
++	switch pin {
++	case 2:
++		s.lit = !level
++	case 3:
++		if !level {
++			s.awake, s.on = false, false
++		}
++	case 8:
++		if !s.cs && s.bits != 0 {
++			s.fault = "D/C changed inside a byte"
++		}
++		s.dc = level
++	case 9:
++		if level && s.bits != 0 {
++			s.fault = "chip select went up inside a byte"
++		}
++		s.cs, s.bits = level, 0
++	case 11:
++		s.data = level
++	case 10:
++		if !level || s.cs {
++			return
++		}
++		s.shift <<= 1
++		if s.data {
++			s.shift |= 1
++		}
++		if s.bits++; s.bits == 8 {
++			s.bits = 0
++			s.byte(s.shift)
++		}
++	}
++}
++
++func (s *st7789) byte(b byte) {
++	if !s.dc {
++		s.cmd, s.args = b, nil
++		switch b {
++		case 0x01:
++			s.awake, s.on = false, false
++		case 0x10:
++			s.awake = false
++		case 0x11:
++			s.awake = true
++		case 0x28:
++			s.on = false
++		case 0x29:
++			s.on = true
++		case 0x2C:
++			s.x, s.y, s.half = s.x0, s.y0, nil
++			s.version++
++		}
++		return
++	}
++	if s.cmd != 0x2C {
++		s.args = append(s.args, b)
++	}
++	at := func(i int) int { return int(s.args[i])<<8 | int(s.args[i+1]) }
++	switch {
++	case s.cmd == 0x36:
++		s.madctl = b
++	case s.cmd == 0x3A:
++		s.colmod = b
++	case s.cmd == 0x2A && len(s.args) == 4:
++		s.x0, s.x1 = at(0), at(2)
++	case s.cmd == 0x2B && len(s.args) == 4:
++		s.y0, s.y1 = at(0), at(2)
++	case s.cmd == 0x2C:
++		s.lastWrite = s.c.Cycles
++		if s.half = append(s.half, b); len(s.half) == 3 {
++			h := s.half
++			s.dot(h[0]>>4, h[0]&15, h[1]>>4)
++			s.dot(h[1]&15, h[2]>>4, h[2]&15)
++			s.half = s.half[:0]
++		}
++	}
++}
++
++func (s *st7789) dot(r, g, b byte) {
++	if s.y > s.y1 || s.y > 239 || s.x > 319 {
++		s.fault = "more pixels than the window"
++		return
++	}
++	s.mem[s.y][s.x] = [3]byte{r * 17, g * 17, b * 17}
++	if s.x++; s.x > s.x1 {
++		s.x = s.x0
++		s.y++
++	}
++}
++
++// What somebody sees: the panel's window for this direction.
++func (s *st7789) save(name string) {
++	top := map[byte]int{0x60: 53, 0xA0: 52}[s.madctl]
++	m := image.NewRGBA(image.Rect(0, 0, 240, 135))
++	for y := range 135 {
++		for x := range 240 {
++			p := s.mem[y+top][x+40]
++			m.Set(x, y, color.RGBA{p[0], p[1], p[2], 255})
++		}
++	}
++	f, err := os.Create(name)
++	if err != nil {
++		panic(err)
++	}
++	defer f.Close()
++	if err := png.Encode(f, m); err != nil {
++		panic(err)
++	}
++}
++
++// user is called every millisecond.
++func (s *st7789) user() {
++	now := s.c.Cycles
++	if s.releasePin != 0 {
++		if now >= s.releaseAt {
++			s.c.Pins.SetExternal(s.releasePin, true)
++			s.releasePin = 0
++			if s.then {
++				s.then, s.nextAt = false, now+80*ms
++			}
++		}
++		return
++	}
++	if s.nextAt != 0 {
++		if now >= s.nextAt {
++			s.nextAt = 0
++			s.press(19)
++		}
++		return
++	}
++	visible := s.lit && s.awake && s.on && s.colmod == 0x33
++	if s.keys == "" || !visible || s.version == s.answered || now < s.lastWrite+100*ms {
++		return
++	}
++	s.answered = s.version
++	s.pages++
++	s.save(fmt.Sprintf("%s-%d.png", s.prefix, s.pages))
++	key := s.keys[0]
++	s.keys = s.keys[1:]
++	s.then = key == 'b'
++	if pin := map[byte]int{'n': 19, 'a': 16, 'b': 16}[key]; pin != 0 {
++		s.press(pin)
++	}
++}
++
++func (s *st7789) press(pin int) {
++	s.c.Pins.SetExternal(pin, false)
++	s.releasePin, s.releaseAt = pin, s.c.Cycles+80*ms
++}
+diff --git a/internal/m33/qadd_test.go b/internal/m33/qadd_test.go
+new file mode 100644
+index 0000000..4250078
+--- /dev/null
++++ b/internal/m33/qadd_test.go
+@@ -0,0 +1,18 @@
++package m33
++
++import "testing"
++
++func TestScalarQADD(t *testing.T) {
++	for _, v := range []struct{ op, n, m, want uint32 }{
++		{8, 5, 7, 12}, {8, 1, 0x7FFFFFFF, 0x7FFFFFFF}, {8, 0xFFFFFFFF, 0x80000000, 0x80000000},
++		{10, 5, 7, 2}, {10, 1, 0x80000000, 0x80000000},
++		{9, 0x40000000, 0, 0x7FFFFFFF}, {11, 3, 10, 4},
++	} {
++		c := &CPU{}
++		c.R[2], c.R[4] = v.n, v.m
++		c.exec32Parallel(0xFA82, uint16(0xF204|v.op<<4))
++		if c.R[2] != v.want {
++			t.Errorf("%+v: %#x", v, c.R[2])
++		}
++	}
++}
+diff --git a/internal/m33/thumb32.go b/internal/m33/thumb32.go
+index 185d669..a91d178 100644
+--- a/internal/m33/thumb32.go
++++ b/internal/m33/thumb32.go
+@@ -1377,6 +1377,10 @@ func (c *CPU) exec32Parallel(hw1, hw2 uint16) {
+ 	op := uint32(hw2>>4) & 0xF
+ 	a, b := c.R[rn], c.R[rm]
+ 	group := hw1 & 0xFFF0
++	if group == 0xFA80 && op >= 0x8 && op <= 0xB { // QADD/QDADD/QSUB/QDSUB
++		c.qaddDSP(rd, a, b, op)
++		return
++	}
+ 	if group == 0xFAA0 {
+ 		switch op {
+ 		case 0x8: // SEL
+@@ -1541,3 +1545,22 @@ func sat8u(v int32) uint8 {
+ 	}
+ 	return uint8(v)
+ }
++
++// qaddDSP: Rd = SAT(Rm +/- Rn), or with Rn doubled and saturated first.
++func (c *CPU) qaddDSP(rd, rn, rm, op uint32) {
++	sat := func(v int64) int64 {
++		if r := min(max(v, -1<<31), 1<<31-1); r != v {
++			c.APSR |= flagQ
++			return r
++		}
++		return v
++	}
++	n, m := int64(int32(rn)), int64(int32(rm))
++	if op&1 != 0 {
++		n = sat(2 * n)
++	}
++	if op&2 != 0 {
++		n = -n
++	}
++	c.R[rd] = uint32(sat(m + n))
++}
