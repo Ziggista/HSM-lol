@@ -189,6 +189,7 @@ pub const fn mode(answers: bool, set_up: bool) -> Mode {
     }
 }
 
+pub mod se05x;
 #[cfg(feature = "w72")]
 pub mod w72;
 
