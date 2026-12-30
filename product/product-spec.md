@@ -173,7 +173,7 @@ Plus one reader at about A$9, and new software: a signing tool that builds the s
 | [Provisioning procedure](provisioning-procedure.md) | Draft, updated; untested on a board |
 | [Recovery runbook](recovery-runbook.md) | Draft, updated |
 | [Note for recipients](recipient-note.md) | Draft, updated |
-| [Change review](../review/change-review-2026-12-30.md) | Current to firmware `674b413` |
+| [Change review](../review/change-review-2026-12-30.md) | Current to firmware `cc15b8c` |
 | [Enquiry to SEALSQ](sealsq-enquiry.md) | Draft for you to send |
 | Test evidence folder | Not started; needs real boards |
 
@@ -207,7 +207,7 @@ All done for milestone 1, by the firmware thread's report of 30 December 2026. I
 - [x] Every fuse row, flag bit and boot ROM call is checked against Raspberry Pi's SDK headers and boot ROM source, and written down (`docs/BOOT_DESK_CHECK.md`).
 - [x] A signed image is checked on the PC with `picotool`.
 - [x] The stage 1 build leaves out the rollback fuses and the retire-a-key command.
-- [x] The secure chip and encrypted shares pass in the emulator against a model of the chip, and are reviewed. Five points are open with the firmware thread (N13 to N17 in the [change review](../review/change-review-2026-12-30.md)); none blocks bench testing.
+- [x] The secure chip and encrypted shares pass in the emulator against a model of the chip, and are reviewed. The five points I raised (N13 to N17 in the [change review](../review/change-review-2026-12-30.md)) are fixed in firmware `cc15b8c`.
 
 The emulator can't prove secure boot, real fuses, the real noise source, USB timing or the storage chips' electrical behaviour.
 
@@ -295,4 +295,5 @@ On the same parts prices for both factories, the board build plan (section "PCBW
 - SEALSQ's answers on the QVault TPM 185, which now matter only for version 3. The [enquiry](sealsq-enquiry.md) hasn't been sent.
 - A TPM host library, if a TPM is ever fitted. wolfTPM supports the QVault TPM but is GPL or commercial.
 - My review of the W72 code.
-- **Before stage 2:** a build that refuses to set a board up when its secure chip doesn't answer (N14), and a measured figure for how many PIN changes the chip allows in its life (N16).
+- **Before stage 2:** a measured figure for how many PIN changes the secure chip allows in its life. `status` now shows the count and the chip's free memory. Boards for other people are built with `require-secure-chip`.
+- My review of the PC-side issuing CA software and its PKCS#11 driver (`docs/ISSUING_CA.md` on the `firmware` branch). The firmware thread tested it but didn't review the driver line by line.
