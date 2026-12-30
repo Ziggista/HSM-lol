@@ -1,0 +1,11 @@
+[package]
+name="flow"
+version="0.1.0"
+edition="2021"
+[dependencies]
+pico2hsm-firmware={path="../pico2hsm/firmware"}
+pico2hsm-core={path="../pico2hsm/pico2hsm-core"}
+bitcoin={version="0.32",features=["bitcoinconsensus"]}
+heapless="0.9"
+rand_core="0.6"
+[workspace]
