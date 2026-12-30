@@ -14,6 +14,7 @@ The same firmware on ST's STM32U5A5RJT6Q (Cortex-M33 at 160 MHz, 2,496 KB of RAM
 | `stm32u5/loader` | The first-stage loader (37 KB of its 64 KB) |
 | `stm32u5/app` | The firmware for the board: pins, clocks, USB (644 KB of its 824 KB) |
 | `stm32u5/emu`, `stm32u5/tests` | The firmware in QEMU, and the tests that drive it |
+| `stm32u5/threshold` | Measures whether threshold signing fits; not part of the firmware |
 | `stm32u5/image.py` | Makes, signs and checks images |
 
 `stm32u5/` is a workspace of its own. Build its programs one at a time: together, Cargo would give the loader the firmware's features.
@@ -96,6 +97,18 @@ A locked chip also watches the case switch (PC13 to ground = open), its supply, 
 ## USB
 
 High speed (480 Mbit/s), smart-card reader and log port as on the other boards. The firmware offers 512-byte packets only, which a port or hub limited to 12 Mbit/s can't use. embassy-usb has no way to describe both.
+
+## Size, and threshold signing
+
+The slot takes a program of up to 842,752 bytes. The firmware is 643,240, and with one threshold ML-DSA signer's code linked in 814,888, so about 27 KB is left. That build has no commands, share storage or prompts for threshold signing yet.
+
+```sh
+export RUSTUP_TOOLCHAIN=stable       # unless 1.99.1 has the thumbv8m target too
+stm32u5/threshold/run.sh size        # links the signer in and compares with the slot
+OPT=z stm32u5/threshold/run.sh ram   # one signer on an emulated Cortex-M33, in the RAM left free
+```
+
+Both fetch the threshold code from its own branch. `ram` checks every answer against a PC's. Built small, as it has to be here, a signer peaks at 823 KiB for 2 of 3 and 1,265 KiB for 3 of 5 in the smaller mode; the full 3 of 5 runs out of memory. The heaviest step takes 2.4 to 4.8 billion instructions, so at least 15 to 30 seconds at 160 MHz.
 
 ## What was tested where
 

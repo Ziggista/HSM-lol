@@ -1,0 +1,29 @@
+--- a/threshold-mldsa/board/replay/memory.x
++++ b/threshold-mldsa/board/replay/memory.x
+@@ -1,5 +1,5 @@
+ MEMORY
+ {
+   FLASH : ORIGIN = 0x10000000, LENGTH = 4M
+-  RAM : ORIGIN = 0x80000000, LENGTH = 8M
++  RAM : ORIGIN = 0x80000000, LENGTH = 2348K
+ }
+--- a/threshold-mldsa/board/replay/src/main.rs
++++ b/threshold-mldsa/board/replay/src/main.rs
+@@ -16,7 +16,7 @@
+ static SEED: &[u8; 32] = include_bytes!("../run/seed.dat");
+ static TITLE: &str = include_str!("../run/title.txt");
+ 
+-const HEAP: usize = 4 << 20;
++const HEAP: usize = 1300 << 10;
+ #[unsafe(link_section = ".uninit")]
+ static mut ROOM: core::mem::MaybeUninit<[u8; HEAP]> = core::mem::MaybeUninit::uninit();
+ 
+@@ -46,7 +46,7 @@
+ }
+ 
+ const PAINT: u32 = 0xa5c3_5a3c;
+-const DEPTH: usize = 2 << 20;
++const DEPTH: usize = 1000 << 10;
+ 
+ /// Runs a step, and prints its heap (held before, at the peak, held after), stack and instructions.
+ #[inline(never)]
