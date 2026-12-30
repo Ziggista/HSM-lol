@@ -2,4 +2,5 @@
   (version 7)
   (lib (name "USB-C-Power-tester")(type "KiCad")(uri "/Users/jensa/Documents/GitCode/USB-C-Connectors/Kicad/Footprints/USB-C-Power-tester.pretty")(options "")(descr ""))
   (lib (name "footprints")(type "KiCad")(uri "${KIPRJMOD}/TCR8BM33A_L3F/KiCADv6/footprints.pretty")(options "")(descr ""))
+  (lib (name "hsm")(type "KiCad")(uri "${KIPRJMOD}/hsm.pretty")(options "")(descr "Footprints drawn from the makers drawings"))
 )
