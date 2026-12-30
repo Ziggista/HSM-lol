@@ -164,6 +164,9 @@ $P stage 0                                  # preflight
 $P --burn stage 1                           # boot-key hashes
 $P --burn stage 2                           # storage IKM + chaff
 #   then: pico2hsm-tool store format --no-so-pin, and INITIALIZE (your SO-PIN, PIN, DKEK shares)
+#   Board with a secure chip: no PUK and no DKEK shares in this INITIALIZE.  It ties the
+#   chip to this main chip for good.  `mldsa-ca.py status` must then say that the chip
+#   "guards the PINs and keys" (docs/SECURE_CHIP.md); stop here if it doesn't.
 $P --burn stage 3                           # key slots
 $P --burn stage 4                           # page-4 lock
 $P --burn --table pt-prod-signed.uf2 --image firmware-signed.uf2 \
