@@ -1,8 +1,7 @@
 """End to end: the real mldsa-ca.py against two emulated devices running the real firmware."""
 import importlib.util, os, subprocess, sys, tempfile, shutil, time
-# Folder layout: EMU holds hsmsim and mkflash.py, SRC is the patched pico2hsm, BIN holds the images as .bin
-EMU,SRC,BIN=(os.path.abspath(os.environ[v]) for v in ('EMU','SRC','BIN'))
-board=sys.argv[1]; img,pt,size={'pico2':('pico2-bench-only','pt_4m',4<<20),'rp2354a':('rp2354a-bench-only','pt_2m',2<<20)}[board]
+EMU=os.path.expanduser('~/w/emu'); SRC=os.path.expanduser('~/w/src/pico2hsm')
+board=sys.argv[1]; img,pt,size={'pico2':('pico2_4m-LAB-ONLY','pt_4m',4<<20),'rp2354a':('rp2354a_2m-LAB-ONLY','pt_2m',2<<20),'raid':('rp2354a_raid-LAB-ONLY','pt_2m',2<<20)}[board]
 spec=importlib.util.spec_from_file_location('ca',f'{SRC}/tools/python/mldsa-ca.py'); ca=importlib.util.module_from_spec(spec); spec.loader.exec_module(ca)
 from cryptography import x509
 from cryptography.hazmat.primitives import serialization as S, hashes
@@ -10,10 +9,12 @@ from cryptography.hazmat.primitives.asymmetric import ec
 W=tempfile.mkdtemp(prefix='e2e-'); os.chdir(W); SO='3537363231383830'; PIN='648219'
 class Dev:
     def __init__(s,name,seed):
-        s.name=name; s.f=f'{W}/{name}.flash'; s.seed=seed; s.slow={}
-        subprocess.run([sys.executable,'-I',f'{EMU}/mkflash.py',f'{SRC}/boards/{pt}.json',f'{BIN}/{img}.bin',s.f,str(size)],check=True); s.start()
+        s.name=name; s.f=f'{W}/{name}.flash'; s.seed=seed; s.chips=['a','b'] if board=='raid' else []
+        for c in s.chips: open(f'{s.f}.{c}','wb').write(b'\xff'*(1<<20))
+        s.boots=[]
+        subprocess.run([sys.executable,'-I',f'{EMU}/mkflash.py',f'{SRC}/boards/{pt}.json',os.path.expanduser(f'~/w/out/{img}.bin'),s.f,str(size)],check=True); s.start()
     def start(s):
-        s.p=subprocess.Popen([f'{EMU}/hsmsim','-flash',s.f,'-seed',str(s.seed)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True); print(s.name,s.read(),flush=True)
+        s.p=subprocess.Popen([f'{EMU}/hsmsim','-flash',s.f,'-seed',str(s.seed)]+[x for c in s.chips for x in (f'-chip-{c}',f'{s.f}.{c}')],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True); print(s.name,s.read(),flush=True)
     def read(s):
         l=s.p.stdout.readline().strip()
         if not l or l.startswith('fail'): raise SystemExit(f'{s.name}: {l}')
@@ -55,4 +56,4 @@ if __name__=='__main__':
     R.verify_directly_issued_by(R); L.verify_directly_issued_by(R); print('root made on A and leaf signed on B both verify')
     tool(B,'keygen','--key','2','--pub','b2.pub'); assert open('b2.pub','rb').read()!=open('root.pub','rb').read()
     for d in (A,B): d.say('quit')
-    print('PASS',W)
+    seedless=open(A.f,'rb').read(); print('PASS',W)
