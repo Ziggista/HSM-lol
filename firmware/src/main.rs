@@ -1060,6 +1060,16 @@ fn dispatcher_loop(ptr_wrapper: DispatcherPtr) -> ! {
     #[cfg(feature = "mldsa")]
     let rng_ok = rng_ok & pico2hsm_firmware::crypto::selftest::firmware_intact();
     let rng_ok = rng_ok & pico2hsm_firmware::crypto::selftest::late();
+    #[cfg(feature = "bench-log")]
+    {
+        use pico2hsm_firmware::bench_log::{line, self_tests};
+        self_tests("ECDSA ECDH ML-DSA, firmware image", rng_ok);
+        let image = pico2hsm_firmware::crypto::selftest::status()[3];
+        line(format_args!(
+            "firmware signature: {}",
+            if image == 1 { "good" } else { "none or bad" }
+        ));
+    }
     #[cfg(feature = "rsa")]
     pico2hsm_firmware::rsa_pool::with_engine(|e| e.set_rng_ok(rng_ok));
     let _ = rng_ok;
@@ -1300,8 +1310,18 @@ async fn main(spawner: Spawner) {
     // task does it.  Paused while a debugger halts either core.
     let boot_report = pico2hsm_firmware::watchdog::boot_init();
     log_boot_report(&boot_report);
+    #[cfg(feature = "bench-log")]
+    pico2hsm_firmware::bench_log::line(format_args!(
+        "\r\npico2hsm {} BENCH BUILD, not for real keys\r\nreset: {}, watchdog resets in a row: {}",
+        env!("CARGO_PKG_VERSION"),
+        pico2hsm_firmware::watchdog::describe(boot_report.last),
+        boot_report.wdt_resets,
+    ));
     // The key store must not open with broken crypto: no USB, and a retry.
-    if !pico2hsm_firmware::crypto::selftest::early() {
+    let tested = pico2hsm_firmware::crypto::selftest::early();
+    #[cfg(feature = "bench-log")]
+    pico2hsm_firmware::bench_log::self_tests("SHA HMAC KDF GCM CBC CMAC KWP DRBG", tested);
+    if !tested {
         defmt::error!("self-test failed");
         // The board never gets as far as USB: ten red blinks say why.
         #[cfg(feature = "rp2354a_raid")]
@@ -2728,6 +2748,23 @@ async fn run_pico2_board(p: embassy_rp::Peripherals) {
     debug_dump_storage(&ks);
     #[cfg(feature = "mirror")]
     board.set_storage_ok(ks_ok && ks.health().is_some_and(|h| h.whole()));
+    #[cfg(feature = "bench-log")]
+    {
+        use pico2hsm_firmware::bench_log::line;
+        if let Some(h) = ks.health() {
+            for (chip, ok) in ["A", "B"].iter().zip(h.chip_ok) {
+                let state = if ok { "in use" } else { "NOT WORKING" };
+                line(format_args!("storage chip {chip}: {state}"));
+            }
+            line(format_args!(
+                "storage: {} blocks repaired, {} beyond repair, {} failed chip writes",
+                h.repairs(),
+                h.unrepaired,
+                h.chip_errors
+            ));
+        }
+        line(format_args!("key store: {:?}", ks.status()));
+    }
     let store: &'static mut _ = KEYSTORE_CELL.init(ks);
 
     // ── USB CCID + CDC-ACM serial transport ─────────────────────────────────

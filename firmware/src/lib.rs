@@ -34,7 +34,14 @@ pub mod mailbox;
 /// state and reloads it, as after a USB reset.
 pub static RELOAD_AFTER_APDU: core::sync::atomic::AtomicBool =
     core::sync::atomic::AtomicBool::new(false);
+#[cfg(all(target_arch = "arm", feature = "bench-log"))]
+pub mod bench_log;
 pub mod presence;
+#[cfg(all(
+    feature = "bench-log",
+    not(all(feature = "rp2354a_raid", feature = "insecure-dev-keystore"))
+))]
+compile_error!("bench-log is only for rp2354a_raid with insecure-dev-keystore");
 #[cfg(all(feature = "approved-mode", feature = "applet-openpgp-curve25519"))]
 compile_error!("approved-mode excludes applet-openpgp-curve25519: use applet-openpgp");
 pub mod protocol;

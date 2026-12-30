@@ -21,7 +21,7 @@ OUT=$(realpath -m "$1"); MODE=$2; FROM=$(realpath "$3")
 cd "$(dirname "$0")/.."
 SRC=$PWD
 PYTHON=${PYTHON:-python3}
-FEATURES=${FEATURES:-rp2354a_raid,rsa,mldsa,applet-piv,applet-openpgp,approved-mode,rollback}
+FEATURES=${FEATURES:-rp2354a_raid,rsa,mldsa,applet-piv,applet-openpgp,approved-mode}
 TABLE=${TABLE:-pt_2m_prod.json}
 TARGET=thumbv8m.main-none-eabihf
 [[ $FEATURES != *insecure* ]] || { echo "a release can't use an insecure-* feature" >&2; exit 1; }
