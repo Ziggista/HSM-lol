@@ -72,3 +72,116 @@ def test_so_pin_is_eight_bytes_from_hex():
     for bad in ("57621880", "353736323138383", "zz37363231383830"):
         with pytest.raises(SystemExit):
             ca.so_pin(bad)
+
+
+CN = x509.NameOID.COMMON_NAME
+
+
+def name(text):
+    return x509.Name([x509.NameAttribute(CN, text)] if text else [])
+
+
+def ec_csr(cn, names=None):
+    b = x509.CertificateSigningRequestBuilder().subject_name(name(cn))
+    if names:
+        b = b.add_extension(x509.SubjectAlternativeName([x509.DNSName(n) for n in names]), False)
+    # An extension the CA must not copy.
+    b = b.add_extension(x509.BasicConstraints(ca=True, path_length=None), True)
+    return b.sign(ec.generate_private_key(ec.SECP256R1()), hashes.SHA256())
+
+
+def test_intermediate_leaf_and_names():
+    root = ca.root(HSM, 1, "Lab Root", 3650, 1)
+    csr = ca.request(HSM, 1, "Lab Issuing CA")
+    assert csr.is_signature_valid
+    mid = ca.issue(HSM, 1, root, csr, 1825, True, 0)
+    mid.verify_directly_issued_by(root)
+    basic = mid.extensions.get_extension_for_class(x509.BasicConstraints)
+    assert basic.critical and basic.value == x509.BasicConstraints(True, 0)
+
+    leaf = ca.issue(HSM, 1, mid, ec_csr("www.lab", ["www.lab", "alt.lab"]), 90)
+    leaf.verify_directly_issued_by(mid)
+    san = leaf.extensions.get_extension_for_class(x509.SubjectAlternativeName)
+    assert san.value.get_values_for_type(x509.DNSName) == ["www.lab", "alt.lab"]
+    assert not san.critical
+    assert not leaf.extensions.get_extension_for_class(x509.BasicConstraints).value.ca
+    unnamed = ca.issue(HSM, 1, mid, ec_csr("", ["only.lab"]), 90)
+    assert unnamed.extensions.get_extension_for_class(x509.SubjectAlternativeName).critical
+
+    for bad in (lambda: ca.issue(HSM, 1, mid, csr, 90, True, 0),      # below path length 0
+                lambda: ca.issue(HSM, 1, root, csr, 90, True, 1),     # not smaller than the root's
+                lambda: ca.issue(HSM, 1, mid, ec_csr("x"), 2000),     # outlives its CA
+                lambda: ca.issue(HSM, 1, mid, ec_csr(""), 90),        # nameless
+                lambda: ca.issue(HSM, 1, leaf, ec_csr("x"), 10)):     # not a CA
+        with pytest.raises(SystemExit):
+            bad()
+
+
+def test_crl_grows():
+    root = ca.root(HSM, 1, "Lab Root", 3650)
+    a, b = (ca.issue(HSM, 1, root, ec_csr(n), 90) for n in "ab")
+    empty = ca.revocation_list(HSM, 1, root, [], 30)
+    assert len(empty) == 0
+    first = ca.revocation_list(HSM, 1, root, [a], 30, empty)
+    second = ca.revocation_list(HSM, 1, root, [b, a], 30, first)
+    assert second.is_signature_valid(root.public_key())
+    assert {r.serial_number for r in second} == {a.serial_number, b.serial_number}
+    assert second.extensions.get_extension_for_class(x509.CRLNumber).value.crl_number == 3
+    other = ca.root(HSM, 1, "Other Root", 3650)
+    with pytest.raises(SystemExit):
+        ca.revocation_list(HSM, 1, other, [a], 30)
+    with pytest.raises(SystemExit):
+        ca.revocation_list(HSM, 1, other, [], 30, first)
+
+
+def shares(secret, threshold, count):
+    """A split written independently of the tool: evaluate a random polynomial."""
+    coefficients = [secret] + [os.urandom(32) for _ in range(threshold - 1)]
+    out = []
+    for x in range(1, count + 1):
+        y = bytes(32)
+        for c in reversed(coefficients):
+            y = bytes(ca.gf_mul(v, x) ^ k for v, k in zip(y, c))
+        body = b"P2KS\1" + b"abcd" + bytes([threshold, count, x]) + y + ca.hashlib.sha256(secret).digest()[:8]
+        out.append(body + ca.hashlib.sha256(body).digest()[:4])
+    return out
+
+
+def test_shares_are_checked_together():
+    secret = bytes(range(32))
+    s = shares(secret, 2, 3)
+    for pick in ((0, 1), (0, 2), (2, 1), (0, 1, 2)):
+        assert ca.combine([s[i] for i in pick]) == secret
+    wrong = bytearray(s[2])
+    wrong[20] ^= 1
+    fixed = bytes(wrong[:52]) + ca.hashlib.sha256(wrong[:52]).digest()[:4]
+    for bad in ([s[0]], [s[0], s[0]], [s[0], bytes(wrong)], [s[0], fixed], [s[0], s[1], fixed],
+                [s[0], shares(bytes(32), 2, 3)[1]]):
+        with pytest.raises(SystemExit):
+            ca.combine(bad)
+
+
+def test_a_backup_from_the_firmware_opens():
+    # The blob of `fixed_blob` in firmware/src/security/mldsa_blob.rs, with
+    # the KCV of its DKEK (32 x 09).
+    from cryptography.hazmat.primitives.asymmetric import mldsa
+    dkek = b"\x09" * 32
+    blob = ca.hashlib.sha256(dkek).digest()[:8] + bytes.fromhex(
+        "d502" + "42" * 32 + "d92da2d55a632a0be17d9a30c3fd317a75d2ccdb18cb9c861363af1b7c90fd6d"
+        "1dbd0b2f17d31fcbd2bdcd3762fa8bcf")
+    want = mldsa.MLDSA65PrivateKey.from_seed_bytes(b"\x07" * 32).public_key()
+    assert ca.open_backup(dkek, blob) == want
+    for bad in ((bytes(32), blob), (dkek, blob[:-1] + b"\0")):
+        with pytest.raises(SystemExit):
+            ca.open_backup(*bad)
+
+
+def test_reports():
+    good = bytes([1, 3]) + bytes(18)
+    assert ca.health(good)[1]
+    assert not ca.health(bytes([1, 1]) + bytes(18))[1]
+    text, ok = ca.health(bytes([1, 3]) + b"\0\2" + bytes(8) + b"\0\1" + bytes(6))
+    assert not ok and "internal flash: 2" in text and "beyond repair: 1" in text
+    assert ca.self_test(bytes([1, 1, 0, 1, 0]))[1]
+    text, ok = ca.self_test(bytes([1, 0, 13, 2, 0]))
+    assert not ok and "firmware image" in text
