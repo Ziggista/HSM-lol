@@ -59,14 +59,14 @@ I did not build the chip image, run the emulator, or rerun the 19 storage damage
 | # | Issue | Why it matters | What I'd do |
 | --- | --- | --- | --- |
 | N1 | The firmware can now burn boot fuses (command 67, retire a key). | Its guards are sound: SO-PIN, a press, secure boot on, and proof the firmware is running on the other key. But it has never run on a chip, a mistake makes a board that never starts again, and it only works if provisioning leaves those fuses writable by firmware. That same openness is what a firmware bug could misuse | Prove it on a board you are willing to lose. Confirm which fuse pages the final provisioning step locks. Keep it out of stage 1 builds, which have one key |
-| N2 | Update mode is now reachable over USB with the SO-PIN and a press. | Before, it needed the physical boot button. The new path is no weaker than a button under a seal, but the code that wipes memory and jumps to the boot ROM is hand-written assembly that no emulator can prove | Test on a Pico 2 first: confirm it restarts into update mode and that memory read back over USB is blank |
-| N3 | Rollback protection uses fuse rows 0x0C0 and 0x0C4, not the chip's default rows. | Burned on first start of a release build, for good. I could not confirm from here that these rows are free and correctly protected | Firmware thread to say why not the defaults. Try on a Pico 2 before any real board |
+| N2 | Update mode is now reachable over USB with the SO-PIN and a press. | Before, it needed the physical boot button. The new path is no weaker than a button under a seal, but the code that wipes memory and jumps to the boot ROM is hand-written assembly that no emulator can prove | Run the wipe in the emulator first. On hardware, try it on an unlocked board before any locked one |
+| N3 | Rollback protection uses fuse rows 0x0C0 and 0x0C4, not the chip's default rows. | Burned on first start of a release build, for good. I could not confirm from here that these rows are free and correctly protected | Firmware thread to say why not the defaults. Leave it out of the first build and burn it last, on the board chosen to risk |
 | N4 | The flash layout is not signature-checked by the chip (a provisioning setting, kept on purpose). | The firmware checks the layout when it starts, which is good. But if update mode ever accepts a replacement layout, someone with the case open could expose the PIN counters and roll them back | One hardware test: on a locked board, try to load a different layout in update mode. It must be refused |
 | N5 | An open bug: on the real release image in the emulator, the SO-PIN was refused after a restart. | If real, a board would lock its owner out of every officer function after a power cycle | Blocker. No release until explained |
 | N6 | The health tests watch the noise source after the chip has already processed it, and the second noise source upstream mixed in (the ADC) is gone. | Weaker fault detection than the standard intends, and one source instead of two | Say so in the security policy. Consider mixing the ADC back in as extra input |
 | N7 | "Check and repair storage" needs no PIN. | Any program on the PC can start flash writes | Require the user PIN |
 | N8 | A failed early self-test restarts the board forever with no light. | The owner sees a dead board and can't tell why | Flash the red light before restarting |
-| N9 | Waiting for the button holds a command for up to 30 seconds. | Some PC software gives up sooner. Untested on hardware | Test with OpenSC and the certificate tool on a Pico 2 |
+| N9 | Waiting for the button holds a command for up to 30 seconds. | Some PC software gives up sooner. Untested on hardware | Test with OpenSC and the certificate tool on the first board |
 | N10 | A copy of the block holding the SO-PIN check now sits on the outside chips, sealed. | If the inside copy is damaged and someone put old chip contents back, an old SO-PIN could return | Low risk. Record it in the security policy |
 | N11 | A failed erase on an outside chip is counted but the delete still reports success. | "Deleted" could leave a sealed copy on one chip until the next repair pass | Show it to the caller, or document it |
 
@@ -111,7 +111,7 @@ Where the scope has grown beyond what you asked:
 | Three applets (HSM, PIV, OpenPGP) in every build | More code to test and trust | Upstream has them. For friends, consider shipping the HSM applet only |
 | Key cards, TPM position | None until built | Fine as options. The empty TPM position costs nothing |
 
-Pending items, in the order I'd do them: fix N5, finish M1, test on two Pico 2 boards, then shares encrypted per holder, then the secure chip, then key cards.
+Pending items, in the order I'd do them: fix N5, finish M1, prove what the emulator can, bring up the five boards, then shares encrypted per holder, then the secure chip, then key cards.
 
 ## 4. My original findings: where each stands
 
@@ -150,6 +150,6 @@ Pending items, in the order I'd do them: fix N5, finish M1, test on two Pico 2 b
 ## 5. What I'd do next
 
 1. Firmware thread: explain or fix N5, answer N3, and make N7 and N8 changes.
-2. Buy the two Pico 2 boards. Five of the risks above can't be settled without one.
+2. No ready-made boards will be bought (decided 30 December 2026). The first five custom boards are the first hardware test, in the bring-up order in the [product spec](../product/product-spec.md).
 3. Build stage 1 without the key-retire command.
 4. I update the security policy, provisioning procedure and recipient note to match the new firmware. They still describe several of these features as planned.
