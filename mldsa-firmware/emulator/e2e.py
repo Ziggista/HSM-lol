@@ -1,0 +1,58 @@
+"""End to end: the real mldsa-ca.py against two emulated devices running the real firmware."""
+import importlib.util, os, subprocess, sys, tempfile, shutil, time
+# Folder layout: EMU holds hsmsim and mkflash.py, SRC is the patched pico2hsm, BIN holds the images as .bin
+EMU,SRC,BIN=(os.path.abspath(os.environ[v]) for v in ('EMU','SRC','BIN'))
+board=sys.argv[1]; img,pt,size={'pico2':('pico2-bench-only','pt_4m',4<<20),'rp2354a':('rp2354a-bench-only','pt_2m',2<<20)}[board]
+spec=importlib.util.spec_from_file_location('ca',f'{SRC}/tools/python/mldsa-ca.py'); ca=importlib.util.module_from_spec(spec); spec.loader.exec_module(ca)
+from cryptography import x509
+from cryptography.hazmat.primitives import serialization as S, hashes
+from cryptography.hazmat.primitives.asymmetric import ec
+W=tempfile.mkdtemp(prefix='e2e-'); os.chdir(W); SO='3537363231383830'; PIN='648219'
+class Dev:
+    def __init__(s,name,seed):
+        s.name=name; s.f=f'{W}/{name}.flash'; s.seed=seed; s.slow={}
+        subprocess.run([sys.executable,'-I',f'{EMU}/mkflash.py',f'{SRC}/boards/{pt}.json',f'{BIN}/{img}.bin',s.f,str(size)],check=True); s.start()
+    def start(s):
+        s.p=subprocess.Popen([f'{EMU}/hsmsim','-flash',s.f,'-seed',str(s.seed)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True); print(s.name,s.read(),flush=True)
+    def read(s):
+        l=s.p.stdout.readline().strip()
+        if not l or l.startswith('fail'): raise SystemExit(f'{s.name}: {l}')
+        return l
+    def say(s,l): s.p.stdin.write(l+'\n'); s.p.stdin.flush(); return s.read()
+    def tx(s,a):
+        r=s.say('apdu '+bytes(a).hex()).split(); b=bytes.fromhex(r[2]); s.last=int(r[1]); return b[:-2],int.from_bytes(b[-2:],'big')
+    def off_on(s): s.say('quit'); s.p.wait(); s.start()
+    def select(s):
+        aid=ca_aid; o,sw=s.tx(bytes([0,0xA4,4,0,len(aid)])+aid+b'\0'); assert sw==0x9000,hex(sw)
+ca_aid=bytes.fromhex('E82B0601040181C31F0201')
+cur=None
+def connect(): cur.select(); return ca.Hsm(cur.tx)
+ca.connect=connect; ca.getpass.getpass=lambda p: SO if 'SO' in p else PIN
+def tool(d,*a,refused=False):
+    global cur; cur=d; sys.argv=['mldsa-ca.py',*a]; t=time.time()
+    try: ca.main(); bad=None
+    except SystemExit as e: bad=str(e)
+    print(f'  [{d.name}] {" ".join(a)}: {"REFUSED "+bad if bad else "ok"}  last command {d.last/1000:.1f}M cycles, {time.time()-t:.1f}s wall',flush=True)
+    assert bool(bad)==refused,bad
+def init(d):
+    d.select(); t=lambda g,v:bytes([g,len(v)])+v
+    b=t(0x80,b'\0\1')+t(0x81,PIN.encode())+t(0x82,bytes.fromhex(SO))
+    _,sw=d.tx(bytes([0x80,0x50,0,0,len(b)])+b); print(f'  [{d.name}] initialise {sw:04X}'); assert sw==0x9000
+if __name__=='__main__':
+    A,B=Dev('A',1),Dev('B',2); init(A); init(B)
+    h=ca.Hsm(A.tx); A.select(); _,sw=A.tx(bytes([0x80,0x68,1,0xD5,0,0,3])+b'abc\0\0'); print(f'  sign without PIN {sw:04X}'); assert sw!=0x9000
+    tool(A,'split','--threshold','2','--shares','3')
+    tool(A,'keygen','--key','1','--pub','root.pub'); tool(A,'root','--key','1','--cn','Lab Root','--out','root.pem')
+    tool(A,'backup','--key','1','--out','key1.wrapped')
+    A.off_on(); tool(A,'root','--key','1','--cn','Lab Root','--out','root2.pem')
+    tool(B,'import','--key','1','key1.wrapped',refused=True)
+    tool(B,'restore','share1.bin','share3.bin')
+    w=bytearray(open('key1.wrapped','rb').read()); w[-20]^=1; open('bad.wrapped','wb').write(w); tool(B,'import','--key','1','bad.wrapped',refused=True)
+    tool(B,'import','--key','1','key1.wrapped'); B.off_on()
+    k=ec.generate_private_key(ec.SECP256R1()); csr=x509.CertificateSigningRequestBuilder().subject_name(x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME,'leaf.lab')])).sign(k,hashes.SHA256()); open('leaf.csr','wb').write(csr.public_bytes(S.Encoding.PEM))
+    tool(B,'issue','--key','1','--ca','root.pem','--csr','leaf.csr','--out','leaf.pem')
+    R=x509.load_pem_x509_certificate(open('root.pem','rb').read()); L=x509.load_pem_x509_certificate(open('leaf.pem','rb').read())
+    R.verify_directly_issued_by(R); L.verify_directly_issued_by(R); print('root made on A and leaf signed on B both verify')
+    tool(B,'keygen','--key','2','--pub','b2.pub'); assert open('b2.pub','rb').read()!=open('root.pub','rb').read()
+    for d in (A,B): d.say('quit')
+    print('PASS',W)

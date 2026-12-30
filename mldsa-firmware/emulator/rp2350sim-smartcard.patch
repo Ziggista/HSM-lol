@@ -1,0 +1,385 @@
+diff --git a/cmd/hsmsim/main.go b/cmd/hsmsim/main.go
+new file mode 100644
+index 0000000..f36e0c7
+--- /dev/null
++++ b/cmd/hsmsim/main.go
+@@ -0,0 +1,119 @@
++// hsmsim boots a flash image and answers APDUs (hex lines on stdin) through
++// the emulated USB smart-card reader.  Lines: "apdu <hex>", "reboot", "quit".
++package main
++
++import (
++	"bufio"
++	"encoding/binary"
++	"encoding/hex"
++	"flag"
++	"fmt"
++	"log/slog"
++	"os"
++	"strings"
++	"time"
++
++	"github.com/akhenakh/rp2350sim/internal/rp2350"
++)
++
++const ms = 150_000
++
++func die(c *rp2350.Chip, why string) {
++	fmt.Printf("fail %s: t=%dms pc0=%08x pc1=%08x halted=%v boots=%d reset=%q usb={%s} %s\n", why,
++		c.Cycles/ms, c.CPU0.R[15], c.CPU1.R[15], c.Halted, c.BootCount(), c.LastResetReason(), c.USBDebug(), c.DescribeUnhandled())
++	os.Exit(1)
++}
++
++func main() {
++	flash := flag.String("flash", "", "flash image, written back on quit")
++	seed := flag.Uint64("seed", 1, "this device's random seed")
++	verbose := flag.Bool("v", false, "emulator debug log on stderr")
++	bootMS := flag.Uint64("boot-ms", 20000, "virtual time allowed for boot")
++	flag.Parse()
++	img, err := os.ReadFile(*flash)
++	if err != nil {
++		panic(err)
++	}
++	c := rp2350.New()
++	if err := c.ConfigureFlash(uint32(len(img))); err != nil {
++		panic(err)
++	}
++	lvl := slog.LevelWarn
++	if *verbose {
++		lvl = slog.LevelDebug
++	}
++	c.Logger = slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: lvl}))
++	c.LoadFlashImage(img)
++	c.SetTRNGSeed(*seed * 0xD1342543DE82EF95)
++	seq := byte(0)
++	exchange := func(typ byte, body []byte, limit uint64) []byte {
++		m := make([]byte, 10, 10+len(body))
++		m[0], m[6] = typ, seq
++		binary.LittleEndian.PutUint32(m[1:], uint32(len(body)))
++		c.CCIDSend(append(m, body...))
++		boots := c.BootCount()
++		for t := uint64(0); t < limit; t++ {
++			c.Run(ms)
++			if c.Halted || c.BootCount() != boots {
++				die(c, "device reset or halted")
++			}
++			for r := c.CCIDReceive(); r != nil; r = c.CCIDReceive() {
++				if r[6] != seq {
++					die(c, fmt.Sprintf("wrong sequence % x", r[:10]))
++				}
++				if r[7]&0xC0 == 0x80 { // time extension
++					continue
++				}
++				if r[7]&0xC0 != 0 {
++					die(c, fmt.Sprintf("reader error % x", r[:10]))
++				}
++				seq++
++				return r[10:]
++			}
++		}
++		die(c, "no answer")
++		return nil
++	}
++	boot := func() {
++		w := time.Now()
++		c.Boot()
++		boots := c.BootCount()
++		for t := uint64(0); !c.CCIDReady(); t++ {
++			if c.Halted || c.BootCount() != boots || t > *bootMS {
++				die(c, "boot")
++			}
++			c.Run(ms)
++		}
++		_, part := c.Partition()
++		atr := exchange(0x62, nil, 5000)
++		fmt.Printf("booted t=%dms wall=%.1fs partition=%d vectors=%08x core1=%d atr=%x\n", c.Cycles/ms,
++			time.Since(w).Seconds(), part, c.BootEntry(), c.Core1Launches(), atr)
++	}
++	boot()
++	in := bufio.NewScanner(os.Stdin)
++	in.Buffer(nil, 1<<20)
++	for in.Scan() {
++		f := strings.Fields(in.Text())
++		if len(f) == 0 {
++			continue
++		}
++		switch f[0] {
++		case "apdu":
++			b, err := hex.DecodeString(f[1])
++			if err != nil {
++				panic(err)
++			}
++			t := c.Cycles
++			r := exchange(0x6F, b, 120000)
++			fmt.Printf("ok %d %x\n", (c.Cycles-t)/1000, r)
++		case "reboot":
++			boot()
++		case "quit":
++			if err := os.WriteFile(*flash, c.FlashCopy(), 0o600); err != nil {
++				panic(err)
++			}
++			fmt.Println("bye")
++			return
++		}
++	}
++}
+diff --git a/internal/rp2350/chip.go b/internal/rp2350/chip.go
+index 16e9fff..50112b3 100644
+--- a/internal/rp2350/chip.go
++++ b/internal/rp2350/chip.go
+@@ -1938,7 +1938,7 @@ func (c *Chip) resetCore(core int) {
+ 	n.reset()
+ 	if core == 0 {
+ 		cpu.Parked = false
+-		cpu.SetVectorTable(FlashBase)
++		cpu.SetVectorTable(c.bootVectors())
+ 	} else {
+ 		cpu.Parked = true
+ 		c.sio.resetLaunch()
+@@ -2003,7 +2003,7 @@ func (c *Chip) Boot() {
+ 	c.selectPartition()
+ 	c.Reset()
+ 	c.booted = true
+-	c.CPU0.SetVectorTable(FlashBase)
++	c.CPU0.SetVectorTable(c.bootVectors())
+ 	c.CPU1.Parked = true
+ 	c.boots++
+ 	c.bootSP = c.CPU0.MSP
+@@ -2018,6 +2018,17 @@ func (c *Chip) Boot() {
+ 	}
+ }
+ 
++// bootVectors is the runtime address of the booted image's vector table: its
++// IMAGE_DEF's VECTOR_TABLE item, else the start of the image.
++func (c *Chip) bootVectors() uint32 {
++	if int(c.partOffset) < len(c.Flash) {
++		if v := ParsePicoImageDef(c.Flash[c.partOffset:]).VectorTable; v != 0 {
++			return v
++		}
++	}
++	return FlashBase
++}
++
+ // selectPartition parses a partition table at the flash base and maps the
+ // chosen slot's storage offset into the 0x10000000 runtime window. A flat
+ // image (no magic) keeps offset 0.
+@@ -3065,7 +3076,7 @@ func (c *Chip) rebootSwitchedCore() {
+ 		*c.powman = pow
+ 		copy(c.powman.block.regs, powRegs)
+ 	}
+-	c.CPU0.SetVectorTable(FlashBase)
++	c.CPU0.SetVectorTable(c.bootVectors())
+ 	c.CPU1.Parked = true
+ 	c.boots = boots + 1
+ 	c.bootSP = c.CPU0.MSP
+diff --git a/internal/rp2350/picobin.go b/internal/rp2350/picobin.go
+index 9f7c0be..a724465 100644
+--- a/internal/rp2350/picobin.go
++++ b/internal/rp2350/picobin.go
+@@ -14,6 +14,7 @@ const (
+ 	picobinBlockMarkerStart = 0xffffded3
+ 	picobinBlockMarkerEnd   = 0xab123579
+ 
++	picobinItemVectorTable    = 0x03
+ 	picobinItemImageType      = 0x42
+ 	picobinItemVersion        = 0x48
+ 	picobinItemPartitionTable = 0x0a
+@@ -51,6 +52,7 @@ const (
+ 
+ // PicoImageDef is the image metadata found in an IMAGE_DEF block.
+ type PicoImageDef struct {
++	VectorTable uint32 // VECTOR_TABLE item, 0 if none
+ 	Found       bool
+ 	Executable  bool
+ 	ImageType   uint16
+@@ -153,6 +155,7 @@ func (t *PicoPartitionTable) FindB(a int) int {
+ }
+ 
+ type picobinBlock struct {
++	vectorTable uint32
+ 	offset        int
+ 	nextRel       int32
+ 	imageType     *picobinImageType
+@@ -248,6 +251,11 @@ func (b *picobinBlock) parseItems(items []byte) error {
+ 			flags := uint16(header >> 16)
+ 			b.imageType = &picobinImageType{flags: flags}
+ 			b.imageTypeItem = p
++		case picobinItemVectorTable:
++			if size < 2 {
++				return errors.New("picobin: short VECTOR_TABLE item")
++			}
++			b.vectorTable = binary.LittleEndian.Uint32(items[(p+1)*4:])
+ 		case picobinItemVersion:
+ 			if size < 2 {
+ 				return errors.New("picobin: short VERSION item")
+@@ -434,6 +442,7 @@ func parsePicoImageDefAt(data []byte) (PicoImageDef, int) {
+ 		}
+ 		flags := b.imageType.flags
+ 		def := PicoImageDef{
++			VectorTable: b.vectorTable,
+ 			Found:      true,
+ 			ImageType:  flags & picobinImageTypeMask,
+ 			Security:   (flags & picobinSecurityMask) >> 4,
+diff --git a/internal/rp2350/trng.go b/internal/rp2350/trng.go
+index 1ab25f8..4da5bbe 100644
+--- a/internal/rp2350/trng.go
++++ b/internal/rp2350/trng.go
+@@ -37,6 +37,7 @@ const (
+ type trngBlock struct {
+ 	block *regBlock
+ 	state uint64
++	seed  uint64
+ 	ehr   [trngEHRWords]uint32
+ 	isr   uint32
+ 	valid bool
+@@ -60,7 +61,7 @@ func newTRNG() *trngBlock {
+ }
+ 
+ func (t *trngBlock) reset(c *Chip) {
+-	t.state = 0x9E3779B97F4A7C15
++	t.state = 0x9E3779B97F4A7C15 ^ t.seed
+ 	t.ehr = [trngEHRWords]uint32{}
+ 	t.isr = 0
+ 	t.valid = false
+diff --git a/internal/rp2350/usb.go b/internal/rp2350/usb.go
+index 263de33..7e5f591 100644
+--- a/internal/rp2350/usb.go
++++ b/internal/rp2350/usb.go
+@@ -126,6 +126,9 @@ type usbBlock struct {
+ 	netNtbOutDatagrams uint16
+ 	net                usbNetHost
+ 
++	ccid        usbCCID
++	ccidResetAt uint64
++
+ 	// OnCDC receives bytes the firmware sends on the CDC data endpoint.
+ 	OnCDC func(b []byte)
+ }
+@@ -512,6 +515,9 @@ func (u *usbBlock) write(c *Chip, off, v uint32) {
+ 			u.intr &^= usbINTSetupReq
+ 		}
+ 		if v&usbSIEReset != 0 {
++			if u.sieStatus&usbSIEReset != 0 {
++				c.Logger.Warn("usb reset handled", slog.Uint64("after_us", (c.Cycles-u.ccidResetAt)/cyclesPerMicrosecond))
++			}
+ 			u.intr &^= usbINTBusReset
+ 		}
+ 		u.sieStatus &^= v & (usbSIESetupRec | usbSIEReset | usbSIEACKRec)
+@@ -590,7 +596,7 @@ func (u *usbBlock) idleForSkip() bool {
+ func (u *usbBlock) attach() {
+ 	u.attached = true
+ 	u.state = usbHostResetWait
+-	u.wait = 2000 // let the device see a settled bus before the reset
++	u.wait = 100 * 1000 * cyclesPerMicrosecond // USB 2.0 TATTDB: 100 ms debounce
+ }
+ 
+ // detach models clearing SIE_CTRL.PULLUP_EN: the host sees the bus go away and
+@@ -865,7 +871,8 @@ func (u *usbBlock) tick(c *Chip) {
+ 		if u.wait--; u.wait <= 0 {
+ 			u.setSIEStatus(usbSIEReset)
+ 			u.state = usbHostAfterReset
+-			u.wait = 100
++			u.wait = 20 * 1000 * cyclesPerMicrosecond // 10 ms reset + 10 ms recovery (USB 2.0)
++			u.ccidResetAt = c.Cycles
+ 		}
+ 	case usbHostAfterReset:
+ 		if u.wait--; u.wait <= 0 {
+@@ -1137,6 +1144,7 @@ func (u *usbBlock) finishStep() {
+ // rather than assume EP2/EP3.
+ func (u *usbBlock) parseConfig(desc []byte) {
+ 	u.setEndpointDefaults()
++	u.ccid = usbCCID{}
+ 	if len(desc) < 9 || desc[1] != 2 { // CONFIGURATION
+ 		return
+ 	}
+@@ -1215,6 +1223,13 @@ func (u *usbBlock) parseConfig(desc []byte) {
+ 				in := addr&0x80 != 0
+ 				ep := int(addr & 0x0F)
+ 				switch {
++				case class == 0x0B && xfer == 2:
++					if in {
++						u.ccid.in = ep
++					} else {
++						u.ccid.out = ep
++					}
++					found = true
+ 				case curHID >= 0 && xfer == 3:
+ 					if in {
+ 						u.hids[curHID].inEP = ep
+@@ -1368,6 +1383,10 @@ func (u *usbBlock) pollEndpoints(c *Chip) {
+ 			u.mscHandleIN(c, data)
+ 			continue
+ 		}
++		if u.ccid.in != 0 && ep == u.ccid.in {
++			u.ccid.rx = append(u.ccid.rx, data...)
++			continue
++		}
+ 		if len(data) == 0 {
+ 			continue
+ 		}
+@@ -1407,6 +1426,7 @@ func (u *usbBlock) pollEndpoints(c *Chip) {
+ 			u.chip.Logger.Debug("usb in packet on unexpected endpoint", slog.Int("ep", ep), slog.Int("bytes", len(data)))
+ 		}
+ 	}
++	u.ccidStep()
+ 	if u.msc.active && !u.msc.done {
+ 		u.mscStep(c)
+ 	}
+diff --git a/internal/rp2350/usb_ccid.go b/internal/rp2350/usb_ccid.go
+new file mode 100644
+index 0000000..46eee0d
+--- /dev/null
++++ b/internal/rp2350/usb_ccid.go
+@@ -0,0 +1,52 @@
++package rp2350
++
++import "fmt"
++
++// usbCCID is the host side of a smart-card reader interface: raw bulk bytes
++// each way.  The caller builds and parses the CCID messages.
++type usbCCID struct {
++	in, out int
++	tx, rx  []byte
++}
++
++func (u *usbBlock) ccidStep() {
++	h := &u.ccid
++	if len(h.tx) == 0 || h.out == 0 {
++		return
++	}
++	n := min(len(h.tx), 64)
++	if u.sendOUT(h.out, h.tx[:n]) {
++		h.tx = h.tx[n:]
++	}
++}
++
++// CCIDReady reports whether a smart-card interface is enumerated.
++func (c *Chip) CCIDReady() bool {
++	return c.usb.state == usbHostRunning && c.usb.ccid.in != 0 && c.usb.ccid.out != 0
++}
++
++// CCIDSend queues one bulk message to the reader.
++func (c *Chip) CCIDSend(b []byte) { c.usb.ccid.tx = append(c.usb.ccid.tx, b...) }
++
++// CCIDReceive takes one complete message (10-byte header plus dwLength).
++func (c *Chip) CCIDReceive() []byte {
++	r := c.usb.ccid.rx
++	if len(r) < 10 {
++		return nil
++	}
++	n := 10 + int(uint32(r[1])|uint32(r[2])<<8|uint32(r[3])<<16|uint32(r[4])<<24)
++	if len(r) < n {
++		return nil
++	}
++	c.usb.ccid.rx = r[n:]
++	return r[:n:n]
++}
++
++// SetTRNGSeed gives this chip its own random stream (from the next reset).
++func (c *Chip) SetTRNGSeed(s uint64) { c.trng.seed = s }
++
++// USBDebug describes the controller for diagnosis.
++func (c *Chip) USBDebug() string {
++	u := c.usb
++	return fmt.Sprintf("attached=%v enabled=%v state=%d step=%d intr=%08x inte=%08x sie=%08x siectrl=%08x main=%08x buff=%08x wait=%d", u.attached, u.enabled(), u.state, u.step, u.intr, u.inte(), u.sieStatus, u.regs.regs[usbSIECTRL/4], u.regs.regs[usbMAINCTRL/4], u.buffStatus, u.wait)
++}
