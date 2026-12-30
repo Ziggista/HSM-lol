@@ -113,6 +113,9 @@ pub struct Policy {
     n: u8,
     signers: [Cosigner; MAX_COSIGNERS],
     own: [u8; 4],
+    /// The receiving and the change half, worked out once: it takes ten
+    /// point multiplications.
+    chains: [Chain; 2],
 }
 
 /// The keys and script of one address of the wallet.
@@ -165,12 +168,25 @@ impl Policy {
         sorted[..n].copy_from_slice(signers);
         // One order, so that every device shows the same check code.
         sorted[..n].sort_unstable_by_key(|s| s.account.key);
+        let half = |change: u32| -> Result<Chain, Error> {
+            let mut keys = sorted;
+            for k in &mut keys[..n] {
+                k.account = k.account.child(change)?;
+            }
+            Ok(Chain {
+                m,
+                n,
+                keys,
+                own: own.master,
+            })
+        };
         Ok(Self {
             network,
             m,
             n: n as u8,
             signers: sorted,
             own: own.master,
+            chains: [half(0)?, half(1)?],
         })
     }
 
@@ -188,9 +204,9 @@ impl Policy {
         self.own
     }
 
-    /// The check code: the same on every device exactly when they registered
-    /// the same wallet.
-    pub fn code(&self) -> [u8; 16] {
+    /// A hash over everything that makes up the wallet: the same on every
+    /// device exactly when they registered the same wallet.
+    pub fn digest(&self) -> [u8; 32] {
         let mut h = Sha256::new();
         h.update(b"pico2hsm multisig wallet 1");
         h.update([
@@ -203,32 +219,29 @@ impl Policy {
             h.update(s.account.key);
             h.update(s.account.chain);
         }
+        h.finalize().into()
+    }
+
+    /// The check code people compare: the first half of [`Self::digest`].
+    pub fn code(&self) -> [u8; 16] {
         let mut code = [0; 16];
-        code.copy_from_slice(&h.finalize()[..16]);
+        code.copy_from_slice(&self.digest()[..16]);
         code
     }
 
-    pub(crate) fn chain(&self, change: bool) -> Result<Chain, Error> {
-        let mut keys = self.signers;
-        for (k, s) in keys.iter_mut().zip(self.signers()) {
-            k.account = s.account.child(u32::from(change))?;
-        }
-        Ok(Chain {
-            m: self.m,
-            n: usize::from(self.n),
-            keys,
-            own: self.own,
-        })
+    pub(crate) fn chain(&self, change: bool) -> &Chain {
+        &self.chains[usize::from(change)]
     }
 
     /// The wallet's address number `index`, to show for receiving.
     pub fn receive_address(&self, index: u32) -> Result<crate::Address, Error> {
-        let script = self.chain(false)?.spend(index)?.output_script();
+        let script = self.chain(false).spend(index)?.output_script();
         crate::Address::from_script(&script, self.network).ok_or(Error::UnknownOutput)
     }
 }
 
 /// The receiving (0) or change (1) half of a wallet.
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) struct Chain {
     m: u8,
     n: usize,

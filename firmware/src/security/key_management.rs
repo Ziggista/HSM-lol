@@ -171,6 +171,8 @@ pub enum KeyType {
     Generic = 0x04,
     /// ML-DSA; `private_key` is the 32-byte seed, `public_key` is empty.
     MlDsa = 0x05,
+    /// Bitcoin wallet key; `private_key` is the 32 bytes behind its words.
+    Wallet = 0x06,
 }
 
 impl KeyType {
@@ -182,6 +184,7 @@ impl KeyType {
             0x03 => Some(KeyType::Aes),
             0x04 => Some(KeyType::Generic),
             0x05 => Some(KeyType::MlDsa),
+            0x06 => Some(KeyType::Wallet),
             _ => None,
         }
     }
@@ -224,6 +227,8 @@ pub enum AlgorithmId {
     X25519 = 0x21,
     // Post-quantum (pico2hsm IDs: CardContact defines none)
     MlDsa65 = 0xD5,
+    // Bitcoin wallet key, used by the WALLET command only
+    Bip32Wallet = 0xD7,
 }
 
 impl AlgorithmId {
@@ -252,6 +257,7 @@ impl AlgorithmId {
             0x20 => Some(AlgorithmId::Ed25519),
             0x21 => Some(AlgorithmId::X25519),
             0xD5 => Some(AlgorithmId::MlDsa65),
+            0xD7 => Some(AlgorithmId::Bip32Wallet),
             _ => None,
         }
     }

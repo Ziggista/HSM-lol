@@ -2,6 +2,7 @@
 #![cfg(test)]
 
 mod attacks;
+mod device;
 mod mutate;
 mod vectors;
 
@@ -27,6 +28,7 @@ pub struct Wallet {
     pub secp: Secp256k1<All>,
     pub m: usize,
     pub masters: Vec<Xpriv>,
+    pub prints: Vec<Fingerprint>,
     pub accounts: Vec<Xpub>,
 }
 
@@ -37,7 +39,7 @@ pub fn account() -> DerivationPath {
 /// The 78 bytes of a public key as the PC would send them.
 pub fn cosigner(w: &Wallet, i: usize) -> w::Cosigner {
     w::Cosigner::from_xpub(
-        w.masters[i].fingerprint(&w.secp).to_bytes(),
+        w.prints[i].to_bytes(),
         &w.accounts[i].encode(),
     )
     .unwrap()
@@ -53,10 +55,12 @@ impl Wallet {
             .iter()
             .map(|x| Xpub::from_priv(&secp, &x.derive_priv(&secp, &account()).unwrap()))
             .collect();
+        let prints = masters.iter().map(|x| x.fingerprint(&secp)).collect();
         Self {
             secp,
             m,
             masters,
+            prints,
             accounts,
         }
     }
@@ -72,12 +76,12 @@ impl Wallet {
         let keys: Keys = self
             .accounts
             .iter()
-            .zip(&self.masters)
+            .zip(&self.prints)
             .map(|(x, l)| {
                 let k = x.derive_pub(&self.secp, &step).unwrap().public_key;
                 (
                     PublicKey::new(k),
-                    (l.fingerprint(&self.secp), account().extend(step)),
+                    (*l, account().extend(step)),
                 )
             })
             .collect();
@@ -206,22 +210,27 @@ fn signed_transactions_pass_bitcoin_cores_script_checker() {
                     signed[i].push((public, der));
                 }
             }
-            let mut tx = psbt.unsigned_tx.clone();
-            for (i, sigs) in signed.iter_mut().enumerate() {
-                sigs.sort_by_key(|s| s.0.inner.serialize());
-                let mut wit = Witness::new();
-                wit.push([]);
-                sigs.iter().for_each(|s| wit.push(&s.1));
-                wit.push(psbt.inputs[i].witness_script.as_ref().unwrap().as_bytes());
-                tx.input[i].witness = wit;
-            }
-            for i in 0..inputs as usize {
-                let coin = psbt.inputs[i].witness_utxo.as_ref().unwrap();
-                coin.script_pubkey
-                    .verify(i, coin.value, &serialize(&tx))
-                    .unwrap();
-            }
+            spend_is_valid(&psbt, signed);
         }
+    }
+}
+
+/// Put the signatures in place and ask Bitcoin Core's script checker.
+pub fn spend_is_valid(psbt: &Psbt, mut signed: Vec<Vec<(PublicKey, Vec<u8>)>>) {
+    let mut tx = psbt.unsigned_tx.clone();
+    for (i, sigs) in signed.iter_mut().enumerate() {
+        sigs.sort_by_key(|s| s.0.inner.serialize());
+        let mut wit = Witness::new();
+        wit.push([]);
+        sigs.iter().for_each(|s| wit.push(&s.1));
+        wit.push(psbt.inputs[i].witness_script.as_ref().unwrap().as_bytes());
+        tx.input[i].witness = wit;
+    }
+    for (i, input) in psbt.inputs.iter().enumerate() {
+        let coin = input.witness_utxo.as_ref().unwrap();
+        coin.script_pubkey
+            .verify(i, coin.value, &serialize(&tx))
+            .unwrap();
     }
 }
 
@@ -250,6 +259,63 @@ fn earlier_transactions_may_come_in_pieces() {
         assert_eq!(r.finish().unwrap().sign_input(5).unwrap(), want);
     }
     assert_eq!(check(&raw, &policy).err(), Some(w::Error::PrevTxMissing));
+}
+
+#[test]
+fn a_session_gives_the_same_answers_and_keeps_the_order() {
+    use w::Error::OutOfOrder;
+    let wal = Wallet::new(2, 3, 1);
+    let mut psbt = wal.spend(6);
+    let policy = wal.policy(1);
+    let whole = psbt.serialize();
+    let want = check(&whole, &policy).unwrap().sign_input(5).unwrap();
+    // Input 0 keeps its earlier transaction inside the PSBT.
+    let prevs: Vec<_> = psbt.inputs[1..]
+        .iter_mut()
+        .map(|i| serialize(&i.non_witness_utxo.take().unwrap()))
+        .collect();
+    let raw = psbt.serialize();
+    let tick = &|| ();
+    let mut s = Box::new(w::Session::new());
+
+    assert_eq!(s.begin(raw.len()), Err(OutOfOrder), "no wallet yet");
+    s.set_wallet(policy.clone());
+    assert_eq!(s.check(tick).err(), Some(OutOfOrder));
+    assert_eq!(s.begin(0), Err(w::Error::Malformed));
+    assert_eq!(s.begin(w::MAX_PSBT + 1), Err(w::Error::TooLarge));
+    assert_eq!(s.push(&[1]), Err(OutOfOrder));
+
+    s.begin(raw.len()).unwrap();
+    s.push(&raw[..100]).unwrap();
+    assert_eq!(s.missing(tick), Err(OutOfOrder), "half a PSBT");
+    assert_eq!(s.prev_begin(1), Err(OutOfOrder));
+    raw[100..].chunks(700).for_each(|c| s.push(c).unwrap());
+    assert_eq!(s.prev_push(&[1]), Err(OutOfOrder));
+    assert_eq!(s.prev_end(), Err(OutOfOrder));
+    for (i, p) in prevs.iter().enumerate() {
+        assert_eq!(s.missing(tick), Ok(Some(i + 1)));
+        assert_eq!(s.check(tick).err(), Some(w::Error::PrevTxMissing));
+        s.prev_begin(i + 1).unwrap();
+        p.chunks(200).for_each(|c| s.prev_push(c).unwrap());
+        s.prev_end().unwrap();
+    }
+    assert_eq!(s.missing(tick), Ok(None));
+    assert_eq!(s.check(tick).unwrap().sign_input(5).unwrap(), want);
+
+    // One more byte throws the PSBT and everything proven about it away.
+    assert_eq!(s.push(&[0]), Err(OutOfOrder));
+    assert_eq!(s.check(tick).err(), Some(OutOfOrder));
+    s.begin(raw.len()).unwrap();
+    raw.chunks(700).for_each(|c| s.push(c).unwrap());
+    assert_eq!(s.check(tick).err(), Some(w::Error::PrevTxMissing));
+    // The wrong earlier transaction proves nothing.
+    s.prev_begin(1).unwrap();
+    s.prev_push(&prevs[1]).unwrap();
+    assert_eq!(s.prev_end(), Err(w::Error::PrevTxMismatch));
+    assert_eq!(s.missing(tick), Ok(Some(1)));
+    // Another wallet starts from nothing.
+    s.set_wallet(policy);
+    assert_eq!(s.check(tick).err(), Some(OutOfOrder));
 }
 
 #[test]

@@ -168,6 +168,9 @@ pub enum KeyType {
     /// ML-DSA-65 private key, stored as its 32-byte FIPS 204 seed.
     /// Discriminant 17.
     MlDsa65,
+    /// A Bitcoin wallet key: the 32 bytes behind its 24 words (BIP 39).
+    /// Discriminant 18.
+    Bip32Wallet,
 }
 
 impl KeyType {
@@ -193,6 +196,7 @@ impl KeyType {
             KeyType::Ed25519 => 32,
             KeyType::X25519 => 32,
             KeyType::MlDsa65 => 32, // the seed
+            KeyType::Bip32Wallet => 32,
         }
     }
 }

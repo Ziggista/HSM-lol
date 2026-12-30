@@ -2263,7 +2263,11 @@ async fn run_one_board(p: embassy_rp::Peripherals) {
 /// Band buffer for the display (16 full-width rows; no framebuffer).
 #[cfg(all(
     target_arch = "arm",
-    any(feature = "rp2350_geek_16m", feature = "rp2350_geek_sdcard")
+    any(
+        feature = "rp2350_geek_16m",
+        feature = "rp2350_geek_sdcard",
+        feature = "wallet"
+    )
 ))]
 static DISPLAY_BAND: static_cell::ConstStaticCell<
     [u8; pico2hsm_firmware::display::band::band_bytes(
@@ -2712,6 +2716,23 @@ async fn run_pico2_board(p: embassy_rp::Peripherals) {
     #[cfg(feature = "approve-button")]
     pico2hsm_firmware::presence::init(p.PIN_16);
 
+    // Set up its pins before core1 reads the buttons; started further down.
+    #[cfg(feature = "wallet")]
+    let panel = {
+        use pico2hsm_firmware::board::v4_screen::{ScreenPins, V4Screen};
+        let mut pio = embassy_rp::pio::Pio::new(p.PIO0, Irqs);
+        let pins = ScreenPins {
+            backlight: p.PIN_2,
+            reset: p.PIN_3,
+            dc: p.PIN_8,
+            cs: p.PIN_9,
+            clock: p.PIN_10,
+            data: p.PIN_11,
+            next: p.PIN_19,
+        };
+        V4Screen::new(&mut pio.common, pio.sm0, pins)
+    };
+
     // ── Storage initialization (pico2_4m: RP2350 internal QMI flash) ─────────
     // None on an unprovisioned release build: the keystore then refuses
     // to store keys rather than use a public key (see otp::boot_storage_master_key).
@@ -2944,7 +2965,21 @@ async fn run_pico2_board(p: embassy_rp::Peripherals) {
         }
     };
 
-    embassy_futures::join::join3(usb_fut, ccid_fut, flash_service(store, dispatcher_ptr)).await;
+    #[cfg(feature = "wallet")]
+    let screen_fut = async {
+        let mut panel = panel;
+        panel.init().await;
+        let screen = pico2hsm_firmware::display::ScreenDriver::new(
+            panel,
+            &pico2hsm_firmware::display::GEEK_240X135,
+            DISPLAY_BAND.take(),
+        );
+        pico2hsm_firmware::wallet::screen::run(screen).await
+    };
+    #[cfg(not(feature = "wallet"))]
+    let screen_fut = async {};
+    let flash_fut = flash_service(store, dispatcher_ptr);
+    embassy_futures::join::join4(usb_fut, ccid_fut, flash_fut, screen_fut).await;
 }
 
 // ─── Waveshare RP2350-LCD-1.47-B main function ───────────────────────────────

@@ -291,12 +291,17 @@ fn is_rsa_algo(algo: u8) -> bool {
     matches!(algo, 0x05..=0x07)
 }
 
+/// ML-DSA and wallet keys are left out of the PKCS#15 files: OpenSC has no
+/// descriptor for them and would take them for EC keys.
+pub(crate) fn in_pkcs15(key_type: u8) -> bool {
+    key_type != KeyType::MlDsa65 as u8 && key_type != KeyType::Bip32Wallet as u8
+}
+
 fn build_prkdf(state: &ScHsmState) -> Vec<u8, 256> {
     let mut out: Vec<u8, 256> = Vec::new();
     for meta in &state.key_index {
-        // Skip EfFile entries (key_type == 16), and ML-DSA keys: OpenSC
-        // has no descriptor for them and would take them for EC keys.
-        if meta.key_type == 16 || meta.key_type == KeyType::MlDsa65 as u8 {
+        // Skip EfFile entries (key_type == 16).
+        if meta.key_type == 16 || !in_pkcs15(meta.key_type) {
             continue;
         }
         let proto_ref = (meta.key_id & 0xFF) as u8;
@@ -430,8 +435,7 @@ fn read_file(
                 .key_index
                 .iter()
                 .find(|m| m.key_id == full_key_id && m.key_type != 16)
-                // No PRKD for ML-DSA (see build_prkdf).
-                .filter(|m| m.key_type != KeyType::MlDsa65 as u8);
+                .filter(|m| in_pkcs15(m.key_type));
             if let Some(meta) = meta {
                 let algo = meta.algo;
                 let (id, id_len) = prkd_id(store, key_id_proto);

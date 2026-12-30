@@ -20,6 +20,8 @@
 pub mod pico2;
 pub mod rp2350_geek;
 pub mod rp2350_one;
+#[cfg(feature = "wallet")]
+pub mod v4_screen;
 pub mod waveshare_rp2350_lcd;
 
 /// LED status codes understood by all board variants.

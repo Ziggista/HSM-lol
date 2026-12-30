@@ -1,7 +1,7 @@
 //! The checks between a PSBT and a signature.
 
 use crate::{
-    policy::{Chain, Policy, ACCOUNT_PATH},
+    policy::{Policy, ACCOUNT_PATH},
     psbt::{input, output, Map, Psbt},
     read::Reader,
     tx::{sha256d, PrevTx, MAX_INPUTS, MAX_MONEY, MAX_OUTPUTS},
@@ -57,13 +57,26 @@ pub struct Review<'a> {
     psbt: Psbt<'a>,
     policy: &'a Policy,
     places: [Place; MAX_INPUTS],
-    amounts: [Option<u64>; MAX_INPUTS],
-    chains: [Chain; 2],
+    amounts: Amounts,
 }
+
+/// The proven amount of each input, once its earlier transaction is checked.
+pub(crate) type Amounts = [Option<u64>; MAX_INPUTS];
 
 impl<'a> Review<'a> {
     /// Read a PSBT and match its inputs to the wallet.
     pub fn open(raw: &'a [u8], policy: &'a Policy) -> Result<Self, Error> {
+        Self::resume(raw, policy, &[None; MAX_INPUTS], &|| ())
+    }
+
+    /// [`Self::open`] for a PSBT of which some amounts were proven before.
+    /// `tick` is called between the slow steps.
+    pub(crate) fn resume(
+        raw: &'a [u8],
+        policy: &'a Policy,
+        proven: &Amounts,
+        tick: &dyn Fn(),
+    ) -> Result<Self, Error> {
         let psbt = Psbt::parse(raw)?;
         let tx = &psbt.tx;
         if !(1..=3).contains(&tx.version) {
@@ -95,23 +108,29 @@ impl<'a> Review<'a> {
             }
             places[i] = own_place(map, input::DERIVATION, policy).ok_or(Error::ForeignInput)?;
         }
-        let chains = [policy.chain(false)?, policy.chain(true)?];
         let mut review = Self {
             psbt,
             policy,
             places,
-            amounts: [None; MAX_INPUTS],
-            chains,
+            amounts: *proven,
         };
         // Earlier transactions may come inside the PSBT or one by one.
         for i in 0..review.inputs() {
+            if review.amounts[i].is_some() {
+                continue;
+            }
             if let Some(raw) = review.psbt.inputs[i].one(input::PREV_TX)? {
                 let mut prev = review.prev(i).ok_or(Error::Malformed)?;
                 prev.update(raw)?;
                 review.add_prev(i, prev)?;
+                tick();
             }
         }
         Ok(review)
+    }
+
+    pub(crate) fn amounts(&self) -> &Amounts {
+        &self.amounts
     }
 
     pub fn inputs(&self) -> usize {
@@ -145,7 +164,7 @@ impl<'a> Review<'a> {
             }
         }
         let place = self.places[i];
-        let spend = self.chains[usize::from(place.change)].spend(place.index)?;
+        let spend = self.policy.chain(place.change).spend(place.index)?;
         if spend.output_script() != out.script {
             return Err(Error::ForeignInput);
         }
@@ -161,6 +180,10 @@ impl<'a> Review<'a> {
 
     /// Check the outputs and the sums.
     pub fn finish(self) -> Result<Checked<'a>, Error> {
+        self.finish_with(&|| ())
+    }
+
+    pub(crate) fn finish_with(self, tick: &dyn Fn()) -> Result<Checked<'a>, Error> {
         let n = self.inputs();
         let mut total_in = 0u64;
         for a in &self.amounts[..n] {
@@ -174,6 +197,7 @@ impl<'a> Review<'a> {
                 return Err(Error::Amount);
             }
             total_out += o.amount;
+            tick();
             let address = Address::from_script(o.script, self.policy.network())
                 .ok_or(Error::UnknownOutput)?;
             let destination =
@@ -181,9 +205,7 @@ impl<'a> Review<'a> {
                     // The PSBT only says where to look.  What counts is that the
                     // registered keys give this very script.
                     Some(p)
-                        if self.chains[usize::from(p.change)]
-                            .spend(p.index)?
-                            .output_script()[..]
+                        if self.policy.chain(p.change).spend(p.index)?.output_script()[..]
                             == *o.script =>
                     {
                         if p.change && p.index <= furthest.saturating_add(MAX_CHANGE_GAP) {
@@ -274,7 +296,7 @@ impl Checked<'_> {
         let txin = tx.inputs().get(i).ok_or(Error::Malformed)?;
         let amount = self.review.amounts[i].ok_or(Error::PrevTxMissing)?;
         let place = self.review.places[i];
-        let spend = self.review.chains[usize::from(place.change)].spend(place.index)?;
+        let spend = self.review.policy.chain(place.change).spend(place.index)?;
         let twice = |h: Sha256| Sha256::digest(h.finalize());
         let (mut points, mut sequences) = (Sha256::new(), Sha256::new());
         for t in tx.inputs() {

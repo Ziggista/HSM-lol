@@ -19,6 +19,11 @@
 //! Security rule (design spec §4.1): on-screen text is firmware-static.
 //! Nothing here renders host-supplied bytes; numbers come from firmware
 //! state only.
+//!
+//! The one exception is `wallet::screen`: a Bitcoin address that a PC asks to
+//! pay has to be read by a person.  Only addresses that `pico2hsm-wallet`
+//! worked out itself get there, letters and digits in a fixed place, never
+//! text from the PC.
 
 pub mod band;
 pub mod color;

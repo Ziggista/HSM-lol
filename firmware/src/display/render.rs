@@ -187,6 +187,8 @@ pub fn render<D: DrawTarget<Color = C444>>(screen: &Screen, l: &Layout, target: 
         Screen::Error(v) => error(&mut p, v, l),
         Screen::Sas(v) => sas(&mut p, v, l),
         Screen::Notice(v) => notice(&mut p, v, l),
+        #[cfg(feature = "wallet")]
+        Screen::Wallet(v) => wallet(&mut p, v, l),
     }
     p.overflow
 }
@@ -758,6 +760,54 @@ fn error<D: DrawTarget<Color = C444>>(p: &mut Painter<'_, D>, v: &ErrorView, l: 
         detail,
         &v.footer,
     );
+}
+
+/// Seven rows for 240 x 135: title, five lines, what the buttons do.
+#[cfg(feature = "wallet")]
+fn wallet<D: DrawTarget<Color = C444>>(
+    p: &mut Painter<'_, D>,
+    v: &crate::wallet::screen::Page,
+    l: &Layout,
+) {
+    use crate::wallet::screen::Buttons;
+    use embedded_graphics::mono_font::ascii::{FONT_6X13, FONT_9X18, FONT_9X18_BOLD};
+    let full = screen_rect(l);
+    let accent = if v.warn { c::WARN } else { c::INFO };
+    p.fill(
+        Rectangle::new(Point::zero(), Size::new(full.size.width, 20)),
+        accent,
+    );
+    p.text(
+        v.title.as_str(),
+        Point::new(3, 1),
+        &FONT_9X18_BOLD,
+        c::BLACK,
+        full,
+    );
+    for (i, line) in v.lines.iter().enumerate() {
+        let at = Point::new(3, 23 + 19 * i as i32);
+        p.text(line.as_str(), at, &FONT_9X18, c::TEXT, full);
+    }
+    let y = i32::from(l.h) - 14;
+    let mut hint: String<40> = String::new();
+    match v.buttons {
+        Buttons::None => {}
+        Buttons::Next(i, n) => {
+            let _ = write!(hint, "NEXT: page {} of {n}", i + 1);
+            p.text(&hint, Point::new(3, y), &FONT_6X13, c::TEXT2, full);
+        }
+        Buttons::Decide => {
+            p.text("APPROVE: yes", Point::new(3, y), &FONT_6X13, c::OK, full);
+            p.text_right(
+                "NEXT: no, stop",
+                i32::from(l.w) - 3,
+                y,
+                &FONT_6X13,
+                c::ERR,
+                full,
+            );
+        }
+    }
 }
 
 fn notice<D: DrawTarget<Color = C444>>(p: &mut Painter<'_, D>, v: &NoticeView, l: &Layout) {

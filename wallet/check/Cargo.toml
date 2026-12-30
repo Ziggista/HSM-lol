@@ -4,10 +4,14 @@ version = "0.1.0"
 edition = "2021"
 license = "MIT"
 publish = false
-description = "Tests pico2hsm-wallet against rust-bitcoin and Bitcoin Core's script checker. PC only"
+description = "Tests pico2hsm-wallet and the firmware's WALLET command against rust-bitcoin and Bitcoin Core's script checker. PC only"
 
 [dev-dependencies]
 pico2hsm-wallet = { path = ".." }
+pico2hsm-core = { path = "../../pico2hsm-core" }
+pico2hsm-firmware = { path = "../../firmware", default-features = false, features = ["rp2354a_raid", "wallet", "mldsa"] }
+heapless = "0.9"
+bip39 = "2"
 bitcoin = { version = "0.32", features = ["bitcoinconsensus", "base64"] }
 
 [profile.dev]

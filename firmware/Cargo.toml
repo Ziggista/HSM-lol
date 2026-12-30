@@ -57,6 +57,10 @@ retire-boot-key = []
 # Leave out or refuse what is not NIST-approved (docs/APPROVED_MODE.md).
 approved-mode = []
 mirror = []        # turned on by rp2354a_raid; never on its own
+# Bitcoin multisig signing for test networks (src/wallet): needs the screen
+# and the NEXT button of board version 4.  Not approved: never together with
+# approved-mode, and never in the CA builds.
+wallet = ["dep:pico2hsm-wallet"]
 waveshare_rp2350_lcd_16m = ["uart-debug"]
 # Waveshare RP2350-LCD-1.47-B: single SD card keystore on SPI1 (CS=GPIO15)
 waveshare_rp2350_lcd_sdcard = ["uart-debug"]
@@ -75,6 +79,8 @@ pico2hsm-core = { path = "../pico2hsm-core" }
 pico2hsm-layout = { path = "../layout" }
 # ML-DSA-65 and the threshold DKEK split.
 pico2hsm-pqc = { path = "../pqc", optional = true }
+# What a Bitcoin transaction does, worked out from its bytes.
+pico2hsm-wallet = { path = "../wallet", optional = true }
 
 # Utilities (no_std compatible)
 heapless = { version = "0.9", features = ["zeroize"] }

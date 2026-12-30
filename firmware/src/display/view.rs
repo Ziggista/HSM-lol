@@ -437,6 +437,9 @@ pub enum Screen {
     Sas(SasView),
     /// Enrollment notice.
     Notice(NoticeView),
+    /// A page of the Bitcoin wallet.
+    #[cfg(feature = "wallet")]
+    Wallet(crate::wallet::screen::Page),
 }
 
 /// LED colour (WS2812 boards).

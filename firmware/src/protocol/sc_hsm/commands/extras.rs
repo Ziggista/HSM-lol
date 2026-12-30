@@ -226,6 +226,10 @@ fn key_touch(store: &mut dyn KeyStore, cmd: &ApduCommand<'_>) -> Result<ApduResp
     };
     match cmd.data {
         [] => {}
+        // Its pages can't be turned off, so don't pretend to.
+        [_] if key.key_type == crate::security::key_management::KeyType::Wallet => {
+            return Err(SW_CONDITIONS_NOT_SATISFIED);
+        }
         [t @ (DEFAULT | NEVER)] => {
             crate::presence::require()?;
             key.policy.touch_policy = *t;

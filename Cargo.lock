@@ -1871,6 +1871,7 @@ dependencies = [
  "pico2hsm-core",
  "pico2hsm-layout",
  "pico2hsm-pqc",
+ "pico2hsm-wallet",
  "png",
  "rand_core 0.10.1",
  "rand_core 0.6.4",

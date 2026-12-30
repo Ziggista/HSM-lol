@@ -40,6 +40,8 @@ pub mod session_pin;
 pub mod sign;
 pub mod update_binary;
 pub mod verify;
+#[cfg(feature = "wallet")]
+pub mod wallet;
 pub mod write_data;
 
 #[cfg(all(test, not(feature = "debug")))]

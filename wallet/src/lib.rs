@@ -12,6 +12,9 @@
 //! 3. [`Review::finish`] gives a [`Checked`] transaction: what to show, and
 //!    the hashes to sign after the user has approved it.
 //!
+//! [`Session`] keeps all of this between the short messages of a smart card
+//! connection.
+//!
 //! Only native P2WSH `sortedmulti` wallets, 2-of-2 up to 5-of-5, are known.
 //! Private keys never enter this crate.  No heap, no `unsafe`.
 #![cfg_attr(not(test), no_std)]
@@ -22,12 +25,14 @@ mod policy;
 mod psbt;
 mod read;
 mod review;
+mod session;
 mod tx;
 
 pub use address::{base58check, Address, MAX_ADDRESS};
 pub use policy::{fingerprint, Cosigner, Network, Policy, ACCOUNT_PATH, MAX_COSIGNERS};
 pub use psbt::Psbt;
 pub use review::{Checked, Destination, Output, Review, SignInput, MAX_CHANGE_GAP};
+pub use session::{Session, MAX_PSBT};
 pub use tx::{PrevTx, MAX_INPUTS, MAX_OUTPUTS};
 
 /// Why a wallet or a transaction was refused.
@@ -67,4 +72,6 @@ pub enum Error {
     BadCosigner,
     /// This device's own key isn't in the wallet.
     NotOurWallet,
+    /// A step that has to come after another one.
+    OutOfOrder,
 }

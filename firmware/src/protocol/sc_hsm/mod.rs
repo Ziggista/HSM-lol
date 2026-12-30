@@ -143,6 +143,10 @@ impl Change {
             generate_key::INS_GENERATE_KEY | import_key::INS_IMPORT_KEY => Some(Change::Key {
                 key_ref: Some(cmd.p1),
             }),
+            #[cfg(feature = "wallet")]
+            wallet::INS_WALLET if cmd.p1 == wallet::P1_NEW_KEY => Some(Change::Key {
+                key_ref: Some(cmd.p2),
+            }),
             delete_file::INS_DELETE_FILE => {
                 let fid = match cmd.p1 {
                     0x02 => u16::from_be_bytes([*cmd.data.first()?, *cmd.data.get(1)?]),
@@ -621,6 +625,10 @@ pub struct ScHsmState {
     #[cfg(feature = "mldsa")]
     pub restore_key: Option<crate::security::share_box::RestoreKey>,
 
+    /// The open Bitcoin wallet and the transaction being received.
+    #[cfg(feature = "wallet")]
+    pub wallet: wallet::WalletState,
+
     /// In-memory EF file data cache.
     ///
     /// Core1's `FlashQueueKeyStore::fetch_key()` always returns `Ok(None)` —
@@ -690,6 +698,8 @@ impl ScHsmState {
             dkek_collector: pico2hsm_pqc::shamir::Collector::new(),
             #[cfg(feature = "mldsa")]
             restore_key: None,
+            #[cfg(feature = "wallet")]
+            wallet: wallet::WalletState::new(),
             ef_cache: Vec::new(),
             vault: vault::Vault::default(),
         }
@@ -777,6 +787,8 @@ impl ScHsmState {
                 addr_of_mut!((*dest).dkek_collector).write(pico2hsm_pqc::shamir::Collector::new());
                 addr_of_mut!((*dest).restore_key).write(None);
             }
+            #[cfg(feature = "wallet")]
+            addr_of_mut!((*dest).wallet).write(wallet::WalletState::new());
             addr_of_mut!((*dest).ef_cache).write(Vec::new());
             addr_of_mut!((*dest).vault).write(vault::Vault::default());
         }
@@ -1002,7 +1014,8 @@ impl ScHsm {
                         && (m.key_type == CoreKeyType::Aes128 as u8
                             || m.key_type == CoreKeyType::Aes192 as u8
                             || m.key_type == CoreKeyType::Aes256 as u8
-                            || m.key_type == CoreKeyType::MlDsa65 as u8)
+                            || m.key_type == CoreKeyType::MlDsa65 as u8
+                            || m.key_type == CoreKeyType::Bip32Wallet as u8)
                 });
                 // EC and RSA keys have an intrinsic ID and need no sidecar.
                 if needs_id && object_id::assign_random(store, local, object_id::KIND_KEY).is_err()
@@ -1194,6 +1207,8 @@ impl ScHsm {
             pso::INS_PSO => pso::handle(&mut self.state, store, cmd),
             cipher_sym::INS_CIPHER_SYM => cipher_sym::handle(&mut self.state, store, cmd),
             bip_slip::INS_BIP_SLIP => bip_slip::handle(&mut self.state, store, cmd),
+            #[cfg(feature = "wallet")]
+            wallet::INS_WALLET => wallet::handle(&mut self.state, store, cmd),
             // INS 0x62: shared between DECIPHER (P1 = key_reference, P2 = algo)
             // and the proprietary DERIVE_ASYM (P1=0x01, P2=0x00).  P1 alone is
             // not a safe discriminator — SC-HSM uses P1 as the key reference,
@@ -2620,6 +2635,9 @@ mod domain_tests;
 
 #[cfg(all(test, feature = "mldsa"))]
 mod mldsa_tests;
+
+#[cfg(all(test, feature = "wallet"))]
+mod wallet_tests;
 
 #[cfg(test)]
 mod store_recovery_tests;

@@ -952,3 +952,84 @@ fn write_previews() {
         }
     }
 }
+
+/// Every page a transaction can need, drawn on both layouts; the previews go
+/// to `$DISPLAY_PREVIEW_DIR` too.
+#[cfg(feature = "wallet")]
+#[test]
+fn wallet_pages_fit() {
+    use crate::wallet::screen::{self, Buttons, Page};
+    use k256::elliptic_curve::sec1::ToSec1Point;
+    use pico2hsm_wallet::{Cosigner, Network, Policy};
+    let key = |n: u8| {
+        let secret = k256::SecretKey::from_slice(&[n; 32]).unwrap();
+        let key = secret
+            .public_key()
+            .to_sec1_point(true)
+            .as_bytes()
+            .try_into()
+            .unwrap();
+        Cosigner::from_key([n; 4], key, [n; 32]).unwrap()
+    };
+    let signers: Vec<_> = (1..=5).map(key).collect();
+    let policy = Policy::new(Network::Regtest, 3, &signers, &signers[2]).unwrap();
+    let index = 0x7FFF_FFFF;
+    let address = policy.receive_address(index).unwrap();
+    let with = |mut p: Page, b| {
+        p.buttons = b;
+        p
+    };
+    let pages = [
+        ("wallet_hello", screen::hello()),
+        ("wallet_key", with(screen::new_key(251), Buttons::Decide)),
+        (
+            "wallet_new",
+            with(screen::wallet(&policy, 0), Buttons::Next(1, 2)),
+        ),
+        (
+            "wallet_code",
+            with(screen::wallet(&policy, 1), Buttons::Decide),
+        ),
+        (
+            "wallet_receive",
+            with(screen::receive(index, address.as_str()), Buttons::Decide),
+        ),
+        (
+            "wallet_pay",
+            with(
+                screen::payment(16, 16, 2_100_000_000_000_000, address.as_str(), true),
+                Buttons::Next(17, 19),
+            ),
+        ),
+        (
+            "wallet_lock",
+            with(screen::lock(u32::MAX, true), Buttons::Next(18, 19)),
+        ),
+        (
+            "wallet_total",
+            with(
+                screen::total(2_100_000_000_000_000, 1_050_000_000_000_000),
+                Buttons::Decide,
+            ),
+        ),
+    ];
+    for (res, l) in layouts() {
+        for (name, p) in &pages {
+            let (fb, overflow) = draw(l, &Screen::Wallet(*p));
+            assert_eq!(overflow, 0, "{res}/{name}");
+            assert!(fb.iter().any(|b| *b != 0));
+            if let Ok(dir) = std::env::var("DISPLAY_PREVIEW_DIR") {
+                let mut f = FramePanel::new(l);
+                f.fb = fb;
+                let (w, h) = (usize::from(l.w), usize::from(l.h));
+                let rgb = upscale(&f.rgb888(), w, h, 3);
+                write_png(
+                    &PathBuf::from(dir).join(format!("{res}_{name}.png")),
+                    w * 3,
+                    h * 3,
+                    &rgb,
+                );
+            }
+        }
+    }
+}

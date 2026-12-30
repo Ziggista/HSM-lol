@@ -91,6 +91,8 @@ pub const ALGO_AES_DERIVE: u8 = 0x99;
 pub const ALGO_MLDSA65: u8 = 0xD5;
 /// ML-DSA-65, input is the external message representative µ (pico2hsm ID).
 pub const ALGO_MLDSA65_EXTMU: u8 = 0xD6;
+/// A Bitcoin wallet key (pico2hsm ID); no command takes it as an algorithm.
+pub const ALGO_WALLET: u8 = 0xD7;
 
 // ---------------------------------------------------------------------------
 // Tags and limits
@@ -375,6 +377,11 @@ pub fn authorize_use(
     obj: &mut KeyObject,
     algo: Option<u8>,
 ) -> Result<(), u16> {
+    // The WALLET command, which shows what it signs, is the only way to use a
+    // wallet key, and doesn't come through here.
+    if obj.key_type == crate::security::key_management::KeyType::Wallet {
+        return Err(SW_CONDITIONS_NOT_SATISFIED);
+    }
     if obj.policy.use_counter == Some(0) {
         return Err(SW_KEY_EXHAUSTED);
     }

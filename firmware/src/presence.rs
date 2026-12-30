@@ -79,7 +79,7 @@ fn pressed() -> bool {
     let mut press = Press::default();
     let mut tick = 0u32;
     let approved = loop {
-        if press.sample(!hw::button_high()) {
+        if press.sample(hw::is_down(hw::APPROVE)) {
             break true;
         }
         // The host is gone: don't let its request wait for a press meant
@@ -116,10 +116,13 @@ pub fn init(pin: embassy_rp::Peri<'static, embassy_rp::peripherals::PIN_16>) {
 /// Through the SIO's atomic set and clear registers: core0 owns the light
 /// drivers, and both cores may write.
 #[cfg(all(feature = "approve-button", target_arch = "arm"))]
-mod hw {
+pub(crate) mod hw {
     use embassy_rp::pac::SIO;
 
-    const BUTTON: u32 = 1 << 16;
+    pub const APPROVE: u32 = 1 << 16;
+    /// Board version 4 with a screen.
+    #[cfg(feature = "wallet")]
+    pub const NEXT: u32 = 1 << 19;
     #[cfg(feature = "mirror")]
     pub const GREEN: u32 = 1 << 17;
     #[cfg(feature = "mirror")]
@@ -130,8 +133,9 @@ mod hw {
     #[cfg(not(feature = "mirror"))]
     pub const RED: u32 = GREEN;
 
-    pub fn button_high() -> bool {
-        SIO.gpio_in(0).read() & BUTTON != 0
+    /// Both buttons connect their pin to ground.
+    pub fn is_down(button: u32) -> bool {
+        SIO.gpio_in(0).read() & button == 0
     }
     pub fn is_on(light: u32) -> bool {
         SIO.gpio_out(0).value().read() & light != 0

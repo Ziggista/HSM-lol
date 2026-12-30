@@ -44,6 +44,10 @@ pub mod presence;
 compile_error!("bench-log is only for rp2354a_raid with insecure-dev-keystore");
 #[cfg(all(feature = "approved-mode", feature = "applet-openpgp-curve25519"))]
 compile_error!("approved-mode excludes applet-openpgp-curve25519: use applet-openpgp");
+#[cfg(all(feature = "approved-mode", feature = "wallet"))]
+compile_error!("approved-mode excludes wallet: secp256k1 and BIP 32 are not approved");
+#[cfg(all(feature = "wallet", target_arch = "arm", not(feature = "rp2354a_raid")))]
+compile_error!("wallet needs the screen and buttons of the rp2354a_raid board, version 4");
 pub mod protocol;
 /// RSA key pool: idle-time pre-generation, rotation and issue (`rsa`).
 #[cfg(feature = "rsa")]
@@ -53,6 +57,8 @@ pub mod secure_chip;
 pub mod security;
 pub mod serial_debug;
 pub mod update_mode;
+#[cfg(feature = "wallet")]
+pub mod wallet;
 pub mod watchdog;
 
 // These modules depend on embassy-rp / embassy-usb / embassy-time which

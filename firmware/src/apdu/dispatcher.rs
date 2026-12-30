@@ -612,6 +612,8 @@ impl Dispatcher {
         sc.exchanged_peer = None;
         #[cfg(feature = "mldsa")]
         sc.clear_dkek_split();
+        #[cfg(feature = "wallet")]
+        sc.wallet.clear();
         sc.op_buf.invalidate();
         #[cfg(feature = "applet-piv")]
         {
@@ -659,6 +661,8 @@ impl Dispatcher {
             self.sc_hsm.state.exchanged_peer = None;
             #[cfg(feature = "mldsa")]
             self.sc_hsm.state.clear_dkek_split();
+            #[cfg(feature = "wallet")]
+            self.sc_hsm.state.wallet.clear();
             return build_sc_hsm_fci();
         }
 
@@ -704,7 +708,7 @@ fn display_algo_of_key_type(key_type: u8) -> u8 {
         2 => algo::P256,
         3 => algo::P384,
         4 => algo::P521,
-        5 => algo::K256,
+        5 | 18 => algo::K256,
         6..=8 => algo::BRAINPOOL,
         9..=11 => algo::AES,
         13 => algo::ED25519,
@@ -1155,6 +1159,7 @@ fn km_algo_to_core_key_type(
         AlgorithmId::Ed25519 => CoreKeyType::Ed25519,
         AlgorithmId::X25519 => CoreKeyType::X25519,
         AlgorithmId::MlDsa65 => CoreKeyType::MlDsa65,
+        AlgorithmId::Bip32Wallet => CoreKeyType::Bip32Wallet,
     }
 }
 
