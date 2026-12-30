@@ -1,8 +1,8 @@
 From 419933683d659303399eadd7e7fdf30f3d3208ee Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Wed, 30 Dec 2026 08:36:49 +0000
-Subject: [PATCH] Add ML-DSA-65 keys, a T-of-N DKEK split and an RP2354A 2 MB
- layout
+Subject: [PATCH 1/2] Add ML-DSA-65 keys, a T-of-N DKEK split and an RP2354A 2
+ MB layout
 
 ML-DSA-65 keys are stored as a 32-byte seed.  The DKEK can be created on
 the device and issued as T-of-N shares.  rp2354a_2m is a new board: the
@@ -20960,6 +20960,2563 @@ index 0000000..25d822d
 +    for bad in ("57621880", "353736323138383", "zz37363231383830"):
 +        with pytest.raises(SystemExit):
 +            ca.so_pin(bad)
+-- 
+2.43.0
+
+
+From 09d8ca46b121d628aa806fc808b9d61eecebf489 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 30 Dec 2026 10:01:51 +0000
+Subject: [PATCH 2/2] Keep the key store in three copies with checksums and
+ repair
+
+New board rp2354a_raid: internal flash plus two M95P08 chips on separate
+buses. Every sector has a CRC and generation tag, damaged sectors are
+restored from a good copy, and STORE HEALTH reports each memory. The PIN
+counter log and anchor have two copies on internal flash only.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01DWQN1KZa5Fp4wdYBp56wS7
+---
+ firmware/Cargo.toml                           |   4 +
+ firmware/src/board/pico2.rs                   |  31 +
+ firmware/src/main.rs                          | 127 ++-
+ .../src/protocol/sc_hsm/commands/extras.rs    |  46 +
+ firmware/src/storage/binding.rs               |   4 +-
+ firmware/src/storage/board_chips.rs           |  36 +
+ firmware/src/storage/flash_chip.rs            |  13 +
+ firmware/src/storage/keystore.rs              |  11 +
+ firmware/src/storage/keystore_v2.rs           | 161 +++-
+ firmware/src/storage/mirror.rs                | 805 ++++++++++++++++++
+ firmware/src/storage/mirror_tests.rs          | 669 +++++++++++++++
+ firmware/src/storage/mod.rs                   |  10 +-
+ firmware/src/storage/retry_counter.rs         |  15 +-
+ firmware/src/storage/store_v2.rs              |  26 +
+ firmware/src/storage/twin_log.rs              | 146 ++++
+ tools/python/mldsa-ca.py                      |  23 +
+ 16 files changed, 2111 insertions(+), 16 deletions(-)
+ create mode 100644 firmware/src/storage/mirror.rs
+ create mode 100644 firmware/src/storage/mirror_tests.rs
+ create mode 100644 firmware/src/storage/twin_log.rs
+
+diff --git a/firmware/Cargo.toml b/firmware/Cargo.toml
+index f51202a..ebb1dd5 100644
+--- a/firmware/Cargo.toml
++++ b/firmware/Cargo.toml
+@@ -38,6 +38,10 @@ pico2_4m = []
+ # Custom RP2354A board (2 MB in-package flash): the Pico 2 board code (it
+ # turns on pico2_4m) with the 2 MB flash map.  Release builds only.
+ rp2354a_2m = ["pico2_4m"]
++# The RP2354A board with two M95P08 memory chips: chip A on SPI1 (GPIO12..15),
++# chip B on SPI0 (GPIO4..7), LEDs on GPIO17 (green) and GPIO18 (red).  Three copies of the key store (storage/mirror.rs).
++rp2354a_raid = ["rp2354a_2m", "mirror"]
++mirror = []        # turned on by rp2354a_raid; never on its own
+ waveshare_rp2350_lcd_16m = ["uart-debug"]
+ # Waveshare RP2350-LCD-1.47-B: single SD card keystore on SPI1 (CS=GPIO15)
+ waveshare_rp2350_lcd_sdcard = ["uart-debug"]
+diff --git a/firmware/src/board/pico2.rs b/firmware/src/board/pico2.rs
+index b812dbe..04c669d 100644
+--- a/firmware/src/board/pico2.rs
++++ b/firmware/src/board/pico2.rs
+@@ -114,6 +114,37 @@ impl Pico2Board {
+     }
+ }
+ 
++/// The RP2354A board with mirrored storage: green LED on GPIO 17 (status),
++/// red on GPIO 18 (on: a storage copy needs attention, see STORE HEALTH).
++/// Its SPI buses belong to the key store.
++#[cfg(feature = "mirror")]
++pub struct RaidBoard {
++    green: GpioLed,
++    red: Output<'static>,
++}
++
++#[cfg(feature = "mirror")]
++impl RaidBoard {
++    pub fn new(
++        green: embassy_rp::Peri<'static, embassy_rp::peripherals::PIN_17>,
++        red: embassy_rp::Peri<'static, embassy_rp::peripherals::PIN_18>,
++    ) -> Self {
++        Self {
++            green: GpioLed {
++                pin: Output::new(green, Level::Low),
++            },
++            red: Output::new(red, Level::Low),
++        }
++    }
++    pub fn led(&mut self) -> &mut GpioLed {
++        &mut self.green
++    }
++    /// Show whether the storage is whole.
++    pub fn set_storage_ok(&mut self, ok: bool) {
++        self.red.set_level(if ok { Level::Low } else { Level::High });
++    }
++}
++
+ #[cfg(feature = "pico2_4m")]
+ impl Board for Pico2Board {
+     type Led = GpioLed;
+diff --git a/firmware/src/main.rs b/firmware/src/main.rs
+index b800e6b..c3ef4f7 100644
+--- a/firmware/src/main.rs
++++ b/firmware/src/main.rs
+@@ -139,6 +139,13 @@ static FLASH_REQ: Channel<SpinlockRawMutex<27>, FlashOp, 1> = Channel::new();
+ #[cfg(target_arch = "arm")]
+ const WIPE_STEP_KEYS: usize = 4;
+ 
++/// Sectors per `FlashOp::Scrub`.
++#[cfg(target_arch = "arm")]
++const SCRUB_STEP: u32 = 16;
++/// Set by core0 after a `Scrub`: the next sector, `u32::MAX` when done.
++#[cfg(target_arch = "arm")]
++static SCRUB_NEXT: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(u32::MAX);
++
+ /// Set by core0 after a `WipeByOwnerStep`: more of the applet's objects remain.
+ #[cfg(target_arch = "arm")]
+ static WIPE_MORE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+@@ -204,6 +211,10 @@ enum FlashOp {
+     /// ACCEPT STORE (QMI boards; SD boards re-index on core1): "the SO-PIN
+     /// was verified" and the lost-record count the host confirmed.
+     AcceptStore(bool, u64),
++    /// Check and repair [`SCRUB_STEP`] sectors of a mirrored store from
++    /// this one; sets `SCRUB_NEXT`.  In steps for the same reason as
++    /// `WipeByOwnerStep`.
++    Scrub(u32),
+     /// One erase or program of the binding ring for core1 (SD boards'
+     /// formats and wipes).  The data points into core1's buffer, which
+     /// outlives the op for the same reason as `SaveKey`'s.
+@@ -310,7 +321,13 @@ impl pico2hsm_firmware::storage::KeyStore for Core1KeyStore {
+     > {
+         // Direct read — safe from any core.
+         // For QMI flash this is XIP memory-mapped; for SD card it's SPI reads.
+-        self.direct().fetch_key(key_id)
++        let r = self.direct().fetch_key(key_id);
++        // A redundant store may have gone bad since its last check: repair
++        // it and read again.
++        if cfg!(feature = "mirror") && r.is_err() && self.scrub().is_ok() {
++            return self.direct().fetch_key(key_id);
++        }
++        r
+     }
+ 
+     fn erase_key(
+@@ -423,6 +440,21 @@ impl pico2hsm_firmware::storage::KeyStore for Core1KeyStore {
+         unsafe { &*self.store_ptr }.store_report()
+     }
+ 
++    fn storage_health(&self) -> Option<pico2hsm_firmware::storage::mirror::Health> {
++        use pico2hsm_firmware::storage::KeyStore as _;
++        // SAFETY: as `so_pin_home`.
++        unsafe { &*self.store_ptr }.storage_health()
++    }
++
++    fn scrub(&mut self) -> Result<(), pico2hsm_core::error::HsmError> {
++        let mut at = 0;
++        while at != u32::MAX {
++            Self::on_core0(FlashOp::Scrub(at))?;
++            at = SCRUB_NEXT.load(core::sync::atomic::Ordering::Acquire);
++        }
++        Ok(())
++    }
++
+     fn open_degraded(
+         &mut self,
+         so_pin_verified: bool,
+@@ -653,14 +685,16 @@ fn new_keystore(
+     Result<(), pico2hsm_core::error::StorageError>,
+ ) {
+     use pico2hsm_firmware::storage::{
+-        flash_chip::{
+-            QmiBindingFlash, QmiCounterFlash, QmiLegacyCounterFlash, RoutedBindingFlash,
+-            QMI_FLASH_SIZE,
+-        },
+-        flash_layout::{BINDING_SECTORS, LEGACY_COUNTER_SECTORS, RETRY_COUNTER_SECTORS},
++        flash_chip::{QmiBindingFlash, RoutedBindingFlash, QMI_FLASH_SIZE},
++        flash_layout::{BINDING_SECTORS, RETRY_COUNTER_SECTORS},
+         keystore_v2::{Hooks, StoreStatus},
+         retry_counter::CounterLog,
+     };
++    #[cfg(not(feature = "mirror"))]
++    use pico2hsm_firmware::storage::{
++        flash_chip::{QmiCounterFlash, QmiLegacyCounterFlash},
++        flash_layout::LEGACY_COUNTER_SECTORS,
++    };
+     // SAFETY: on the QMI boards the keystore's `QmiFlash` owns `p.FLASH`.
+     // The blocking driver holds no state, and all these drivers are used
+     // only from core0, one operation at a time, so more handles are sound.
+@@ -670,11 +704,27 @@ fn new_keystore(
+         )
+     };
+     let mut ks = pico2hsm_firmware::storage::BoardKeyStore::new(chip, smk);
+-    let mut legacy = QmiLegacyCounterFlash::new(handle());
++    // No version-1 log ever existed on a mirrored board: its region holds
++    // the tag log.
++    #[cfg(feature = "mirror")]
++    let log = {
++        use pico2hsm_firmware::storage::{
++            flash_chip::{QmiLogCopyA, QmiLogCopyB},
++            twin_log::TwinLog,
++        };
++        let twin = TwinLog::open(
++            QmiLogCopyA::new(handle()),
++            QmiLogCopyB::new(handle()),
++            RETRY_COUNTER_SECTORS / 2,
++        );
++        ks.note_log_repairs(twin.repaired());
++        CounterLog::open(twin, RETRY_COUNTER_SECTORS / 2)
++    };
++    #[cfg(not(feature = "mirror"))]
+     let log = CounterLog::open_migrating(
+         QmiCounterFlash::new(handle()),
+         RETRY_COUNTER_SECTORS,
+-        &mut legacy,
++        &mut QmiLegacyCounterFlash::new(handle()),
+         LEGACY_COUNTER_SECTORS,
+     );
+     if log.migrated_v1() {
+@@ -1432,6 +1482,16 @@ fn handle_flash_op(
+             defmt::warn!("FLASH_SVC: ACCEPT STORE");
+             store.accept_store_now(so_pin_verified, lost)
+         }
++        FlashOp::Scrub(from) => {
++            let next = store
++                .scrub_step(from, SCRUB_STEP)
++                .map_err(pico2hsm_core::error::HsmError::Storage)?;
++            SCRUB_NEXT.store(
++                next.unwrap_or(u32::MAX),
++                core::sync::atomic::Ordering::Release,
++            );
++            Ok(())
++        }
+         FlashOp::ResetScHsm(so) => {
+             defmt::info!("FLASH_SVC: reset SC-HSM");
+             // SAFETY: as `SetSoPin`.
+@@ -1576,6 +1636,7 @@ fn flash_op_code(op: &FlashOp) -> u32 {
+         FlashOp::SetSoPin(_) => 17,
+         FlashOp::ResetScHsm(_) => 18,
+         FlashOp::AcceptStore(..) => 19,
++        FlashOp::Scrub(_) => 20,
+         #[cfg(feature = "rsa")]
+         FlashOp::PoolPut { .. } => 14,
+         #[cfg(feature = "rsa")]
+@@ -2550,8 +2611,12 @@ async fn run_pico2_board(p: embassy_rp::Peripherals) {
+     use embassy_rp::usb::Driver as UsbDriver;
+     use embassy_usb::{Builder as UsbBuilder, Config as UsbConfig};
+ 
+-    use pico2hsm_firmware::board::pico2::{Pico2Board, SPI_FREQ_HZ};
+-    use pico2hsm_firmware::board::{Board, LedController, LedStatus};
++    #[cfg(not(feature = "mirror"))]
++    use pico2hsm_firmware::board::pico2::Pico2Board;
++    use pico2hsm_firmware::board::pico2::SPI_FREQ_HZ;
++    #[cfg(not(feature = "mirror"))]
++    use pico2hsm_firmware::board::Board;
++    use pico2hsm_firmware::board::{LedController, LedStatus};
+     use pico2hsm_firmware::transport::ccid::CcidError;
+     use pico2hsm_firmware::transport::CcidTransport;
+ 
+@@ -2562,15 +2627,20 @@ async fn run_pico2_board(p: embassy_rp::Peripherals) {
+     spi0_cfg.frequency = SPI_FREQ_HZ;
+     spi0_cfg.phase = Phase::CaptureOnFirstTransition;
+     spi0_cfg.polarity = Polarity::IdleLow;
++    #[cfg(not(feature = "mirror"))]
+     let spi0 = Spi::new_blocking(p.SPI0, p.PIN_18, p.PIN_19, p.PIN_20, spi0_cfg);
+ 
+     let mut spi1_cfg = SpiConfig::default();
+     spi1_cfg.frequency = SPI_FREQ_HZ;
+     spi1_cfg.phase = Phase::CaptureOnFirstTransition;
+     spi1_cfg.polarity = Polarity::IdleLow;
++    #[cfg(not(feature = "mirror"))]
+     let spi1 = Spi::new_blocking(p.SPI1, p.PIN_10, p.PIN_11, p.PIN_12, spi1_cfg);
+ 
++    #[cfg(not(feature = "mirror"))]
+     let mut board = Pico2Board::new(p.PIN_25, spi0, spi1);
++    #[cfg(feature = "mirror")]
++    let mut board = pico2hsm_firmware::board::pico2::RaidBoard::new(p.PIN_17, p.PIN_18);
+     board.led().set_status(LedStatus::Busy);
+ 
+     // ── Storage initialization (pico2_4m: RP2350 internal QMI flash) ─────────
+@@ -2586,6 +2656,41 @@ async fn run_pico2_board(p: embassy_rp::Peripherals) {
+     >::new_blocking(p.FLASH);
+     let qmi = pico2hsm_firmware::storage::flash_chip::QmiFlash::new(qmi_flash);
+ 
++    #[cfg(feature = "mirror")]
++    let qmi = {
++        use embassy_rp::gpio::{Level, Output};
++        use pico2hsm_firmware::storage::{
++            board_chips::MirrorPort,
++            flash_chip::{QmiLegacyCounterFlash, QMI_FLASH_SIZE},
++            flash_layout::LEGACY_COUNTER_SECTORS,
++            mirror::{M95p, Mirrored},
++            store_v2::StoreFlash as _,
++        };
++        let a = M95p(MirrorPort {
++            spi: Spi::new_blocking(p.SPI1, p.PIN_14, p.PIN_15, p.PIN_12, spi1_cfg),
++            cs: Output::new(p.PIN_13, Level::High),
++        });
++        let b = M95p(MirrorPort {
++            spi: Spi::new_blocking(p.SPI0, p.PIN_6, p.PIN_7, p.PIN_4, spi0_cfg),
++            cs: Output::new(p.PIN_5, Level::High),
++        });
++        // SAFETY: as in `new_keystore`.
++        let tags = QmiLegacyCounterFlash::new(embassy_rp::flash::Flash::<
++            _,
++            embassy_rp::flash::Blocking,
++            QMI_FLASH_SIZE,
++        >::new_blocking(unsafe {
++            embassy_rp::peripherals::FLASH::steal()
++        }));
++        let Ok(mut m) = Mirrored::open(qmi, tags, LEGACY_COUNTER_SECTORS, a, b) else {
++            defmt::panic!("storage: the tag log cannot be written");
++        };
++        if m.scrub_step(0, u32::MAX).is_err() {
++            defmt::error!("storage: the check of the copies failed");
++        }
++        m
++    };
++
+     let (ks, ks_init) = new_keystore(qmi, smk);
+     let ks_ok = ks_init.is_ok();
+     match ks_init {
+@@ -2593,6 +2698,8 @@ async fn run_pico2_board(p: embassy_rp::Peripherals) {
+         Err(_) => defmt::warn!("KeyStore: init failed — degraded mode (blank flash?)"),
+     }
+     debug_dump_storage(&ks);
++    #[cfg(feature = "mirror")]
++    board.set_storage_ok(ks_ok && ks.health().is_some_and(|h| h.whole()));
+     let store: &'static mut _ = KEYSTORE_CELL.init(ks);
+ 
+     // ── USB CCID + CDC-ACM serial transport ─────────────────────────────────
+diff --git a/firmware/src/protocol/sc_hsm/commands/extras.rs b/firmware/src/protocol/sc_hsm/commands/extras.rs
+index 58a706f..8720e10 100644
+--- a/firmware/src/protocol/sc_hsm/commands/extras.rs
++++ b/firmware/src/protocol/sc_hsm/commands/extras.rs
+@@ -67,6 +67,9 @@ pub fn handle(
+         0x4E => handle_format_store(state, store, cmd),
+         // STORE STATUS (§9.3): what recovery needs to know, no PIN.
+         0x52 => handle_store_status(store),
++        // STORE HEALTH: the copies of a redundant store, no PIN; P2=1
++        // checks and repairs them first.
++        0x48 => handle_store_health(store, cmd),
+         // OPEN DEGRADED (§9.3) and ACCEPT STORE (§16 OD-1): SO-PIN.
+         0x4F | 0x53 => {
+             if !state.so_pin_verified {
+@@ -2905,6 +2908,49 @@ fn handle_store_status(store: &mut dyn KeyStore) -> ApduResponse {
+     ApduResponse::ok(&out)
+ }
+ 
++/// The copies of a redundant store (`storage::mirror`):
++/// `version u8 (1) | chips u8 (bit 0 chip A, bit 1 chip B in use)
++/// | internal sectors repaired u16 | chip A u16 | chip B u16
++/// | counter log u16 | binding u16 | sectors nothing could repair u16
++/// | failed chip writes u16 | lifetime repairs u32` (big-endian; all but the
++/// last since power-up).
++fn handle_store_health(store: &mut dyn KeyStore, cmd: &ApduCommand<'_>) -> ApduResponse {
++    if store.storage_health().is_none() {
++        return ApduResponse::err(pico2hsm_core::apdu::SW_INS_NOT_SUPPORTED);
++    }
++    if cmd.p2 == 1 && store.scrub().is_err() {
++        return ApduResponse::err(pico2hsm_core::apdu::SW_MEMORY_FAILURE);
++    }
++    let Some(h) = store.storage_health() else {
++        return ApduResponse::err(pico2hsm_core::apdu::SW_MEMORY_FAILURE);
++    };
++    let life = store
++        .retry_counters()
++        .and_then(|l| {
++            l.value(crate::storage::retry_counter::ValueId::StoreRepairs)
++                .ok()
++                .flatten()
++        })
++        .unwrap_or(0);
++    let mut out = [0u8; 20];
++    out[0] = 1;
++    out[1] = u8::from(h.chip_ok[0]) | u8::from(h.chip_ok[1]) << 1;
++    let counts = [
++        h.internal_repaired,
++        h.chip_repaired[0],
++        h.chip_repaired[1],
++        h.log_repaired,
++        h.binding_repaired,
++        h.unrepaired,
++        h.chip_errors,
++    ];
++    for (i, n) in counts.iter().enumerate() {
++        out[2 + 2 * i..4 + 2 * i].copy_from_slice(&n.to_be_bytes());
++    }
++    out[16..].copy_from_slice(&u32::try_from(life).unwrap_or(u32::MAX).to_be_bytes());
++    ApduResponse::ok(&out)
++}
++
+ /// Bump a monotonic recovery count in the counter log, before the event
+ /// it counts (fail closed: no record, no event).
+ fn count_event(
+diff --git a/firmware/src/storage/binding.rs b/firmware/src/storage/binding.rs
+index 5a0fada..66fd029 100644
+--- a/firmware/src/storage/binding.rs
++++ b/firmware/src/storage/binding.rs
+@@ -120,7 +120,7 @@ impl core::fmt::Debug for Binding {
+ 
+ impl Binding {
+     /// Serialise with the HMAC under `k_bind`.
+-    fn encode(&self, k_bind: &[u8; 32]) -> Zeroizing<[u8; ENCODED_LEN]> {
++    pub(super) fn encode(&self, k_bind: &[u8; 32]) -> Zeroizing<[u8; ENCODED_LEN]> {
+         let mut b = Zeroizing::new([0u8; ENCODED_LEN]);
+         let mut at = 0;
+         let mut put = |bytes: &[u8]| {
+@@ -149,7 +149,7 @@ impl Binding {
+     }
+ 
+     /// Parse and verify a copy (constant-time MAC check).
+-    fn decode(b: &[u8; ENCODED_LEN], k_bind: &[u8; 32]) -> Option<Self> {
++    pub(super) fn decode(b: &[u8; ENCODED_LEN], k_bind: &[u8; 32]) -> Option<Self> {
+         if b[0..4] != MAGIC {
+             return None;
+         }
+diff --git a/firmware/src/storage/board_chips.rs b/firmware/src/storage/board_chips.rs
+index e506cf7..a457f10 100644
+--- a/firmware/src/storage/board_chips.rs
++++ b/firmware/src/storage/board_chips.rs
+@@ -92,12 +92,48 @@ pub type BoardChip = SdCardFlash<
+ /// was never populated), the card on the SD boards.
+ #[cfg(all(
+     target_arch = "arm",
++    not(feature = "mirror"),
+     not(any(
+         feature = "rp2350_geek_sdcard",
+         feature = "waveshare_rp2350_lcd_sdcard"
+     ))
+ ))]
+ pub type BoardStoreChip = QmiFlash;
++/// Internal flash mirrored on two SPI memory chips (`mirror.rs`); the tag
++/// log is in the region of the version-1 counter log.
++#[cfg(all(target_arch = "arm", feature = "mirror"))]
++pub type BoardStoreChip = crate::storage::mirror::Mirrored<
++    QmiFlash,
++    crate::storage::flash_chip::QmiLegacyCounterFlash,
++    crate::storage::mirror::M95p<MirrorPort<embassy_rp::peripherals::SPI1>>,
++    crate::storage::mirror::M95p<MirrorPort<embassy_rp::peripherals::SPI0>>,
++>;
++
++/// An SPI bus with one memory chip on it.
++#[cfg(all(target_arch = "arm", feature = "mirror"))]
++pub struct MirrorPort<T: embassy_rp::spi::Instance + 'static> {
++    pub spi: embassy_rp::spi::Spi<'static, T, embassy_rp::spi::Blocking>,
++    pub cs: embassy_rp::gpio::Output<'static>,
++}
++
++#[cfg(all(target_arch = "arm", feature = "mirror"))]
++impl<T: embassy_rp::spi::Instance + 'static> crate::storage::mirror::SpiPort for MirrorPort<T> {
++    fn select(&mut self, on: bool) {
++        self.cs.set_level(if on {
++            embassy_rp::gpio::Level::Low
++        } else {
++            embassy_rp::gpio::Level::High
++        });
++    }
++    fn transfer(&mut self, buf: &mut [u8]) -> Result<(), pico2hsm_core::error::StorageError> {
++        self.spi
++            .blocking_transfer_in_place(buf)
++            .map_err(|_| pico2hsm_core::error::StorageError::ReadError)
++    }
++    fn delay_us(&mut self, us: u32) {
++        embassy_time::block_for(embassy_time::Duration::from_micros(us.into()));
++    }
++}
+ #[cfg(all(
+     target_arch = "arm",
+     any(
+diff --git a/firmware/src/storage/flash_chip.rs b/firmware/src/storage/flash_chip.rs
+index aec6720..7704e00 100644
+--- a/firmware/src/storage/flash_chip.rs
++++ b/firmware/src/storage/flash_chip.rs
+@@ -213,6 +213,19 @@ pub type QmiCounterFlash = QmiRegionFlash<
+     { super::flash_layout::RETRY_COUNTER_SIZE },
+ >;
+ 
++/// The two copies of the counter log on a mirrored board, half the region
++/// each (`twin_log`).
++#[cfg(feature = "mirror")]
++pub type QmiLogCopyA = QmiRegionFlash<
++    { super::flash_layout::RETRY_COUNTER_OFFSET },
++    { super::flash_layout::RETRY_COUNTER_SIZE / 2 },
++>;
++#[cfg(feature = "mirror")]
++pub type QmiLogCopyB = QmiRegionFlash<
++    { super::flash_layout::RETRY_COUNTER_OFFSET + super::flash_layout::RETRY_COUNTER_SIZE / 2 },
++    { super::flash_layout::RETRY_COUNTER_SIZE / 2 },
++>;
++
+ /// The version-1 counter log region (`flash_layout::LEGACY_COUNTER_OFFSET`),
+ /// read once to migrate it, then erased.
+ pub type QmiLegacyCounterFlash = QmiRegionFlash<
+diff --git a/firmware/src/storage/keystore.rs b/firmware/src/storage/keystore.rs
+index a1010ed..290b901 100644
+--- a/firmware/src/storage/keystore.rs
++++ b/firmware/src/storage/keystore.rs
+@@ -160,6 +160,17 @@ pub trait KeyStore {
+         None
+     }
+ 
++    /// Redundant storage: the state of the copies (STORE HEALTH).  `None`:
++    /// this store keeps one copy.
++    fn storage_health(&self) -> Option<super::mirror::Health> {
++        None
++    }
++
++    /// Redundant storage: check every copy and repair what differs.
++    fn scrub(&mut self) -> Result<(), HsmError> {
++        Err(HsmError::Storage(StorageError::NotFormatted))
++    }
++
+     /// OPEN DEGRADED (§9.3): mount a refused store read-only, as far as it
+     /// verifies.  Needs the SO-PIN.
+     fn open_degraded(&mut self, so_pin_verified: bool) -> Result<(), HsmError> {
+diff --git a/firmware/src/storage/keystore_v2.rs b/firmware/src/storage/keystore_v2.rs
+index c7d166b..3616db2 100644
+--- a/firmware/src/storage/keystore_v2.rs
++++ b/firmware/src/storage/keystore_v2.rs
+@@ -24,12 +24,15 @@ use super::binding::{
+     derive_k_bind, open_so_pin, seal_so_pin, BindState, Binding, BindingRing, Scan,
+ };
+ use super::keystore::{SoPin, SoPinHome, StoreReport, StoreState};
+-use super::retry_counter::{Anchor, CounterFlash, RetryCounterBackend};
++use super::mirror::Health;
++use super::retry_counter::{Anchor, CounterFlash, RetryCounterBackend, ValueId};
+ use super::store_v2::{
+     derive_k_idx, derive_k_obj, group_of, object_header, DegradedAuth, Env, Fetched, FormatAuth,
+     Meta, MountInfo, Refusal, Store, StoreFlash, MAX_OBJECT_BLOB,
+ };
+ use super::KeyStore;
++use crate::crypto::kdf::hkdf_sha256;
++use crate::crypto::symmetric::{aes_gcm_decrypt_raw, aes_gcm_encrypt_raw};
+ use crate::security::key_management::{KeyObject, MAX_BLOB_SIZE};
+ 
+ /// Where the store stands (shown on the display; FORMAT STORE decides on
+@@ -74,6 +77,18 @@ fn on_core1() -> bool {
+     }
+ }
+ 
++/// The binding block as the external chips hold it: nonce, ciphertext, tag.
++const MIRROR_BLOB: usize = 12 + super::binding::ENCODED_LEN + 16;
++const _: () = assert!(MIRROR_BLOB <= super::mirror::AUX_MAX);
++const MIRROR_AAD: &[u8] = b"pico2hsm-binding-mirror-v1";
++
++fn derive_k_mirror(smk: &[u8; 32]) -> Zeroizing<[u8; 32]> {
++    let mut k = Zeroizing::new([0u8; 32]);
++    // HKDF-SHA256 with a 32-byte output cannot fail.
++    let _ = hkdf_sha256(&[], smk, b"pico2hsm-binding-mirror-v1", &mut k[..]);
++    k
++}
++
+ /// The V2 key store.
+ pub struct FlashKeyStoreV2<F: StoreFlash, B: CounterFlash, L: RetryCounterBackend> {
+     store: Store<F>,
+@@ -83,6 +98,11 @@ pub struct FlashKeyStoreV2<F: StoreFlash, B: CounterFlash, L: RetryCounterBacken
+     counters: Option<L>,
+     hooks: Option<Hooks>,
+     status: StoreStatus,
++    /// Repairs made outside the store region (counter log, binding).
++    log_repaired: u16,
++    binding_repaired: u16,
++    /// Repairs already added to the lifetime count.
++    repairs_counted: u32,
+     #[cfg(all(target_arch = "arm", feature = "rsa"))]
+     pool: Option<crate::storage::BoardPoolRegion>,
+ }
+@@ -149,6 +169,9 @@ impl<F: StoreFlash, B: CounterFlash, L: RetryCounterBackend> FlashKeyStoreV2<F,
+             counters: None,
+             hooks: None,
+             status: StoreStatus::Down,
++            log_repaired: 0,
++            binding_repaired: 0,
++            repairs_counted: 0,
+             #[cfg(all(target_arch = "arm", feature = "rsa"))]
+             pool: None,
+         }
+@@ -175,9 +198,127 @@ impl<F: StoreFlash, B: CounterFlash, L: RetryCounterBackend> FlashKeyStoreV2<F,
+             }
+             Scan::Valid(b) => self.binding = Some(b),
+         }
++        match self.binding.clone() {
++            Some(b) => self.mirror_binding(&b, true),
++            None => {
++                if let Some(mut b) = self.mirrored_binding(&k_bind) {
++                    let ring = self
++                        .binding_ring
++                        .as_mut()
++                        .ok_or(StorageError::NotFormatted)?;
++                    ring.write(&mut b, &k_bind)?;
++                    self.mirror_binding(&b, false);
++                    self.binding = Some(b);
++                    self.status = StoreStatus::Down;
++                    self.binding_repaired += 1;
++                }
++            }
++        }
+         Ok(())
+     }
+ 
++    /// Copy the binding block to the store's external copies, sealed: it
++    /// holds the key epochs and the SO-PIN verifier.  `check`: only if they
++    /// do not hold it already.
++    fn mirror_binding(&mut self, b: &Binding, check: bool) {
++        let Some(smk) = self.smk.as_deref() else {
++            return;
++        };
++        if self.store.flash_mut().health().is_none() {
++            return;
++        }
++        let (k, k_bind) = (derive_k_mirror(smk), derive_k_bind(smk));
++        if check
++            && (0..super::mirror::CHIPS)
++                .all(|c| self.read_mirrored(c, &k, &k_bind).as_ref() == Some(b))
++        {
++            return;
++        }
++        let mut blob = [0u8; MIRROR_BLOB];
++        let Ok(nonce) = random::<12>() else { return };
++        let Ok(ct) = aes_gcm_encrypt_raw(&k, &nonce, &b.encode(&k_bind)[..], MIRROR_AAD) else {
++            return;
++        };
++        blob[..12].copy_from_slice(&nonce);
++        blob[12..].copy_from_slice(&ct);
++        self.store.flash_mut().aux_write(&blob);
++    }
++
++    fn read_mirrored(&mut self, copy: usize, k: &[u8; 32], k_bind: &[u8; 32]) -> Option<Binding> {
++        let mut blob = [0u8; MIRROR_BLOB];
++        if !self.store.flash_mut().aux_read(copy, &mut blob) {
++            return None;
++        }
++        let (nonce, ct) = blob.split_at(12);
++        let pt = aes_gcm_decrypt_raw(k, nonce.try_into().ok()?, ct, MIRROR_AAD).ok()?;
++        let pt = Zeroizing::new(pt);
++        Binding::decode((&pt[..]).try_into().ok()?, k_bind)
++    }
++
++    /// The newest external copy of this device's binding block, for when no
++    /// internal one verifies.  Only if the anchor on internal flash belongs
++    /// to the same format, so an old chip can't bring back a store this
++    /// device has since formatted.
++    fn mirrored_binding(&mut self, k_bind: &[u8; 32]) -> Option<Binding> {
++        let k = derive_k_mirror(self.smk.as_deref()?);
++        let anchor = self.counters.as_mut()?.anchor().ok()??;
++        let mut best: Option<Binding> = None;
++        for c in 0..super::mirror::CHIPS {
++            if let Some(b) = self.read_mirrored(c, &k, k_bind) {
++                if b.format_gen as u16 == anchor.format_gen
++                    && best.as_ref().map_or(true, |o| b.gen > o.gen)
++                {
++                    best = Some(b);
++                }
++            }
++        }
++        best
++    }
++
++    /// Repairs the counter log made when it was opened (before
++    /// [`Self::init`]).
++    pub fn note_log_repairs(&mut self, n: u16) {
++        self.log_repaired = n;
++    }
++
++    /// Check and repair part of a redundant store (core0): `Some(next)`
++    /// while sectors remain.
++    pub fn scrub_step(&mut self, from: u32, count: u32) -> Result<Option<u32>, StorageError> {
++        let next = self.store.flash_mut().scrub_step(from, count)?;
++        if next.is_none() {
++            if let Some(b) = self.binding.clone() {
++                self.mirror_binding(&b, true);
++            }
++            self.count_repairs();
++        }
++        Ok(next)
++    }
++
++    /// Add new repairs to the lifetime count (core0).
++    fn count_repairs(&mut self) {
++        let total = self.health().map_or(0, |h| h.repairs());
++        let new = total.saturating_sub(self.repairs_counted);
++        if new == 0 {
++            return;
++        }
++        if let Some(log) = self.counters.as_mut() {
++            if let Ok(old) = log.value(ValueId::StoreRepairs) {
++                let sum = old.unwrap_or(0).saturating_add(new.into());
++                if log.put_value(ValueId::StoreRepairs, sum).is_ok() {
++                    self.repairs_counted = total;
++                }
++            }
++        }
++    }
++
++    /// The state of a redundant store's copies.
++    pub fn health(&self) -> Option<Health> {
++        let mut h = self.store.media_health()?;
++        h.log_repaired = self.log_repaired;
++        h.binding_repaired = self.binding_repaired;
++        Some(h)
++    }
++
+     /// Hooks for core1 (SD-card boards).
+     pub fn set_hooks(&mut self, hooks: Hooks) {
+         self.hooks = Some(hooks);
+@@ -222,7 +363,9 @@ impl<F: StoreFlash, B: CounterFlash, L: RetryCounterBackend> FlashKeyStoreV2<F,
+             .binding_ring
+             .as_mut()
+             .ok_or(StorageError::NotFormatted)?;
+-        ring.write(b, &k_bind)
++        ring.write(b, &k_bind)?;
++        self.mirror_binding(b, false);
++        Ok(())
+     }
+ 
+     /// Boot (core0, before the first key load): mount, finishing an
+@@ -254,6 +397,7 @@ impl<F: StoreFlash, B: CounterFlash, L: RetryCounterBackend> FlashKeyStoreV2<F,
+         if let Some(ring) = self.binding_ring.as_mut() {
+             let _ = ring.tidy();
+         }
++        self.count_repairs();
+         r
+     }
+ 
+@@ -463,6 +607,7 @@ impl<F: StoreFlash, B: CounterFlash, L: RetryCounterBackend> FlashKeyStoreV2<F,
+             Ok(())
+         });
+         if rotated {
++            self.mirror_binding(&nb, false);
+             self.binding = Some(nb);
+         }
+         r.map_err(HsmError::Storage)
+@@ -902,6 +1047,18 @@ impl<F: StoreFlash, B: CounterFlash, L: RetryCounterBackend> KeyStore for FlashK
+         })
+     }
+ 
++    fn storage_health(&self) -> Option<Health> {
++        self.health()
++    }
++
++    fn scrub(&mut self) -> Result<(), HsmError> {
++        let mut at = 0;
++        while let Some(n) = self.scrub_step(at, u32::MAX).map_err(HsmError::Storage)? {
++            at = n;
++        }
++        Ok(())
++    }
++
+     fn open_degraded(&mut self, so_pin_verified: bool) -> Result<(), HsmError> {
+         self.open_degraded_now(so_pin_verified)
+     }
+diff --git a/firmware/src/storage/mirror.rs b/firmware/src/storage/mirror.rs
+new file mode 100644
+index 0000000..0d18f0e
+--- /dev/null
++++ b/firmware/src/storage/mirror.rs
+@@ -0,0 +1,805 @@
++//! Three-copy key store: internal flash plus two external memory chips.
++//!
++//! [`Mirrored`] sits under the Storage V2 engine as its [`StoreFlash`].  The
++//! internal flash is the working copy (reads never touch the chips, so core1
++//! can read as before); every program and erase is repeated on both chips.
++//!
++//! # Error detection
++//! Each copy of each 4 KiB sector has a [`Tag`]: a CRC-32 of the sector and
++//! a generation that grows with every change.  The internal copy's tags are
++//! an append-only log in the "spare" flash region ([`TagLog`]); each chip
++//! keeps its own in its last sector.
++//!
++//! # Repair ([`Mirrored::scrub_step`]; at boot, on request, and when a read
++//! fails)
++//! - Internal copy matches its tag: it is right.  A chip that differs is
++//!   rewritten from it.  So a swapped or rolled-back chip never outvotes the
++//!   device's own flash.
++//! - It does not match: a chip holding exactly the tagged content restores
++//!   it; failing that a chip with a newer generation; failing that a bitwise
++//!   majority of the three copies, if it matches the tag.
++//! - Nothing matches: the internal copy is left as it is, and counted.  The
++//!   engine's own MACs decide what of it is usable.
++//!
++//! The CRC only finds *accidental* damage.  Authenticity stays with the
++//! layer above: objects are AES-GCM sealed, the journal carries HMACs, and
++//! the anchor and PIN counters are never on the chips.
++//!
++//! # Power cuts
++//! A change goes: internal content, internal tag, chip A, chip B; it is
++//! acknowledged after that.  A cut before the internal tag puts the sector
++//! back to its old content from a chip, as if the change had not begun (it
++//! was never acknowledged).  A cut later leaves the internal copy right and
++//! the chips are caught up at the next boot.
++//!
++//! # Chip layout (the first 1 MiB of the chip)
++//! ```text
++//! sector 0..255   the keystore region, byte for byte
++//! sector 255      page 0..5: tags, 51 per 512-byte page
++//!                 page 5: the sealed binding block (aux)
++//! ```
++
++use pico2hsm_core::error::StorageError;
++
++use super::retry_counter::CounterFlash;
++use super::store_v2::{Media, StoreFlash};
++
++const SECTOR: usize = pico2hsm_core::flash::SECTOR_SIZE;
++/// Page of the external chips: a write never crosses one.
++pub const PAGE: usize = 512;
++/// Most sectors a chip mirrors.
++pub const MAX_SECTORS: usize = 255;
++/// Bytes a chip must have.
++pub const CHIP_BYTES: u32 = 0x10_0000;
++/// External chips.
++pub const CHIPS: usize = 2;
++
++const TAG_LEN: usize = 10;
++const TAGS_PER_PAGE: usize = PAGE / TAG_LEN;
++const TAG_BASE: u32 = (MAX_SECTORS * SECTOR) as u32;
++/// Where a chip keeps the sealed binding block.
++const AUX_BASE: u32 = TAG_BASE + 5 * PAGE as u32;
++/// Longest [`StoreFlash::aux_write`].
++pub const AUX_MAX: usize = PAGE;
++const _: () = assert!(MAX_SECTORS <= 5 * TAGS_PER_PAGE);
++const _: () = assert!(AUX_BASE as usize + AUX_MAX <= CHIP_BYTES as usize);
++
++/// One external memory chip.
++pub trait MirrorChip {
++    /// Whether a suitable chip answers.
++    fn probe(&mut self) -> bool;
++    fn read(&mut self, offset: u32, buf: &mut [u8]) -> Result<(), StorageError>;
++    /// Replace the bytes at `offset` (no erase needed) and verify them.
++    fn write(&mut self, offset: u32, data: &[u8]) -> Result<(), StorageError>;
++    /// Bring a 4 KiB sector back to 0xFF.
++    fn erase_sector(&mut self, sector: u32) -> Result<(), StorageError>;
++}
++
++/// What the redundancy has seen since power-up (STORE HEALTH).
++#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
++pub struct Health {
++    /// Chip answers and holds a full copy.
++    pub chip_ok: [bool; CHIPS],
++    /// Internal sectors restored from a chip or by majority.
++    pub internal_repaired: u16,
++    /// Chip sectors that had gone bad and were rewritten.
++    pub chip_repaired: [u16; CHIPS],
++    /// Internal sectors no copy could restore.
++    pub unrepaired: u16,
++    /// Chip writes that failed.
++    pub chip_errors: u16,
++    /// Counter-log sectors repaired from their second copy.
++    pub log_repaired: u16,
++    /// Binding blocks restored from a chip.
++    pub binding_repaired: u16,
++}
++
++impl Health {
++    /// Every copy works and nothing is lost.
++    pub fn whole(&self) -> bool {
++        self.chip_ok == [true; CHIPS] && self.unrepaired == 0 && self.chip_errors == 0
++    }
++
++    /// Everything put right since power-up.
++    pub fn repairs(&self) -> u32 {
++        [
++            self.internal_repaired,
++            self.chip_repaired[0],
++            self.chip_repaired[1],
++            self.log_repaired,
++            self.binding_repaired,
++        ]
++        .iter()
++        .map(|&n| u32::from(n))
++        .sum()
++    }
++}
++
++fn bump(n: &mut u16) {
++    *n = n.saturating_add(1);
++}
++
++/// Checksum and generation of one copy of one sector.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++struct Tag {
++    gen: u32,
++    crc: u32,
++}
++
++fn crc(parts: &[&[u8]]) -> u32 {
++    let mut h = crc32fast::Hasher::new();
++    for p in parts {
++        h.update(p);
++    }
++    h.finalize()
++}
++
++impl Tag {
++    /// Chip form.  Bound to the sector number; all 0xFF never decodes.
++    fn encode(&self, sector: u32) -> [u8; TAG_LEN] {
++        let mut b = [0u8; TAG_LEN];
++        b[..4].copy_from_slice(&self.gen.to_le_bytes());
++        b[4..8].copy_from_slice(&self.crc.to_le_bytes());
++        let c = crc(&[b"tag", &sector.to_le_bytes(), &b[..8]]);
++        b[8..].copy_from_slice(&c.to_le_bytes()[..2]);
++        b
++    }
++    fn decode(sector: u32, b: &[u8; TAG_LEN]) -> Option<Self> {
++        let t = Tag {
++            gen: u32::from_le_bytes([b[0], b[1], b[2], b[3]]),
++            crc: u32::from_le_bytes([b[4], b[5], b[6], b[7]]),
++        };
++        (b.iter().any(|&x| x != 0xFF) && t.encode(sector) == *b).then_some(t)
++    }
++    fn chip_offset(sector: u32) -> u32 {
++        let s = sector as usize;
++        TAG_BASE + (s / TAGS_PER_PAGE * PAGE + s % TAGS_PER_PAGE * TAG_LEN) as u32
++    }
++}
++
++// ─── The internal copy's tags ────────────────────────────────────────────────
++
++const SLOT: usize = 16;
++const BANKS: u32 = 2;
++const LOG_MAGIC: u32 = u32::from_le_bytes(*b"P2TG");
++
++/// Append-only tag log: two banks, each `sectors / 2` sectors of 16-byte
++/// slots.  Slot 0 is the bank header (written last); the rest are tags, the
++/// last valid one per sector counting.  A full bank is compacted into the
++/// other one, which is erased first; the full one stays until then.
++struct TagLog<T> {
++    flash: T,
++    bank_sectors: u32,
++    bank: u32,
++    seq: u32,
++    head: u32,
++    tags: [Option<Tag>; MAX_SECTORS],
++}
++
++fn slot(a: u32, b: u32, c: u32, seq: u32) -> [u8; SLOT] {
++    let mut s = [0u8; SLOT];
++    s[..4].copy_from_slice(&a.to_le_bytes());
++    s[4..8].copy_from_slice(&b.to_le_bytes());
++    s[8..12].copy_from_slice(&c.to_le_bytes());
++    let k = crc(&[&s[..12], &seq.to_le_bytes()]);
++    s[12..].copy_from_slice(&k.to_le_bytes());
++    s
++}
++
++fn word(s: &[u8; SLOT], i: usize) -> u32 {
++    u32::from_le_bytes([s[i], s[i + 1], s[i + 2], s[i + 3]])
++}
++
++impl<T: CounterFlash> TagLog<T> {
++    /// `false`: no valid bank (a new device).
++    fn open(flash: T, sectors: u32) -> Result<(Self, bool), StorageError> {
++        let mut l = TagLog {
++            flash,
++            bank_sectors: sectors / BANKS,
++            bank: 0,
++            seq: 0,
++            head: u32::MAX,
++            tags: [None; MAX_SECTORS],
++        };
++        let mut found = false;
++        for bank in 0..BANKS {
++            let h = l.read(bank, 0)?;
++            let seq = word(&h, 4);
++            if word(&h, 0) == LOG_MAGIC && h == slot(LOG_MAGIC, seq, 0, seq) && seq > l.seq {
++                (l.bank, l.seq, found) = (bank, seq, true);
++            }
++        }
++        if found {
++            l.head = 1;
++            for i in 1..l.slots() {
++                let s = l.read(l.bank, i)?;
++                if s.iter().all(|&b| b == 0xFF) {
++                    continue;
++                }
++                l.head = i + 1;
++                let (n, gen, crc) = (word(&s, 0), word(&s, 4), word(&s, 8));
++                if s == slot(n, gen, crc, l.seq) && (n as usize) < MAX_SECTORS {
++                    l.tags[n as usize] = Some(Tag { gen, crc });
++                }
++            }
++        }
++        Ok((l, found))
++    }
++
++    fn slots(&self) -> u32 {
++        self.bank_sectors * (SECTOR / SLOT) as u32
++    }
++
++    fn at(&self, bank: u32, i: u32) -> u32 {
++        bank * self.bank_sectors * SECTOR as u32 + i * SLOT as u32
++    }
++
++    fn read(&mut self, bank: u32, i: u32) -> Result<[u8; SLOT], StorageError> {
++        let mut s = [0u8; SLOT];
++        let at = self.at(bank, i);
++        self.flash.read(at, &mut s)?;
++        Ok(s)
++    }
++
++    fn put(&mut self, bank: u32, i: u32, s: &[u8; SLOT]) -> Result<(), StorageError> {
++        let at = self.at(bank, i);
++        self.flash.program(at, s)?;
++        if self.read(bank, i)? == *s {
++            Ok(())
++        } else {
++            Err(StorageError::WriteError)
++        }
++    }
++
++    /// Write every tag to the other bank and make it current.
++    fn compact(&mut self) -> Result<(), StorageError> {
++        let bank = if self.seq == 0 { 0 } else { (self.bank + 1) % BANKS };
++        let seq = self.seq.checked_add(1).ok_or(StorageError::WriteError)?;
++        for s in 0..self.bank_sectors {
++            self.flash.erase_sector(bank * self.bank_sectors + s)?;
++        }
++        let mut i = 1;
++        for n in 0..MAX_SECTORS {
++            if let Some(t) = self.tags[n] {
++                self.put(bank, i, &slot(n as u32, t.gen, t.crc, seq))?;
++                i += 1;
++            }
++        }
++        self.put(bank, 0, &slot(LOG_MAGIC, seq, 0, seq))?;
++        (self.bank, self.seq, self.head) = (bank, seq, i);
++        Ok(())
++    }
++
++    fn set(&mut self, sector: u32, t: Tag) -> Result<(), StorageError> {
++        self.tags[sector as usize] = Some(t);
++        for _ in 0..2 {
++            if self.head < self.slots() {
++                let i = self.head;
++                self.head += 1; // used up, whatever happens
++                if self
++                    .put(self.bank, i, &slot(sector, t.gen, t.crc, self.seq))
++                    .is_ok()
++                {
++                    return Ok(());
++                }
++            }
++        }
++        self.compact()
++    }
++}
++
++// ─── The mirrored store ──────────────────────────────────────────────────────
++
++/// Where [`Mirrored::scrub_sector`] restores the internal copy from.
++#[derive(Clone, Copy)]
++enum From {
++    Chip(usize),
++    Majority,
++}
++
++/// See the module docs.
++pub struct Mirrored<I, T, A, B> {
++    inner: I,
++    tags: TagLog<T>,
++    a: A,
++    b: B,
++    /// The chip answered at the last scrub start and has not failed since.
++    up: [bool; CHIPS],
++    /// The chip's tag area was not blank at the start of this scrub: a bad
++    /// sector on it is damage, not a new chip being filled.
++    used: [bool; CHIPS],
++    health: Health,
++    buf: [u8; SECTOR],
++}
++
++impl<I: StoreFlash, T: CounterFlash, A: MirrorChip, B: MirrorChip> Mirrored<I, T, A, B> {
++    /// Open the three copies.  Run [`Self::scrub`] before using the store.
++    /// `tag_sectors` (even) is the size of the `tags` region.
++    pub fn open(inner: I, tags: T, tag_sectors: u32, a: A, b: B) -> Result<Self, StorageError> {
++        let (tags, known) = TagLog::open(tags, tag_sectors)?;
++        let mut m = Mirrored {
++            inner,
++            tags,
++            a,
++            b,
++            up: [false; CHIPS],
++            used: [false; CHIPS],
++            health: Health::default(),
++            buf: [0; SECTOR],
++        };
++        if m.inner.sectors() as usize > MAX_SECTORS {
++            return Err(StorageError::ReadError);
++        }
++        if !known && m.internal_blank()? {
++            // A new device: whatever a second-hand chip holds is not ours.
++            let t = Tag {
++                gen: 1,
++                crc: crc(&[&[0xFF; SECTOR]]),
++            };
++            for s in 0..m.inner.sectors() {
++                m.tags.tags[s as usize] = Some(t);
++            }
++        }
++        if !known {
++            // If the region is worn out, `follow` refuses changes; what is
++            // stored stays readable.
++            let _ = m.tags.compact();
++        }
++        Ok(m)
++    }
++
++    fn internal_blank(&mut self) -> Result<bool, StorageError> {
++        for s in 0..self.inner.sectors() {
++            self.inner.read(s * SECTOR as u32, &mut self.buf)?;
++            if self.buf.iter().any(|&b| b != 0xFF) {
++                return Ok(false);
++            }
++        }
++        Ok(true)
++    }
++
++    fn chip_read(&mut self, c: usize, offset: u32, buf: &mut [u8]) -> Result<(), StorageError> {
++        match c {
++            0 => self.a.read(offset, buf),
++            _ => self.b.read(offset, buf),
++        }
++    }
++
++    /// A write to chip `c`.  A failure takes the chip out of use until the
++    /// next scrub; the store goes on without it.
++    fn chip_write(&mut self, c: usize, offset: u32, data: &[u8]) {
++        if !self.up[c] {
++            return;
++        }
++        let r = match c {
++            0 => self.a.write(offset, data),
++            _ => self.b.write(offset, data),
++        };
++        self.chip_result(c, r);
++    }
++
++    fn chip_erase(&mut self, c: usize, sector: u32) {
++        if !self.up[c] {
++            return;
++        }
++        let r = match c {
++            0 => self.a.erase_sector(sector),
++            _ => self.b.erase_sector(sector),
++        };
++        self.chip_result(c, r);
++    }
++
++    fn chip_result(&mut self, c: usize, r: Result<(), StorageError>) {
++        if r.is_err() {
++            self.up[c] = false;
++            bump(&mut self.health.chip_errors);
++        }
++    }
++
++    fn internal_crc(&mut self, sector: u32) -> Result<u32, StorageError> {
++        let mut h = crc32fast::Hasher::new();
++        let mut b = [0u8; 256];
++        for i in 0..SECTOR / b.len() {
++            self.inner
++                .read(sector * SECTOR as u32 + (i * b.len()) as u32, &mut b)?;
++            h.update(&b);
++        }
++        Ok(h.finalize())
++    }
++
++    /// Chip `c`'s tag for `sector`, and the CRC its content really has.
++    fn chip_state(&mut self, c: usize, sector: u32) -> Option<(Option<Tag>, u32)> {
++        if !self.up[c] {
++            return None;
++        }
++        let mut t = [0u8; TAG_LEN];
++        let mut h = crc32fast::Hasher::new();
++        let mut b = [0u8; 256];
++        let mut read = || {
++            self.chip_read(c, Tag::chip_offset(sector), &mut t)?;
++            for i in 0..SECTOR / b.len() {
++                self.chip_read(c, sector * SECTOR as u32 + (i * b.len()) as u32, &mut b)?;
++                h.update(&b);
++            }
++            Ok(())
++        };
++        let r = read();
++        let ok = r.is_ok();
++        self.chip_result(c, r);
++        if !ok {
++            return None;
++        }
++        Some((Tag::decode(sector, &t), h.finalize()))
++    }
++
++    /// After a change to the internal copy: its new tag, then the chips.
++    fn follow(&mut self, sector: u32, changed: Option<(u32, usize)>) -> Result<(), StorageError> {
++        let gen = self.tags.tags[sector as usize].map_or(0, |t| t.gen);
++        let t = Tag {
++            gen: gen.wrapping_add(1),
++            crc: self.internal_crc(sector)?,
++        };
++        self.tags.set(sector, t)?;
++        let mut page = [0u8; PAGE];
++        for c in 0..CHIPS {
++            match changed {
++                None => self.chip_erase(c, sector),
++                Some((mut at, mut left)) => {
++                    while left > 0 {
++                        let n = left.min(PAGE - at as usize % PAGE);
++                        self.inner.read(at, &mut page[..n])?;
++                        self.chip_write(c, at, &page[..n]);
++                        at += n as u32;
++                        left -= n;
++                    }
++                }
++            }
++            self.chip_write(c, Tag::chip_offset(sector), &t.encode(sector));
++        }
++        Ok(())
++    }
++
++    /// Fill `buf` with the bitwise majority of the three copies.
++    fn vote(&mut self, sector: u32) -> Result<(), StorageError> {
++        let (mut i, mut a, mut b) = ([0u8; 256], [0u8; 256], [0u8; 256]);
++        for k in 0..SECTOR / i.len() {
++            let at = sector * SECTOR as u32 + (k * i.len()) as u32;
++            self.inner.read(at, &mut i)?;
++            self.chip_read(0, at, &mut a)?;
++            self.chip_read(1, at, &mut b)?;
++            for (j, out) in self.buf[k * 256..][..256].iter_mut().enumerate() {
++                *out = (i[j] & a[j]) | (i[j] & b[j]) | (a[j] & b[j]);
++            }
++        }
++        Ok(())
++    }
++
++    /// Bring the internal copy to `want`, from `from`.
++    fn restore(&mut self, sector: u32, from: From, want: u32) -> Result<(), StorageError> {
++        let base = sector * SECTOR as u32;
++        match from {
++            From::Chip(0) => self.a.read(base, &mut self.buf)?,
++            From::Chip(_) => self.b.read(base, &mut self.buf)?,
++            From::Majority => self.vote(sector)?,
++        }
++        if crc(&[&self.buf]) != want {
++            return Err(StorageError::ReadError);
++        }
++        self.inner.erase_sector(sector)?;
++        for (i, p) in self.buf.chunks(256).enumerate() {
++            if p.iter().any(|&x| x != 0xFF) {
++                self.inner.program(base + (i * 256) as u32, p)?;
++            }
++        }
++        if self.internal_crc(sector)? != want {
++            return Err(StorageError::WriteError);
++        }
++        Ok(())
++    }
++
++    fn scrub_sector(&mut self, sector: u32) -> Result<(), StorageError> {
++        let have = self.internal_crc(sector)?;
++        let chips = [self.chip_state(0, sector), self.chip_state(1, sector)];
++        // Each chip's tag, if its content matches it.
++        let good = chips.map(|c| c.and_then(|(t, crc)| t.filter(|t| t.crc == crc)));
++        let tag = self.tags.tags[sector as usize];
++        let mut now = tag.filter(|t| t.crc == have);
++        if now.is_none() {
++            let newest = (0..CHIPS)
++                .filter(|&c| good[c].is_some())
++                .max_by_key(|&c| good[c].map(|t| t.gen));
++            // Exactly the tagged content, even if the chip's own tag is bad.
++            let exact = tag.and_then(|t| {
++                (0..CHIPS)
++                    .find(|&c| chips[c].is_some_and(|(_, crc)| crc == t.crc))
++                    .map(|c| (c, t))
++            });
++            let same = good.iter().flatten().find(|t| t.crc == have).copied();
++            let newer = newest
++                .and_then(|c| good[c].map(|t| (c, t)))
++                .filter(|(_, t)| tag.map_or(true, |i| t.gen > i.gen));
++            let fixed = if let Some((c, t)) = exact {
++                self.restore(sector, From::Chip(c), t.crc).is_ok().then_some(t)
++            } else if let Some(t) = same {
++                Some(t) // only the tag was lost
++            } else if let Some((c, t)) = newer {
++                self.restore(sector, From::Chip(c), t.crc).is_ok().then_some(t)
++            } else {
++                None
++            };
++            let fixed = match (fixed, tag) {
++                (None, Some(t)) if chips.iter().all(|c| c.is_some()) => self
++                    .restore(sector, From::Majority, t.crc)
++                    .is_ok()
++                    .then_some(t),
++                (f, _) => f,
++            };
++            let t = match fixed {
++                Some(t) => {
++                    bump(&mut self.health.internal_repaired);
++                    t
++                }
++                None => {
++                    // Nothing to repair it from: keep it, for the engine's
++                    // MACs to judge.  Without any tag this is adoption of
++                    // an existing store, not damage.
++                    if tag.is_some() {
++                        bump(&mut self.health.unrepaired);
++                    }
++                    Tag {
++                        gen: tag.map_or(0, |t| t.gen).wrapping_add(1),
++                        crc: self.internal_crc(sector)?,
++                    }
++                }
++            };
++            if tag != Some(t) {
++                self.tags.set(sector, t)?;
++            }
++            now = Some(t);
++        }
++        let Some(t) = now else {
++            return Err(StorageError::ReadError);
++        };
++        for c in 0..CHIPS {
++            let Some((ctag, crc)) = chips[c] else {
++                continue;
++            };
++            if ctag == Some(t) && crc == t.crc {
++                continue;
++            }
++            // Behind (a cut, or a chip that was out of use) is not damage.
++            let behind = good[c].is_some() || !self.used[c];
++            if crc != t.crc {
++                let base = sector * SECTOR as u32;
++                self.inner.read(base, &mut self.buf)?;
++                for i in 0..SECTOR / PAGE {
++                    if !self.up[c] {
++                        break;
++                    }
++                    let (at, p) = (base + (i * PAGE) as u32, &self.buf[i * PAGE..][..PAGE]);
++                    let r = match c {
++                        0 => self.a.write(at, p),
++                        _ => self.b.write(at, p),
++                    };
++                    self.chip_result(c, r);
++                }
++            }
++            self.chip_write(c, Tag::chip_offset(sector), &t.encode(sector));
++            if self.up[c] && !behind {
++                bump(&mut self.health.chip_repaired[c]);
++            }
++        }
++        Ok(())
++    }
++
++    /// Look for the chips and whether they were in use before.
++    fn probe(&mut self) {
++        self.up = [self.a.probe(), self.b.probe()];
++        for c in 0..CHIPS {
++            let mut page = [0u8; PAGE];
++            self.used[c] = self.up[c]
++                && (0..5).any(|p| {
++                    self.chip_read(c, TAG_BASE + p * PAGE as u32, &mut page)
++                        .is_ok()
++                        && page.iter().any(|&b| b != 0xFF)
++                });
++        }
++    }
++
++    /// Check and repair every sector.
++    pub fn scrub(&mut self) -> Result<(), StorageError> {
++        let mut at = 0;
++        while let Some(next) = self.scrub_step(at, u32::MAX)? {
++            at = next;
++        }
++        Ok(())
++    }
++
++    /// The parts (tests damage them).
++    #[cfg(test)]
++    pub(crate) fn into_parts(self) -> (I, T, A, B) {
++        (self.inner, self.tags.flash, self.a, self.b)
++    }
++}
++
++impl<I: StoreFlash, T: CounterFlash, A: MirrorChip, B: MirrorChip> StoreFlash
++    for Mirrored<I, T, A, B>
++{
++    fn media(&self) -> Media {
++        self.inner.media()
++    }
++    fn sectors(&self) -> u32 {
++        self.inner.sectors()
++    }
++    fn read(&mut self, offset: u32, buf: &mut [u8]) -> Result<(), StorageError> {
++        self.inner.read(offset, buf)
++    }
++    fn program(&mut self, offset: u32, data: &[u8]) -> Result<(), StorageError> {
++        let (mut at, mut rest) = (offset, data);
++        while !rest.is_empty() {
++            let n = rest.len().min(SECTOR - at as usize % SECTOR);
++            // Tag and mirror what is really there, also after a failure:
++            // the engine decides what a failed program means.
++            let r = self.inner.program(at, &rest[..n]);
++            self.follow(at / SECTOR as u32, Some((at, n)))?;
++            r?;
++            at += n as u32;
++            rest = &rest[n..];
++        }
++        Ok(())
++    }
++    fn erase_sector(&mut self, sector: u32) -> Result<(), StorageError> {
++        self.inner.erase_sector(sector)?;
++        self.follow(sector, None)
++    }
++    fn sync(&mut self) -> Result<(), StorageError> {
++        self.inner.sync()
++    }
++    fn scrub_step(&mut self, from: u32, count: u32) -> Result<Option<u32>, StorageError> {
++        if from == 0 {
++            self.probe();
++        }
++        let end = from.saturating_add(count).min(self.inner.sectors());
++        for s in from..end {
++            #[cfg(target_arch = "arm")]
++            crate::watchdog::progress();
++            self.scrub_sector(s)?;
++        }
++        Ok((end < self.inner.sectors()).then_some(end))
++    }
++    fn health(&self) -> Option<Health> {
++        Some(Health {
++            chip_ok: self.up,
++            ..self.health
++        })
++    }
++    fn aux_read(&mut self, copy: usize, buf: &mut [u8]) -> bool {
++        copy < CHIPS && self.up[copy] && self.chip_read(copy, AUX_BASE, buf).is_ok()
++    }
++    fn aux_write(&mut self, data: &[u8]) {
++        if data.len() <= AUX_MAX {
++            for c in 0..CHIPS {
++                self.chip_write(c, AUX_BASE, data);
++            }
++        }
++    }
++}
++
++// ─── ST M95P08 / M95P16 / M95P32 ─────────────────────────────────────────────
++
++/// One SPI bus with one chip select.
++pub trait SpiPort {
++    /// Drive chip select (active low).
++    fn select(&mut self, on: bool);
++    /// Clock `buf` out and replace it with what came back.
++    fn transfer(&mut self, buf: &mut [u8]) -> Result<(), StorageError>;
++    /// Wait at least `us` microseconds.
++    fn delay_us(&mut self, us: u32);
++}
++
++/// ST M95Pxx page EEPROM.  Page write (0x02) replaces 1..=512 bytes of one
++/// page, erasing it itself, so there is no erase-before-write and the
++/// once-per-16-bytes limit of page program (0x0A) does not apply.
++pub struct M95p<S>(pub S);
++
++/// Longest wait for a write or sector erase, far above the data sheet's.
++const BUSY_US: u32 = 60_000;
++const BUSY_POLL_US: u32 = 50;
++
++impl<S: SpiPort> M95p<S> {
++    fn frame(&mut self, head: &mut [u8], body: &mut [u8]) -> Result<(), StorageError> {
++        self.0.select(true);
++        let r = self.0.transfer(head).and_then(|()| match body.len() {
++            0 => Ok(()),
++            _ => self.0.transfer(body),
++        });
++        self.0.select(false);
++        self.0.delay_us(1);
++        r
++    }
++    fn addressed(op: u8, offset: u32) -> [u8; 4] {
++        let a = offset.to_be_bytes();
++        [op, a[1], a[2], a[3]]
++    }
++    fn wait(&mut self) -> Result<(), StorageError> {
++        for _ in 0..BUSY_US / BUSY_POLL_US {
++            let mut s = [0x05, 0];
++            self.frame(&mut s, &mut [])?;
++            if s[1] & 1 == 0 {
++                return Ok(());
++            }
++            self.0.delay_us(BUSY_POLL_US);
++        }
++        Err(StorageError::WriteError)
++    }
++    fn enable(&mut self) -> Result<(), StorageError> {
++        self.wait()?;
++        self.frame(&mut [0x06], &mut [])
++    }
++    fn check(offset: u32, len: usize) -> Result<(), StorageError> {
++        match offset.checked_add(len as u32) {
++            Some(end) if end <= CHIP_BYTES => Ok(()),
++            _ => Err(StorageError::WriteError),
++        }
++    }
++}
++
++impl<S: SpiPort> MirrorChip for M95p<S> {
++    fn probe(&mut self) -> bool {
++        self.0.select(false);
++        self.0.delay_us(100);
++        // A reset of the processor alone can come in the middle of a write,
++        // during which the chip answers only the status read.
++        if self.wait().is_err() {
++            // Or it is in deep power-down (nothing here puts it there).
++            let _ = self.frame(&mut [0xAB], &mut []);
++            self.0.delay_us(100);
++        }
++        // The JEDEC ID: ST, SPI, 2^n bytes.
++        let mut id = [0x9F, 0, 0, 0];
++        self.frame(&mut id, &mut []).is_ok()
++            && id[1] == 0x20
++            && id[2] == 0x00
++            && (0x14..=0x16).contains(&id[3])
++            && self.wait().is_ok()
++    }
++    fn read(&mut self, offset: u32, buf: &mut [u8]) -> Result<(), StorageError> {
++        Self::check(offset, buf.len())?;
++        buf.fill(0);
++        self.frame(&mut Self::addressed(0x03, offset), buf)
++    }
++    fn write(&mut self, offset: u32, data: &[u8]) -> Result<(), StorageError> {
++        Self::check(offset, data.len())?;
++        let mut page = [0u8; PAGE];
++        let (mut at, mut rest) = (offset, data);
++        while !rest.is_empty() {
++            let n = rest.len().min(PAGE - at as usize % PAGE);
++            self.enable()?;
++            page[..n].copy_from_slice(&rest[..n]);
++            self.frame(&mut Self::addressed(0x02, at), &mut page[..n])?;
++            self.wait()?;
++            self.read(at, &mut page[..n])?;
++            if page[..n] != rest[..n] {
++                return Err(StorageError::WriteError);
++            }
++            at += n as u32;
++            rest = &rest[n..];
++        }
++        Ok(())
++    }
++    fn erase_sector(&mut self, sector: u32) -> Result<(), StorageError> {
++        let base = sector * SECTOR as u32;
++        Self::check(base, SECTOR)?;
++        self.enable()?;
++        self.frame(&mut Self::addressed(0x20, base), &mut [])?;
++        self.wait()?;
++        let mut b = [0u8; 256];
++        for i in 0..SECTOR / b.len() {
++            self.read(base + (i * b.len()) as u32, &mut b)?;
++            if b.iter().any(|&x| x != 0xFF) {
++                return Err(StorageError::EraseError);
++            }
++        }
++        Ok(())
++    }
++}
+diff --git a/firmware/src/storage/mirror_tests.rs b/firmware/src/storage/mirror_tests.rs
+new file mode 100644
+index 0000000..6e71148
+--- /dev/null
++++ b/firmware/src/storage/mirror_tests.rs
+@@ -0,0 +1,669 @@
++//! The three-copy store under the real key store: damage, swapped chips and
++//! power cuts.
++extern crate std;
++use std::cell::{Cell, RefCell};
++use std::rc::Rc;
++use std::vec;
++use std::vec::Vec;
++
++use pico2hsm_core::error::StorageError;
++use pico2hsm_core::key::KeyId;
++use zeroize::Zeroizing;
++
++use super::keystore_v2::tests::key;
++use super::keystore_v2::{FlashKeyStoreV2, StoreStatus};
++use super::mirror::{Health, MirrorChip, Mirrored, CHIP_BYTES};
++use super::retry_counter::{CounterFlash, CounterLog, CounterState, Credential};
++use super::store_v2::{Media, StoreFlash};
++use super::twin_log::TwinLog;
++use super::retry_counter::RetryCounterBackend;
++use super::KeyStore;
++
++const SS: usize = 4096;
++const SMK: [u8; 32] = [9; 32];
++const SECTORS: usize = 64;
++const LOG: u32 = 8;
++
++std::thread_local! {
++    /// Writes left before a power cut (`usize::MAX`: no cut).
++    static BUDGET: Cell<usize> = const { Cell::new(usize::MAX) };
++    static DEAD: Cell<bool> = const { Cell::new(false) };
++}
++fn cut_after(n: usize) {
++    BUDGET.set(n);
++    DEAD.set(false);
++}
++/// What becomes of a write: all of it, the one the cut interrupts, nothing.
++enum Op {
++    Full,
++    Torn,
++    Dead,
++}
++fn op() -> Op {
++    match BUDGET.get() {
++        usize::MAX => Op::Full,
++        0 if DEAD.replace(true) => Op::Dead,
++        0 => Op::Torn,
++        n => {
++            BUDGET.set(n - 1);
++            Op::Full
++        }
++    }
++}
++
++#[derive(Clone, Copy, PartialEq)]
++enum Kind {
++    Nor,
++    /// A page EEPROM; `false`: it does not answer.
++    Chip(bool),
++}
++
++/// A memory that outlives the boot.
++#[derive(Clone)]
++struct Mem(Rc<RefCell<Vec<u8>>>, Kind, Rc<Cell<bool>>);
++
++impl Mem {
++    fn new(sectors: usize, kind: Kind) -> Self {
++        Mem(Rc::new(RefCell::new(vec![0xFF; sectors * SS])), kind, Rc::default())
++    }
++    fn copy(&self) -> Self {
++        Mem(Rc::new(RefCell::new(self.0.borrow().clone())), self.1, Rc::default())
++    }
++    fn get(&self, offset: u32, buf: &mut [u8]) {
++        buf.copy_from_slice(&self.0.borrow()[offset as usize..][..buf.len()]);
++    }
++    fn and(&self, offset: u32, data: &[u8]) -> Result<(), StorageError> {
++        let (n, r) = match op() {
++            Op::Full => (data.len(), Ok(())),
++            Op::Torn => (data.len() / 2, Err(StorageError::WriteError)),
++            Op::Dead => (0, Err(StorageError::WriteError)),
++        };
++        for (i, d) in data[..n].iter().enumerate() {
++            self.0.borrow_mut()[offset as usize + i] &= d;
++        }
++        r
++    }
++    fn erase(&self, sector: u32) -> Result<(), StorageError> {
++        let (n, r) = match op() {
++            Op::Full => (SS, Ok(())),
++            Op::Torn => (SS / 2, Err(StorageError::EraseError)),
++            Op::Dead => (0, Err(StorageError::EraseError)),
++        };
++        self.0.borrow_mut()[sector as usize * SS..][..n].fill(0xFF);
++        r
++    }
++    fn wreck(&self, sector: usize) {
++        for (i, b) in self.0.borrow_mut()[sector * SS..][..SS].iter_mut().enumerate() {
++            *b = (i * 37 + 11) as u8;
++        }
++    }
++    fn flip(&self, at: usize, mask: u8) {
++        self.0.borrow_mut()[at] ^= mask;
++    }
++    /// Sectors that hold anything.
++    fn used(&self) -> Vec<usize> {
++        let m = self.0.borrow();
++        (0..m.len() / SS)
++            .filter(|s| m[s * SS..][..SS].iter().any(|&b| b != 0xFF))
++            .collect()
++    }
++}
++
++impl StoreFlash for Mem {
++    fn media(&self) -> Media {
++        Media::Nor
++    }
++    fn sectors(&self) -> u32 {
++        (self.0.borrow().len() / SS) as u32
++    }
++    fn read(&mut self, offset: u32, buf: &mut [u8]) -> Result<(), StorageError> {
++        self.get(offset, buf);
++        Ok(())
++    }
++    fn program(&mut self, offset: u32, data: &[u8]) -> Result<(), StorageError> {
++        self.and(offset, data)
++    }
++    fn erase_sector(&mut self, sector: u32) -> Result<(), StorageError> {
++        self.erase(sector)
++    }
++}
++
++/// Part of a memory (each copy of the counter log).
++#[derive(Clone)]
++struct Part(Mem, u32);
++impl CounterFlash for Part {
++    fn read(&mut self, offset: u32, buf: &mut [u8]) -> Result<(), StorageError> {
++        self.0.get(self.1 * SS as u32 + offset, buf);
++        Ok(())
++    }
++    fn program(&mut self, offset: u32, data: &[u8]) -> Result<(), StorageError> {
++        self.0.and(self.1 * SS as u32 + offset, data)
++    }
++    fn erase_sector(&mut self, sector: u32) -> Result<(), StorageError> {
++        self.0.erase(self.1 + sector)
++    }
++}
++
++impl MirrorChip for Mem {
++    fn probe(&mut self) -> bool {
++        self.1 == Kind::Chip(true)
++    }
++    fn read(&mut self, offset: u32, buf: &mut [u8]) -> Result<(), StorageError> {
++        self.get(offset, buf);
++        Ok(())
++    }
++    fn write(&mut self, offset: u32, data: &[u8]) -> Result<(), StorageError> {
++        if self.2.get() {
++            return Err(StorageError::WriteError);
++        }
++        for (i, p) in data.chunks(512).enumerate() {
++            let at = offset as usize + i * 512;
++            assert_eq!(at / 512, (at + p.len() - 1) / 512, "crosses a page");
++            match op() {
++                Op::Full => {}
++                Op::Torn => {
++                    // A cut page write can lose the whole page.
++                    self.0.borrow_mut()[at / 512 * 512..][..512].fill(0xFF);
++                    return Err(StorageError::WriteError);
++                }
++                Op::Dead => return Err(StorageError::WriteError),
++            }
++            self.0.borrow_mut()[at..at + p.len()].copy_from_slice(p);
++        }
++        Ok(())
++    }
++    fn erase_sector(&mut self, sector: u32) -> Result<(), StorageError> {
++        self.erase(sector)
++    }
++}
++
++type Ks = FlashKeyStoreV2<Mirrored<Mem, Part, Mem, Mem>, Part, CounterLog<TwinLog<Part, Part>>>;
++
++struct Dev {
++    store: Mem,
++    tags: Mem,
++    bind: Mem,
++    log: Mem,
++    a: Mem,
++    b: Mem,
++}
++
++impl Dev {
++    fn new() -> Self {
++        let chip = || Mem::new(CHIP_BYTES as usize / SS, Kind::Chip(true));
++        Dev {
++            store: Mem::new(SECTORS, Kind::Nor),
++            tags: Mem::new(4, Kind::Nor),
++            bind: Mem::new(8, Kind::Nor),
++            log: Mem::new(2 * LOG as usize, Kind::Nor),
++            a: chip(),
++            b: chip(),
++        }
++    }
++    fn copy(&self) -> Self {
++        Dev {
++            store: self.store.copy(),
++            tags: self.tags.copy(),
++            bind: self.bind.copy(),
++            log: self.log.copy(),
++            a: self.a.copy(),
++            b: self.b.copy(),
++        }
++    }
++    /// Boot in the firmware's order.
++    fn boot(&self) -> (Ks, Result<(), StorageError>) {
++        let mut m = Mirrored::open(
++            self.store.clone(),
++            Part(self.tags.clone(), 0),
++            4,
++            self.a.clone(),
++            self.b.clone(),
++        )
++        .unwrap();
++        let _ = m.scrub();
++        let mut ks = Ks::new(m, Some(Zeroizing::new(SMK)));
++        let twin = TwinLog::open(Part(self.log.clone(), 0), Part(self.log.clone(), LOG), LOG);
++        ks.note_log_repairs(twin.repaired());
++        ks.attach_retry_counters(CounterLog::open(twin, LOG));
++        let _ = ks.attach_binding(Part(self.bind.clone(), 0), 8);
++        let r = ks.init();
++        (ks, r)
++    }
++    fn up(&self) -> Ks {
++        let (ks, r) = self.boot();
++        assert_eq!((r, ks.status()), (Ok(()), StoreStatus::Up));
++        ks
++    }
++    fn internal(&self) -> [&Mem; 4] {
++        [&self.store, &self.tags, &self.bind, &self.log]
++    }
++    /// The three copies are the same.
++    fn assert_mirrored(&self) {
++        let s = self.store.0.borrow();
++        assert!(self.a.0.borrow()[..s.len()] == s[..], "chip A differs");
++        assert!(self.b.0.borrow()[..s.len()] == s[..], "chip B differs");
++        for h in 0..LOG as usize * SS {
++            let l = self.log.0.borrow();
++            assert_eq!(l[h], l[h + LOG as usize * SS]);
++        }
++    }
++}
++
++/// The object and snapshot sectors are the same (every boot adds a record to
++/// the journal in sectors 0..16).
++fn assert_same(x: &Mem, y: &Mem) {
++    let (x, y) = (x.0.borrow(), y.0.borrow());
++    let diff: Vec<_> = (16 * SS..x.len()).filter(|&i| x[i] != y[i]).collect();
++    assert!(diff.is_empty(), "{} bytes from {}", diff.len(), diff[0]);
++}
++
++const PIN: Credential = Credential::ScHsmUserPin;
++fn pin_state() -> CounterState {
++    CounterState {
++        failures_total: 7,
++        failures_at_reset: 5,
++        allowance: 3,
++    }
++}
++
++fn tag(ks: &mut Ks, id: u32) -> Option<u8> {
++    ks.fetch_key(KeyId(id)).unwrap().map(|k| k.private_key[0])
++}
++fn assert_keys(ks: &mut Ks) {
++    for id in 1..=6u32 {
++        assert_eq!(tag(ks, id), Some(id as u8), "key {id}");
++    }
++    let log = ks.retry_counters().unwrap();
++    assert_eq!(log.get(PIN), Ok(Some(pin_state())));
++}
++fn health(ks: &Ks) -> Health {
++    ks.storage_health().unwrap()
++}
++
++/// Six keys, one spent PIN try.
++fn used_device() -> Dev {
++    cut_after(usize::MAX);
++    let d = Dev::new();
++    let mut ks = d.up();
++    assert_eq!(health(&ks).repairs(), 0);
++    for id in 1..=6u32 {
++        ks.save_key(&key(id, id as u8)).unwrap();
++    }
++    ks.retry_counters().unwrap().put(PIN, pin_state()).unwrap();
++    d.assert_mirrored();
++    let mut ks = d.up();
++    assert_keys(&mut ks);
++    assert_eq!(health(&ks).repairs(), 0);
++    d
++}
++
++#[test]
++fn any_one_ruined_sector_in_any_memory_is_repaired() {
++    let good = used_device();
++    let mut n = 0;
++    for m in 0..6 {
++        let pick = |d: &Dev| match m {
++            4 => d.a.clone(),
++            5 => d.b.clone(),
++            i => d.internal()[i].clone(),
++        };
++        for s in pick(&good).used() {
++            let d = good.copy();
++            pick(&d).wreck(s);
++            let mut ks = d.up();
++            assert_keys(&mut ks);
++            d.assert_mirrored();
++            let h = health(&ks);
++            assert_eq!(h.unrepaired, 0);
++            // Every case is seen, but a lost tag bank (3 copies agree).
++            assert!(m == 1 || h.repairs() > 0, "memory {m} sector {s}: {h:?}");
++            // Settled: the next boot finds nothing.
++            let mut ks = d.up();
++            assert_keys(&mut ks);
++            assert_eq!(health(&ks).repairs(), 0, "memory {m} sector {s}");
++            n += 1;
++        }
++    }
++    assert!(n > 20, "{n}");
++}
++
++#[test]
++fn single_bit_flips_in_the_store_are_repaired_in_place() {
++    let good = used_device();
++    for s in good.store.used() {
++        for at in [0, 31, 700, 4095] {
++            let d = good.copy();
++            d.store.flip(s * SS + at, 0x10);
++            let mut ks = d.up();
++            assert_keys(&mut ks);
++            assert_eq!(health(&ks).internal_repaired, 1);
++            assert_same(&d.store, &good.store);
++        }
++    }
++}
++
++#[test]
++fn damage_while_running_is_repaired_on_request() {
++    let d = used_device();
++    let mut ks = d.up();
++    for s in d.store.used() {
++        d.store.wreck(s);
++    }
++    assert!((1..=6).any(|id| ks.fetch_key(KeyId(id)).is_err()));
++    ks.scrub().unwrap();
++    assert_keys(&mut ks);
++    assert!(health(&ks).internal_repaired > 6);
++}
++
++#[test]
++fn two_ruined_copies_of_everything_are_repaired_from_the_third() {
++    let good = used_device();
++    for m in 0..3 {
++        let d = good.copy();
++        for s in 0..SECTORS {
++            for (i, c) in [&d.store, &d.a, &d.b].iter().enumerate() {
++                if i != m {
++                    c.wreck(s);
++                }
++            }
++        }
++        let mut ks = d.up();
++        assert_keys(&mut ks);
++        d.assert_mirrored();
++    }
++}
++
++#[test]
++fn three_damaged_copies_are_repaired_by_majority() {
++    let good = used_device();
++    let d = good.copy();
++    for s in d.store.used() {
++        d.store.flip(s * SS + 5, 0xFF);
++        d.a.flip(s * SS + 99, 0x03);
++        d.b.flip(s * SS + 2000, 0x81);
++    }
++    let mut ks = d.up();
++    assert_keys(&mut ks);
++    assert_same(&d.store, &good.store);
++    d.assert_mirrored();
++}
++
++#[test]
++fn damage_beyond_repair_is_reported_and_stays_local() {
++    let d = used_device();
++    // Objects lie past the journal ring; find key 3's sector by its loss.
++    let mut lost = 0;
++    for s in d.store.used().into_iter().filter(|&s| s >= 16) {
++        let d = d.copy();
++        for c in [&d.store, &d.a, &d.b] {
++            for i in 0..64 {
++                c.flip(s * SS + 80 + i, 0xFF);
++            }
++        }
++        let (mut ks, _) = d.boot();
++        assert_eq!(health(&ks).unrepaired, 1);
++        if ks.status() != StoreStatus::Up {
++            continue; // a snapshot sector: refused, not guessed at
++        }
++        let bad = (1..=6u32)
++            .filter(|&id| !matches!(ks.fetch_key(KeyId(id)), Ok(Some(k)) if k.private_key[0] == id as u8))
++            .count();
++        assert!(bad <= 1);
++        lost += bad;
++    }
++    assert_eq!(lost, 6);
++}
++
++#[test]
++fn a_missing_a_new_and_a_foreign_chip() {
++    let good = used_device();
++    let other = used_device();
++    {
++        let mut ks = other.up();
++        for id in 1..=9u32 {
++            for _ in 0..3 {
++                ks.save_key(&key(id, 0xEE)).unwrap(); // newer generations
++            }
++        }
++    }
++    // Both missing: works from internal flash, and says so.
++    let mut d = good.copy();
++    d.a.1 = Kind::Chip(false);
++    d.b.1 = Kind::Chip(false);
++    let mut ks = d.up();
++    assert_keys(&mut ks);
++    assert_eq!(health(&ks).chip_ok, [false, false]);
++    ks.save_key(&key(7, 7)).unwrap();
++    // They come back, behind: brought up to date, not believed.
++    d.a.1 = Kind::Chip(true);
++    d.b.1 = Kind::Chip(true);
++    let mut ks = d.up();
++    assert_keys(&mut ks);
++    assert_eq!(tag(&mut ks, 7), Some(7));
++    assert_eq!((health(&ks).chip_ok, health(&ks).repairs()), ([true; 2], 0));
++    d.assert_mirrored();
++    // A new blank chip and one from another device (newer generations).
++    let mut d = good.copy();
++    d.a = Mem::new(CHIP_BYTES as usize / SS, Kind::Chip(true));
++    d.b = other.b.copy();
++    let mut ks = d.up();
++    assert_keys(&mut ks);
++    assert_eq!(health(&ks).internal_repaired, 0);
++    d.assert_mirrored();
++    // A new board with two used chips formats itself.
++    let mut d = Dev::new();
++    d.a = other.a.copy();
++    d.b = other.b.copy();
++    let mut ks = d.up();
++    assert_eq!(tag(&mut ks, 1), None);
++    d.assert_mirrored();
++}
++
++#[test]
++fn old_chips_do_not_bring_back_a_deleted_key() {
++    let good = used_device();
++    let mut d = good.copy();
++    d.up().erase_key(KeyId(3)).unwrap();
++    d.a = good.a.copy();
++    d.b = good.b.copy();
++    let mut ks = d.up();
++    assert_eq!(tag(&mut ks, 3), None);
++    assert_eq!(tag(&mut ks, 4), Some(4));
++    // Not even when the internal copy is ruined as well: the anchor and the
++    // journal do not match the old copy, so the store is refused.
++    let mut d = good.copy();
++    d.up().erase_key(KeyId(3)).unwrap();
++    d.a = good.a.copy();
++    d.b = good.b.copy();
++    for s in 0..SECTORS {
++        d.store.wreck(s);
++    }
++    let (ks, r) = d.boot();
++    assert!(r.is_err(), "{:?}", ks.status());
++}
++
++#[test]
++fn a_formatted_devices_old_binding_does_not_come_back() {
++    let good = used_device();
++    let mut d = good.copy();
++    d.up().format_store(true).unwrap();
++    d.a = good.a.copy();
++    d.b = good.b.copy();
++    for s in 0..8 {
++        d.bind.wreck(s);
++    }
++    let (ks, r) = d.boot();
++    assert!(r.is_err(), "{:?}", ks.status());
++}
++
++/// Whatever last changed the binding, the chips hold that version.
++#[test]
++fn the_binding_survives_after_every_kind_of_change() {
++    use super::keystore_v2::tests::so;
++    use pico2hsm_core::key::AppletId;
++    for change in 0..4 {
++        let d = used_device();
++        let mut ks = d.up();
++        match change {
++            0 => ks.reset_sc_hsm(&so(3)).unwrap(),
++            1 => ks.wipe_by_owner(AppletId::ScHsm).unwrap(),
++            2 => ks.set_binding_so_pin(Some(&so(4))).unwrap(),
++            _ => ks.format_store(true).unwrap(),
++        }
++        ks.save_key(&key(9, 9)).unwrap();
++        drop(ks);
++        for s in 0..8 {
++            d.bind.wreck(s);
++        }
++        let mut ks = d.up();
++        assert_eq!(tag(&mut ks, 9), Some(9), "change {change}");
++        assert_eq!(tag(&mut ks, 1), (change == 2).then_some(1), "change {change}");
++        assert_eq!(health(&ks).binding_repaired, 1);
++    }
++}
++
++#[test]
++fn the_lifetime_count_adds_up() {
++    use super::retry_counter::ValueId;
++    let d = used_device();
++    for n in 1..=5u64 {
++        d.store.flip(17 * SS + 3, 1);
++        let mut ks = d.up();
++        assert_eq!(
++            ks.retry_counters().unwrap().value(ValueId::StoreRepairs),
++            Ok(Some(n))
++        );
++    }
++}
++
++#[test]
++fn a_power_cut_anywhere_leaves_the_old_or_the_new_state() {
++    let good = used_device();
++    // Fill the tag log to just before a compaction, so the sweep crosses it.
++    {
++        let mut ks = good.up();
++        for n in 0..40 {
++            ks.save_key(&key(20, n)).unwrap();
++        }
++    }
++    for change in 0..3 {
++        let mut n = 0;
++        loop {
++            let d = good.copy();
++            let mut ks = d.up();
++            cut_after(n);
++            let r = match change {
++                0 => ks.save_key(&key(2, 0xAA)),
++                1 => ks.erase_key(KeyId(2)),
++                _ => ks.save_key(&key(30, 0xAA)),
++            };
++            cut_after(usize::MAX);
++            drop(ks);
++            let mut ks = d.up();
++            let (id, old, new) = match change {
++                0 => (2, Some(2), Some(0xAA)),
++                1 => (2, Some(2), None),
++                _ => (30, None, Some(0xAA)),
++            };
++            let got = tag(&mut ks, id);
++            assert!(got == old || got == new, "change {change} cut {n}: {got:?}");
++            if n > 400 {
++                assert!(r.is_ok());
++            }
++            for id in [1u32, 3, 4, 5, 6] {
++                assert_eq!(tag(&mut ks, id), Some(id as u8), "change {change} cut {n}");
++            }
++            assert_eq!(health(&ks).unrepaired, 0, "change {change} cut {n}");
++            d.assert_mirrored();
++            drop(ks);
++            // And the copies are whole again: lose the internal one.
++            for s in 0..SECTORS {
++                d.store.wreck(s);
++            }
++            assert_eq!(tag(&mut d.up(), id), got);
++            // Done once the change completes with budget to spare.
++            if r.is_ok() && n > 60 {
++                break;
++            }
++            n += 1;
++        }
++        assert!(n > 15);
++    }
++}
++
++#[test]
++fn a_cut_during_a_repair_is_repaired_again() {
++    let good = used_device();
++    let bad = good.copy();
++    for s in bad.store.used() {
++        bad.store.wreck(s);
++    }
++    bad.log.wreck(0);
++    bad.bind.wreck(bad.bind.used()[0]);
++    for n in (0..400).step_by(3) {
++        let d = bad.copy();
++        cut_after(n);
++        let _ = d.boot();
++        cut_after(usize::MAX);
++        let mut ks = d.up();
++        assert_keys(&mut ks);
++        d.assert_mirrored();
++    }
++}
++
++#[test]
++fn a_chip_that_wears_out_is_dropped_and_the_store_goes_on() {
++    let d = used_device();
++    let mut ks = d.up();
++    // Chip A's cells stop taking writes.
++    d.a.2.set(true);
++    ks.save_key(&key(8, 8)).unwrap();
++    assert_eq!(tag(&mut ks, 8), Some(8));
++    assert_eq!(health(&ks).chip_ok, [false, true]);
++}
++
++/// Years of use with one random fault between power-ups.
++#[test]
++fn random_damage_between_boots_never_loses_a_key() {
++    let d = used_device();
++    let mut x = 0x9E37_79B9_7F4A_7C15u64;
++    let mut rnd = |n: usize| {
++        x ^= x << 13;
++        x ^= x >> 7;
++        x ^= x << 17;
++        (x >> 11) as usize % n
++    };
++    let mut want = [None::<u8>; 12];
++    for i in 1..=6 {
++        want[i] = Some(i as u8);
++    }
++    for round in 0..1500 {
++        let mut ks = d.up();
++        for (id, w) in want.iter().enumerate().skip(1) {
++            assert_eq!(tag(&mut ks, id as u32), *w, "round {round} key {id}");
++        }
++        assert_eq!(health(&ks).unrepaired, 0, "round {round}");
++        for _ in 0..rnd(4) {
++            let id = 1 + rnd(11);
++            if rnd(4) == 0 {
++                if want[id].take().is_some() {
++                    ks.erase_key(KeyId(id as u32)).unwrap();
++                }
++            } else {
++                let v = rnd(256) as u8;
++                ks.save_key(&key(id as u32, v)).unwrap();
++                want[id] = Some(v);
++            }
++        }
++        drop(ks);
++        let mems = [&d.store, &d.tags, &d.bind, &d.log, &d.a, &d.b];
++        let m = mems[rnd(6)];
++        let used = m.used();
++        let s = used[rnd(used.len())];
++        match rnd(3) {
++            0 => m.wreck(s),
++            1 => m.erase(s as u32).unwrap(),
++            _ => m.flip(s * SS + rnd(SS), 1 << rnd(8)),
++        }
++    }
++}
+diff --git a/firmware/src/storage/mod.rs b/firmware/src/storage/mod.rs
+index a322fc5..6904417 100644
+--- a/firmware/src/storage/mod.rs
++++ b/firmware/src/storage/mod.rs
+@@ -17,10 +17,14 @@ pub mod binding;
+ pub mod flash_layout;
+ pub mod keystore;
+ pub mod keystore_v2;
++pub mod mirror;
++#[cfg(test)]
++mod mirror_tests;
+ pub mod retry_counter;
+ #[cfg(feature = "rsa")]
+ pub mod rsa_pool;
+ pub mod store_v2;
++pub mod twin_log;
+ #[cfg(test)]
+ mod store_v2_tests;
+ pub use keystore::{KeyStore, SoPin, SoPinHome, StoreReport, StoreState};
+@@ -44,8 +48,12 @@ pub use board_chips::BoardChip;
+ pub use board_chips::{BoardKeyStore, BoardStoreChip};
+ 
+ /// The retry-counter log on internal flash, as every board uses it.
+-#[cfg(target_arch = "arm")]
++#[cfg(all(target_arch = "arm", not(feature = "mirror")))]
+ pub type BoardCounterLog = retry_counter::CounterLog<flash_chip::QmiCounterFlash>;
++/// The same on a mirrored board: two copies.
++#[cfg(all(target_arch = "arm", feature = "mirror"))]
++pub type BoardCounterLog =
++    retry_counter::CounterLog<twin_log::TwinLog<flash_chip::QmiLogCopyA, flash_chip::QmiLogCopyB>>;
+ 
+ /// The RSA key pool region on internal flash, as every board uses it.
+ #[cfg(all(target_arch = "arm", feature = "rsa"))]
+diff --git a/firmware/src/storage/retry_counter.rs b/firmware/src/storage/retry_counter.rs
+index d28914b..6ab3c03 100644
+--- a/firmware/src/storage/retry_counter.rs
++++ b/firmware/src/storage/retry_counter.rs
+@@ -276,10 +276,12 @@ pub enum ValueId {
+     /// Storage V2: the last re-anchor, `anchor head_seq << 32 | accepted
+     /// head_seq` (low 32 bits of each; not monotonic).
+     StoreLastReanchor = 0x08,
++    /// Three-copy storage: repairs over the device's life (monotonic).
++    StoreRepairs = 0x09,
+ }
+ 
+ /// Number of [`ValueId`]s (the in-RAM value table).
+-pub const MAX_VALUES: usize = 8;
++pub const MAX_VALUES: usize = 9;
+ 
+ impl ValueId {
+     /// Every value, in table order (`id − 1`).
+@@ -292,6 +294,7 @@ impl ValueId {
+         ValueId::StoreDegradedOpens,
+         ValueId::StoreReanchors,
+         ValueId::StoreLastReanchor,
++        ValueId::StoreRepairs,
+     ];
+ 
+     /// The value with record id `id`.
+@@ -446,6 +449,16 @@ fn decode_header(b: &[u8; SLOT_SIZE], version: u8) -> Option<u32> {
+     ok.then(|| u32::from_le_bytes([b[4], b[5], b[6], b[7]]))
+ }
+ 
++/// The sequence number of a valid sector header slot (`twin_log`).
++pub(super) fn slot_header_seq(b: &[u8; SLOT_SIZE]) -> Option<u32> {
++    decode_header(b, FORMAT_VERSION)
++}
++
++/// Whether a slot is a valid record of the sector with this `seq`.
++pub(super) fn slot_record_valid(seq: u32, b: &[u8; SLOT_SIZE]) -> bool {
++    Raw::decode(seq, b).is_some()
++}
++
+ fn encode_record(seq: u32, cred: Credential, s: &CounterState) -> [u8; SLOT_SIZE] {
+     let mut b = [0u8; SLOT_SIZE];
+     b[0] = RECORD_TAG;
+diff --git a/firmware/src/storage/store_v2.rs b/firmware/src/storage/store_v2.rs
+index d96d275..903591d 100644
+--- a/firmware/src/storage/store_v2.rs
++++ b/firmware/src/storage/store_v2.rs
+@@ -87,6 +87,27 @@ pub trait StoreFlash {
+     fn sync(&mut self) -> Result<(), StorageError> {
+         Ok(())
+     }
++    /// Redundant media (`mirror`): check and repair up to `count` sectors
++    /// from `from`; `Some(next)` while any remain.
++    fn scrub_step(&mut self, from: u32, count: u32) -> Result<Option<u32>, StorageError> {
++        let _ = (from, count);
++        Ok(None)
++    }
++    /// Redundant media: what the checks have found.
++    fn health(&self) -> Option<super::mirror::Health> {
++        None
++    }
++    /// Redundant media: read copy `copy` of the small side record that
++    /// [`Self::aux_write`] stored.  `false`: no such copy.
++    fn aux_read(&mut self, copy: usize, buf: &mut [u8]) -> bool {
++        let _ = (copy, buf);
++        false
++    }
++    /// Redundant media: store a side record next to every external copy,
++    /// as far as possible (failures show in [`Self::health`]).
++    fn aux_write(&mut self, data: &[u8]) {
++        let _ = data;
++    }
+ }
+ 
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+@@ -585,6 +606,11 @@ impl<F: StoreFlash> Store<F> {
+         Ok(true)
+     }
+ 
++    /// [`StoreFlash::health`].
++    pub fn media_health(&self) -> Option<super::mirror::Health> {
++        self.flash.borrow().health()
++    }
++
+     /// Whether the journal ring is blank (for the first-boot rule, §8.3).
+     pub fn is_blank(&mut self) -> Result<bool, StorageError> {
+         self.ring_blank()
+diff --git a/firmware/src/storage/twin_log.rs b/firmware/src/storage/twin_log.rs
+new file mode 100644
+index 0000000..b51746c
+--- /dev/null
++++ b/firmware/src/storage/twin_log.rs
+@@ -0,0 +1,146 @@
++//! A second copy of the counter log.
++//!
++//! The log (`retry_counter`) holds the PIN retry counters and the keystore
++//! anchor.  Damage to its anchor would lock the whole key store, and the
++//! external chips must not hold it: an old copy put back would bring back
++//! spent PIN tries.  So its second copy is on internal flash too.
++//!
++//! [`TwinLog`] writes both copies, first `a`, then `b`, and reads `a`.
++//! [`TwinLog::open`] first settles any difference: every slot of the log is
++//! self-checking (a header, or a record bound to its sector's sequence
++//! number), so the valid slot of the two is taken.  A slot where only `a` is
++//! written and torn, or only `a` got the last record, is a power cut: a
++//! whole record is kept, a torn one dropped, as the log itself would.
++
++use pico2hsm_core::error::StorageError;
++
++use super::retry_counter::{slot_header_seq, slot_record_valid, CounterFlash, SLOT_SIZE};
++
++const SECTOR: usize = pico2hsm_core::flash::SECTOR_SIZE;
++const BLANK: [u8; SLOT_SIZE] = [0xFF; SLOT_SIZE];
++
++/// See the module docs.
++pub struct TwinLog<A, B> {
++    a: A,
++    b: B,
++    repaired: u16,
++}
++
++impl<A: CounterFlash, B: CounterFlash> TwinLog<A, B> {
++    /// Settle and repair the two copies of `sectors` sectors each.
++    pub fn open(a: A, b: B, sectors: u32) -> Self {
++        let mut t = TwinLog { a, b, repaired: 0 };
++        for s in 0..sectors {
++            // A copy that cannot be repaired leaves the other as it is.
++            let _ = t.settle(s);
++        }
++        t
++    }
++
++    /// Sectors where [`Self::open`] found damage and repaired it.
++    pub fn repaired(&self) -> u16 {
++        self.repaired
++    }
++
++    fn slots(&mut self, at: u32) -> Result<[[u8; SLOT_SIZE]; 2], StorageError> {
++        let mut s = [BLANK; 2];
++        self.a.read(at, &mut s[0])?;
++        self.b.read(at, &mut s[1])?;
++        Ok(s)
++    }
++
++    /// The right content of a slot, and whether taking it repairs damage.
++    fn pick(x: [u8; SLOT_SIZE], y: [u8; SLOT_SIZE], ok: impl Fn(&[u8; SLOT_SIZE]) -> bool)
++        -> ([u8; SLOT_SIZE], bool)
++    {
++        if x == y {
++            return (x, false);
++        }
++        match (ok(&x), ok(&y)) {
++            (true, false) => (x, y != BLANK),
++            (false, true) => (y, true),
++            (true, true) => (x, false),
++            (false, false) if x == BLANK || y == BLANK => (BLANK, false),
++            (false, false) => {
++                // Both damaged: cells that lost charge read 1, cells that
++                // gained it read 0.
++                let and = core::array::from_fn(|i| x[i] & y[i]);
++                let or = core::array::from_fn(|i| x[i] | y[i]);
++                if ok(&and) {
++                    (and, true)
++                } else if ok(&or) {
++                    (or, true)
++                } else {
++                    (x, false)
++                }
++            }
++        }
++    }
++
++    fn settle(&mut self, sector: u32) -> Result<(), StorageError> {
++        let base = sector * SECTOR as u32;
++        let [ha, hb] = self.slots(base)?;
++        // The newer header names the sector's content.
++        let (header, mut damage) = match (slot_header_seq(&ha), slot_header_seq(&hb)) {
++            (Some(p), Some(q)) => (if q > p { hb } else { ha }, false),
++            _ => Self::pick(ha, hb, |h| slot_header_seq(h).is_some()),
++        };
++        let Some(seq) = slot_header_seq(&header) else {
++            return Ok(()); // not in use: the log ignores it and erases it first
++        };
++        let mut image = [0xFFu8; SECTOR];
++        image[..SLOT_SIZE].copy_from_slice(&header);
++        let mut differ = [ha != header, hb != header];
++        for i in 1..SECTOR / SLOT_SIZE {
++            let [x, y] = self.slots(base + (i * SLOT_SIZE) as u32)?;
++            let (s, d) = Self::pick(x, y, |r| slot_record_valid(seq, r));
++            image[i * SLOT_SIZE..][..SLOT_SIZE].copy_from_slice(&s);
++            damage |= d;
++            differ[0] |= x != s;
++            differ[1] |= y != s;
++        }
++        if differ[0] {
++            Self::rewrite(&mut self.a, sector, &image)?;
++        }
++        if differ[1] {
++            Self::rewrite(&mut self.b, sector, &image)?;
++        }
++        if damage {
++            self.repaired = self.repaired.saturating_add(1);
++        }
++        Ok(())
++    }
++
++    fn rewrite<F: CounterFlash>(
++        f: &mut F,
++        sector: u32,
++        image: &[u8; SECTOR],
++    ) -> Result<(), StorageError> {
++        let base = sector * SECTOR as u32;
++        f.erase_sector(sector)?;
++        // The header last, as the log commits a sector.
++        for (i, p) in image.chunks(256).enumerate().rev() {
++            if p.iter().any(|&x| x != 0xFF) {
++                f.program(base + (i * 256) as u32, p)?;
++            }
++        }
++        Ok(())
++    }
++}
++
++impl<A: CounterFlash, B: CounterFlash> CounterFlash for TwinLog<A, B> {
++    fn read(&mut self, offset: u32, buf: &mut [u8]) -> Result<(), StorageError> {
++        self.a.read(offset, buf)
++    }
++    fn program(&mut self, offset: u32, data: &[u8]) -> Result<(), StorageError> {
++        let r = self.a.program(offset, data);
++        // One good copy is enough; the other is repaired at the next boot.
++        let _ = self.b.program(offset, data);
++        r
++    }
++    fn erase_sector(&mut self, sector: u32) -> Result<(), StorageError> {
++        let r = self.a.erase_sector(sector);
++        let _ = self.b.erase_sector(sector);
++        r
++    }
++}
+diff --git a/tools/python/mldsa-ca.py b/tools/python/mldsa-ca.py
+index 9049037..8c91580 100644
+--- a/tools/python/mldsa-ca.py
++++ b/tools/python/mldsa-ca.py
+@@ -8,6 +8,7 @@
+   mldsa-ca.py restore share1.bin share3.bin
+   mldsa-ca.py backup  --key 1 --out key1.wrapped
+   mldsa-ca.py import  --key 1 key1.wrapped
++  mldsa-ca.py health  --check
+ 
+ PINs are asked for, never taken from the command line.  `split` writes each
+ share to its own file: whoever holds T of them can open every backup, so
+@@ -181,6 +182,20 @@ class Hsm:
+         return sig
+ 
+ 
++def health(answer):
++    """STORE HEALTH of a board with three-copy storage: (report, all well)."""
++    if len(answer) != 20 or answer[0] != 1:
++        raise SystemExit("unknown health report")
++    n = [int.from_bytes(answer[i:i + 2], "big") for i in range(2, 16, 2)]
++    lines = [f"memory chip {c}: {'in use' if answer[1] >> i & 1 else 'NOT WORKING'}"
++             for i, c in enumerate("AB")]
++    names = ("internal flash", "chip A", "chip B", "PIN counter log", "SO-PIN and epoch block")
++    lines += [f"repaired since power-up, {what}: {k}" for what, k in zip(names, n)]
++    lines += [f"damaged beyond repair: {n[5]}", f"failed chip writes: {n[6]}",
++              f"repairs over the device's life: {int.from_bytes(answer[16:], 'big')}"]
++    return "\n".join(lines), answer[1] == 3 and n[5] == 0 and n[6] == 0
++
++
+ def connect():
+     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+     from pico2hsm.device import Pico2HSM
+@@ -219,10 +234,18 @@ def main():
+     cmd("split", ("--threshold", {"type": int, "default": 2}),
+         ("--shares", {"type": int, "default": 3}), ("--out-prefix", {"default": "share"}), key=False)
+     cmd("restore", ("files", {"nargs": "+"}), key=False)
++    p = sub.add_parser("health", help="state of the three key store copies (no PIN)")
++    p.add_argument("--check", action="store_true", help="check and repair every copy first")
+     a = ap.parse_args()
+ 
+     pem = serialization.Encoding.PEM
+     hsm = connect()
++    if a.cmd == "health":
++        text, good = health(hsm.command(0x80, 0x54, 0x48, int(a.check)))
++        print(text)
++        if not good:
++            raise SystemExit("needs attention: make a backup now")
++        return
+     hsm.login(a.cmd in ("split", "restore"))
+     if a.cmd == "keygen":
+         key = serialization.load_der_public_key(spki(hsm.generate(a.key)))
 -- 
 2.43.0
 

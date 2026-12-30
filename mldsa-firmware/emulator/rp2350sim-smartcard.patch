@@ -1,11 +1,132 @@
+diff --git a/cmd/hsmsim/m95p.go b/cmd/hsmsim/m95p.go
+new file mode 100644
+index 0000000..a072761
+--- /dev/null
++++ b/cmd/hsmsim/m95p.go
+@@ -0,0 +1,113 @@
++package main
++
++import "github.com/akhenakh/rp2350sim/internal/rp2350"
++
++// m95p models an ST M95P08 page EEPROM as its data sheet describes it: 1 MiB,
++// 512-byte pages, page write (02h) that replaces only the clocked bytes and
++// wraps inside the page, 4 KiB sector erase (20h), a write-enable latch,
++// commands taken when chip select rises, and a busy time during which
++// everything but the status read is ignored.
++type m95p struct {
++	c      *rp2350.Chip
++	cs     int
++	bus    [3]int // MISO, SCK, MOSI
++	mem    []byte
++	frame  []byte
++	wel    bool
++	busy   uint64 // cycle at which the running write ends
++	writes int
++	// Protocol mistakes by the firmware; any one fails the run.
++	faults []string
++}
++
++const (
++	pageWriteTime = 2 * ms       // typical; 4.5 ms at most
++	sectorTime    = 13 * ms / 10 // typical; 5 ms at most
++)
++
++func (m *m95p) fault(s string) { m.faults = append(m.faults, s) }
++
++func (m *m95p) addr() int {
++	return (int(m.frame[1])<<16 | int(m.frame[2])<<8 | int(m.frame[3])) % len(m.mem)
++}
++
++func (m *m95p) transfer(tx byte) byte {
++	if m.c.Pins.Level(m.cs) {
++		m.fault("clocked while not selected")
++		return 0xFF
++	}
++	for _, p := range m.bus {
++		if m.c.Pins.Func[p] != 1 {
++			m.fault("SPI pins not connected to the SPI block")
++		}
++	}
++	m.frame = append(m.frame, tx)
++	n := len(m.frame)
++	op := m.frame[0]
++	if op == 0x05 && n > 1 {
++		s := byte(0)
++		if m.c.Cycles < m.busy {
++			s |= 1
++		}
++		if m.wel {
++			s |= 2
++		}
++		return s
++	}
++	if m.c.Cycles < m.busy {
++		return 0xFF
++	}
++	switch {
++	case op == 0x9F && n > 1:
++		return [...]byte{0x20, 0x00, 0x14, 0xFF}[min(n-2, 3)]
++	case op == 0x03 && n > 4:
++		return m.mem[(m.addr()+n-5)%len(m.mem)]
++	}
++	return 0xFF
++}
++
++// deselect is chip select rising: writes start here.
++func (m *m95p) deselect() {
++	f := m.frame
++	m.frame = nil
++	if len(f) == 0 {
++		return
++	}
++	if m.c.Cycles < m.busy {
++		if f[0] != 0x05 {
++			m.fault("command while busy")
++		}
++		return
++	}
++	m.frame = f
++	defer func() { m.frame = nil }()
++	switch f[0] {
++	case 0x06:
++		m.wel = true
++	case 0x02:
++		if !m.wel || len(f) < 5 || len(f) > 4+512 {
++			m.fault("page write without write enable, or of a wrong length")
++			return
++		}
++		a := m.addr()
++		if a%512+len(f)-4 > 512 {
++			m.fault("page write crosses a page")
++		}
++		for i, b := range f[4:] {
++			m.mem[a&^511|(a+i)&511] = b
++		}
++		m.busy, m.wel = m.c.Cycles+pageWriteTime, false
++		m.writes++
++	case 0x20:
++		if !m.wel || len(f) != 4 {
++			m.fault("sector erase without write enable, or of a wrong length")
++			return
++		}
++		a := m.addr() &^ 4095
++		for i := range m.mem[a : a+4096] {
++			m.mem[a+i] = 0xFF
++		}
++		m.busy, m.wel = m.c.Cycles+sectorTime, false
++		m.writes++
++	}
++}
 diff --git a/cmd/hsmsim/main.go b/cmd/hsmsim/main.go
 new file mode 100644
-index 0000000..f36e0c7
+index 0000000..871ebcf
 --- /dev/null
 +++ b/cmd/hsmsim/main.go
-@@ -0,0 +1,119 @@
+@@ -0,0 +1,198 @@
 +// hsmsim boots a flash image and answers APDUs (hex lines on stdin) through
-+// the emulated USB smart-card reader.  Lines: "apdu <hex>", "reboot", "quit".
++// the emulated USB smart-card reader.  Lines: "apdu <hex>", "reboot", "quit",
++// "flip <flash|a|b> <offset> <count> <xor hex>" (damage a memory in place),
++// "cut <microseconds> <hex>" (send an APDU, then cut the power after that time).
 +package main
 +
 +import (
@@ -35,6 +156,8 @@ index 0000000..f36e0c7
 +	seed := flag.Uint64("seed", 1, "this device's random seed")
 +	verbose := flag.Bool("v", false, "emulator debug log on stderr")
 +	bootMS := flag.Uint64("boot-ms", 20000, "virtual time allowed for boot")
++	chips := [2]*string{flag.String("chip-a", "", "M95P08 on SPI1, CS GPIO13: its content, written back"),
++		flag.String("chip-b", "", "M95P08 on SPI0, CS GPIO5: its content, written back")}
 +	flag.Parse()
 +	img, err := os.ReadFile(*flash)
 +	if err != nil {
@@ -51,6 +174,47 @@ index 0000000..f36e0c7
 +	c.Logger = slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: lvl}))
 +	c.LoadFlashImage(img)
 +	c.SetTRNGSeed(*seed * 0xD1342543DE82EF95)
++	var ee [2]*m95p
++	for i, f := range chips {
++		if *f == "" {
++			continue
++		}
++		b, err := os.ReadFile(*f)
++		if err != nil || len(b) != 1<<20 {
++			panic("chip file missing or not 1 MiB")
++		}
++		ee[i] = &m95p{c: c, cs: [2]int{13, 5}[i], bus: [2][3]int{{12, 14, 15}, {4, 6, 7}}[i], mem: b}
++	}
++	if ee[0] != nil {
++		c.OnSPI1 = ee[0].transfer
++	}
++	if ee[1] != nil {
++		c.OnSPI0 = ee[1].transfer
++	}
++	c.Pins.OnChange = func(pin int, level bool) {
++		for _, e := range ee {
++			if e != nil && pin == e.cs && level {
++				e.deselect()
++			}
++		}
++	}
++	save := func() {
++		if err := os.WriteFile(*flash, c.FlashCopy(), 0o600); err != nil {
++			panic(err)
++		}
++		for i, e := range ee {
++			if e == nil {
++				continue
++			}
++			if len(e.faults) > 0 {
++				fmt.Println("fail chip protocol:", e.faults[0], len(e.faults))
++				os.Exit(1)
++			}
++			if err := os.WriteFile(*chips[i], e.mem, 0o600); err != nil {
++				panic(err)
++			}
++		}
++	}
 +	seq := byte(0)
 +	exchange := func(typ byte, body []byte, limit uint64) []byte {
 +		m := make([]byte, 10, 10+len(body))
@@ -83,6 +247,11 @@ index 0000000..f36e0c7
 +	boot := func() {
 +		w := time.Now()
 +		c.Boot()
++		for _, e := range ee { // a warm reset can interrupt nothing on the chips
++			if e != nil {
++				e.frame, e.busy = nil, c.Cycles+30*ms
++			}
++		}
 +		boots := c.BootCount()
 +		for t := uint64(0); !c.CCIDReady(); t++ {
 +			if c.Halted || c.BootCount() != boots || t > *bootMS {
@@ -92,8 +261,8 @@ index 0000000..f36e0c7
 +		}
 +		_, part := c.Partition()
 +		atr := exchange(0x62, nil, 5000)
-+		fmt.Printf("booted t=%dms wall=%.1fs partition=%d vectors=%08x core1=%d atr=%x\n", c.Cycles/ms,
-+			time.Since(w).Seconds(), part, c.BootEntry(), c.Core1Launches(), atr)
++		fmt.Printf("booted t=%dms wall=%.1fs red=%v partition=%d vectors=%08x core1=%d atr=%x\n", c.Cycles/ms,
++			time.Since(w).Seconds(), c.Pins.Level(18), part, c.BootEntry(), c.Core1Launches(), atr)
 +	}
 +	boot()
 +	in := bufio.NewScanner(os.Stdin)
@@ -112,12 +281,41 @@ index 0000000..f36e0c7
 +			t := c.Cycles
 +			r := exchange(0x6F, b, 120000)
 +			fmt.Printf("ok %d %x\n", (c.Cycles-t)/1000, r)
++		case "flip":
++			mem := c.Flash
++			if f[1] == "a" {
++				mem = ee[0].mem
++			} else if f[1] == "b" {
++				mem = ee[1].mem
++			}
++			var at, n int
++			fmt.Sscan(f[2], &at)
++			fmt.Sscan(f[3], &n)
++			x, _ := hex.DecodeString(f[4])
++			for i := range n {
++				mem[at+i] ^= x[0]
++			}
++			fmt.Println("ok")
++		case "cut":
++			b, _ := hex.DecodeString(f[2])
++			var us uint64
++			fmt.Sscan(f[1], &us)
++			m := make([]byte, 10, 10+len(b))
++			m[0], m[6] = 0x6F, seq
++			binary.LittleEndian.PutUint32(m[1:], uint32(len(b)))
++			c.CCIDSend(append(m, b...))
++			c.Run(us * ms / 1000)
++			done := false
++			for r := c.CCIDReceive(); r != nil; r = c.CCIDReceive() {
++				done = done || r[7]&0xC0 != 0x80
++			}
++			save()
++			fmt.Println("off", done)
++			return
 +		case "reboot":
 +			boot()
 +		case "quit":
-+			if err := os.WriteFile(*flash, c.FlashCopy(), 0o600); err != nil {
-+				panic(err)
-+			}
++			save()
 +			fmt.Println("bye")
 +			return
 +		}
