@@ -28,7 +28,7 @@ use aes_gcm::{
     Aes256Gcm, Nonce, Tag,
 };
 use hmac::{Hmac, Mac};
-use pico2hsm_core::apdu::SW_AUTH_BLOCKED;
+use pico2hsm_core::apdu::{SW_AUTH_BLOCKED, SW_WRONG_DATA};
 use pico2hsm_core::error::{CryptoError, HsmError};
 use pico2hsm_core::key::{AppletId, KeyId};
 use rand_core::RngCore;
@@ -132,13 +132,30 @@ pub fn random(out: &mut [u8]) -> Result<(), ChipError> {
     with(|f| f.chip.random(out))
 }
 
-/// EXTRAS 6A: `[mode, kind, link keys are this board's own]`.  The last two
-/// are zero if no chip answers.
-pub fn status(set_up: bool) -> [u8; 3] {
-    let found = random(&mut [0; 8])
-        .and_then(|()| with(|f| Ok([f.chip.kind() as u8, u8::from(f.chip.is_ours())])));
-    let [kind, ours] = found.unwrap_or_default();
-    [mode(found.is_ok(), set_up) as u8, kind, ours]
+/// Whether a chip answers now.
+pub fn answers() -> bool {
+    BOARD_HAS_CHIP && random(&mut [0; 8]).is_ok()
+}
+
+/// EXTRAS 6A: `[mode, kind, link keys are this board's own]`, then the chip's
+/// [`Room`]: PIN objects used so far (2 bytes) and free memory (4 bytes, all
+/// FF if not known).  After the mode all are zero if no chip answers.
+pub fn status(set_up: bool) -> [u8; 9] {
+    let mut out = [0u8; 9];
+    let found = answers();
+    out[0] = mode(found, set_up) as u8;
+    if found {
+        let _ = with(|f| {
+            out[1..3].copy_from_slice(&[f.chip.kind() as u8, u8::from(f.chip.is_ours())]);
+            out[5..].fill(0xFF);
+            if let Some(room) = f.chip.room()? {
+                out[3..5].copy_from_slice(&room.used.to_be_bytes());
+                out[5..].copy_from_slice(&room.free.to_be_bytes());
+            }
+            Ok(())
+        });
+    }
+    out
 }
 
 // ─── PINs ────────────────────────────────────────────────────────────────────
@@ -240,17 +257,24 @@ pub fn erase(gate: Gate) -> Result<(), u16> {
 /// For INITIALIZE: a new storage secret, or `None` on a board where no chip
 /// has answered since it started (which [`status`] then reports).  A chip
 /// that did answer and now doesn't is an error, never a way into reduced
-/// mode.  A new chip gets this board's link keys here.
-pub fn new_secret() -> Result<Option<Secret>, u16> {
+/// mode; with `require-secure-chip` so is one that never did.  `has_puk`: a
+/// chip takes none, and says so before anything changes.  A new chip gets
+/// this board's link keys here, **for good**.
+pub fn new_secret(has_puk: bool) -> Result<Option<Secret>, u16> {
     if !BOARD_HAS_CHIP {
         return Ok(None);
     }
     if random(&mut [0; 8]).is_err() {
-        return if slot::with(|s| s.as_ref().is_some_and(|f| f.answered)) {
+        return if cfg!(feature = "require-secure-chip")
+            || slot::with(|s| s.as_ref().is_some_and(|f| f.answered))
+        {
             Err(SW_CHIP)
         } else {
             Ok(None)
         };
+    }
+    if has_puk {
+        return Err(SW_WRONG_DATA);
     }
     with(|f| f.chip.make_ours()).map_err(|_| SW_CHIP)?;
     let mut s = Secret::default();

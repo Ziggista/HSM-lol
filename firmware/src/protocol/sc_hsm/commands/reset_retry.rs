@@ -57,7 +57,7 @@ pub fn handle(state: &mut ScHsmState, cmd: &ApduCommand<'_>) -> ApduResponse {
 
         // P1=0x00: reset counter only (no new PIN)
         0x00 => {
-            state.pin_retry_count = 3;
+            state.pin_retry_count = state.pin_limit;
             state.pin_verified = false;
             state.session_pin = None; // stood in for the old PIN
             ApduResponse::ok(&[])
@@ -74,7 +74,7 @@ pub fn handle(state: &mut ScHsmState, cmd: &ApduCommand<'_>) -> ApduResponse {
                 let Some(secret) = &state.vault.secret else {
                     return ApduResponse::err(SW_SECURITY_STATUS);
                 };
-                if let Err(sw) = vault::seal(Gate::User, new_pin, 3, secret) {
+                if let Err(sw) = vault::seal(Gate::User, new_pin, state.pin_limit, secret) {
                     return ApduResponse::err(sw);
                 }
                 vault::check_value(secret, Gate::User, &salt)
@@ -83,7 +83,7 @@ pub fn handle(state: &mut ScHsmState, cmd: &ApduCommand<'_>) -> ApduResponse {
             };
             state.user_pin_salt = salt;
             state.user_pin_hash = Some(hash);
-            state.pin_retry_count = 3;
+            state.pin_retry_count = state.pin_limit;
             state.pin_verified = false;
             state.session_pin = None; // stood in for the old PIN
             ApduResponse::ok(&[])

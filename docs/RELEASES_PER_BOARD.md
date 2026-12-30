@@ -63,6 +63,8 @@ FEATURES=rp2354a_raid,rsa,mldsa,applet-piv,applet-openpgp,approved-mode,rollback
   tools/release.sh rollback-test --key <release key>
 ```
 
+**Boards that go to other people** also need `require-secure-chip` in `FEATURES`. Without it, a board whose secure chip is soldered badly can be set up in a weaker mode that only `mldsa-ca.py status` shows. With it, INITIALIZE answers `6400`. The default release leaves it out, so that a test board with a faulty chip can still be tried.
+
 **Before boards go to friends,** decide whether every release carries a rollback version from the start. Mixing the two kinds on one board doesn't work.
 
 ## A key leaked, or might have

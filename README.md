@@ -33,11 +33,10 @@ The firmware provides hardware-backed key storage with:
 
 ## Supported Boards
 
-pico2hsm runs on off-the-shelf RP2350 boards only, used as sold. There is
-no custom board and no added hardware: no external flash chips and no
-RAID. SC-HSM key references are one byte, for SmartCard-HSM / OpenSC
-compatibility. That bounds what one device can usefully hold, so extra or
-mirrored flash would buy nothing.
+Upstream pico2hsm runs on off-the-shelf RP2350 boards, used as sold. This
+branch adds one custom board, `rp2354a_raid`, described below the table.
+SC-HSM key references are one byte, for SmartCard-HSM / OpenSC
+compatibility, which bounds what one device can usefully hold.
 
 | Board | Flash | Keystore | SC-HSM keys | Display / LED | Feature flag |
 |-------|-------|----------|-------------|---------------|--------------|
@@ -48,6 +47,17 @@ mirrored flash would buy nothing.
 | Waveshare RP2350-Geek, SD-card build | 16MB | microSD card | 251 | ST7789 LCD | `rp2350_geek_sdcard` |
 | Waveshare RP2350-LCD-1.47-B | 16MB | ~7.8 MB internal | 251 | ST7789V3 LCD, WS2812B LED | `waveshare_rp2350_lcd_16m` |
 | Waveshare RP2350-LCD-1.47-B, SD-card build | 16MB | microSD card | 251 | ST7789V3 LCD, WS2812B LED | `waveshare_rp2350_lcd_sdcard` |
+| Custom RP2354A board, version 3 | 2MB in package | 1,020 KB, three copies | 24 with certificates | Green and red LED | `rp2354a_raid` |
+
+The custom board adds three things to the main chip, and none has run on real
+hardware yet:
+
+- two M95P08 memory chips, so the key store has three copies that repair each
+  other ([docs/STORAGE_V2.md](docs/STORAGE_V2.md))
+- an SE052F secure chip that checks the PINs and locks the SC-HSM keys
+  ([docs/SECURE_CHIP.md](docs/SECURE_CHIP.md))
+- an APPROVE button, pressed once for each use of a key
+  ([docs/APPROVED_MODE.md](docs/APPROVED_MODE.md))
 
 Every board boots through a bootrom partition table. The 4 MB boards have
 one firmware slot; the 16 MB boards have A/B slots with try-before-you-buy.
@@ -168,8 +178,13 @@ See [BUILDING.md](BUILDING.md) for the full reference.
 - `waveshare_rp2350_lcd_sdcard` — Waveshare RP2350-LCD-1.47-B with SDCard
 - `pico2_4m` — Raspberry Pi Pico 2 (stock RP2350A, GPIO 25 LED, 4MB flash)
 - `rp2354a_2m` — Custom RP2354A board, 2MB in-package flash (implies the Pico 2 board code; release builds only)
+- `rp2354a_raid` — the same with two M95P08 chips, an SE052F and an APPROVE button (implies `rp2354a_2m`, `mirror`, `approve-button` and `secure-chip`)
 
 ### Optional capabilities
+- `mldsa` — ML-DSA-65 keys, and DKEK shares encrypted for each holder (`tools/python/mldsa-ca.py`)
+- `approved-mode` — leave out or refuse what is not NIST-approved ([docs/APPROVED_MODE.md](docs/APPROVED_MODE.md))
+- `rollback` — older firmware is refused for good; read [docs/RELEASES_PER_BOARD.md](docs/RELEASES_PER_BOARD.md) first
+- `retire-boot-key` — a board with two signing keys can give up one that leaked
 - `rsa` — Enable RSA-2048/3072/4096 support and the RSA key pool (adds ~115 KB flash, ~57 KB RAM)
 - `applet-piv` — PIV applet (NIST SP 800-73-4); slots 9A/9C/9D/9E and retired 82–95
 - `applet-openpgp` — OpenPGP Card 3.4 applet; NIST ECC (P-256/384/521)

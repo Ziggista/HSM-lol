@@ -15,10 +15,11 @@ use std::vec::Vec;
 const SO: &[u8] = b"57621880";
 const USER: &[u8] = b"648219";
 const NEW: &[u8] = b"135792";
+const NEW_SO: &[u8] = b"11223344";
 
 /// A chip the test keeps a hand on.  `.1`: calls it still answers.
 #[derive(Clone, Default)]
-struct Shared(Arc<Mutex<(mock::Mock, usize)>>);
+struct Shared(Arc<Mutex<(mock::Mock, usize, u32)>>);
 
 impl Shared {
     fn ask<R>(
@@ -35,6 +36,10 @@ impl Shared {
     fn answers(&self, calls: usize) {
         self.0.lock().unwrap().1 = calls;
     }
+    /// How often it was asked for this board's link keys.
+    fn taken_over(&self) -> u32 {
+        self.0.lock().unwrap().2
+    }
     fn fitted() -> Self {
         let c = Self::default();
         c.silent(false);
@@ -46,6 +51,10 @@ impl Shared {
 impl SecureChip for Shared {
     fn kind(&self) -> Kind {
         Kind::Mock
+    }
+    fn make_ours(&mut self) -> Result<(), ChipError> {
+        self.0.lock().unwrap().2 += 1;
+        Ok(())
     }
     fn random(&mut self, out: &mut [u8]) -> Result<(), ChipError> {
         self.ask(|c| c.random(out))
@@ -143,7 +152,7 @@ impl Device {
     }
     fn mode(&mut self) -> u8 {
         let (sw, r) = self.send(0x54, 0x6A, 0, &[]);
-        assert_eq!((sw, r.len()), (0x9000, 3));
+        assert_eq!((sw, r.len()), (0x9000, 9));
         r[0]
     }
     fn stored(&mut self, key_ref: u8) -> usize {
@@ -210,6 +219,81 @@ fn a_device_with_a_chip() {
     life();
 }
 
+/// `require-secure-chip`: a board for somebody else is never set up without.
+#[cfg(feature = "require-secure-chip")]
+#[test]
+fn a_board_that_needs_a_chip_refuses_to_go_without() {
+    vault::remove();
+    let mut d = Device::new();
+    assert_eq!(d.init(SO, USER), vault::SW_CHIP);
+    assert_eq!(d.mode(), Mode::Reduced as u8);
+    Shared::fitted();
+    d.replug();
+    assert_eq!(d.init(SO, USER), 0x9000);
+    assert_eq!(d.mode(), Mode::Protected as u8);
+}
+
+/// An INITIALIZE that is refused changes nothing, least of all the link keys.
+#[test]
+fn a_refused_initialize_leaves_the_chip_alone() {
+    let chip = Shared::fitted();
+    let mut d = Device::new();
+    let init = |so: &[u8]| [&[0x82, 8], so, &[0x81, 6], USER, &[0x93, 8], &[0x31; 8]].concat();
+    assert_eq!(d.send(0x50, 0, 0, &init(SO)).0, 0x6A80);
+    assert_eq!(chip.taken_over(), 0);
+    assert_eq!(d.mode(), Mode::Unused as u8);
+    assert_eq!(d.init(SO, USER), 0x9000);
+    assert_eq!(chip.taken_over(), 1);
+    // On a board in use neither does it cost the officer an attempt.
+    for _ in 0..8 {
+        assert_eq!(d.send(0x50, 0, 0, &init(SO)).0, 0x6A80);
+        assert_eq!(d.send(0x50, 0, 0, &init(NEW_SO)).0, 0x6A80);
+    }
+    assert_eq!(chip.taken_over(), 1);
+    d.replug();
+    assert_eq!((d.user(USER), d.so(SO)), (0x9000, 0x9000));
+}
+
+/// The limit INITIALIZE was given holds from then on, chip or no chip.
+#[test]
+fn a_pin_limit_holds() {
+    for fitted in [true, false] {
+        for limit in [1u8, 2, 3, 7, 15] {
+            if fitted {
+                Shared::fitted();
+            } else if cfg!(feature = "require-secure-chip") {
+                continue;
+            } else {
+                vault::remove();
+            }
+            let mut d = Device::new();
+            let init = [&[0x82, 8], SO, &[0x81, 6], USER, &[0x91, 1, limit]].concat();
+            assert_eq!(d.send(0x50, 0, 0, &init).0, 0x9000);
+            let wrong = |d: &mut Device, pin: &[u8]| {
+                for left in (1..limit).rev() {
+                    assert_eq!(d.user(b"000000"), 0x63C0 | u16::from(left));
+                }
+                d.replug();
+                assert_eq!(d.user(pin), 0x9000);
+                assert_eq!(d.user(&[]), 0x63C0 | u16::from(limit));
+            };
+            wrong(&mut d, USER);
+            wrong(&mut d, USER);
+            assert_eq!(d.change(0x81, USER, NEW), 0x9000);
+            wrong(&mut d, NEW);
+            for _ in 0..limit {
+                d.user(USER);
+            }
+            assert_eq!(d.user(NEW), 0x6983);
+            assert_eq!(d.so(SO), 0x9000);
+            assert_eq!(d.send(0x2C, 2, 0x81, USER).0, 0x9000);
+            d.replug();
+            wrong(&mut d, USER);
+        }
+    }
+}
+
+#[cfg(not(feature = "require-secure-chip"))]
 #[test]
 fn without_a_chip_it_works_and_says_so() {
     vault::remove();

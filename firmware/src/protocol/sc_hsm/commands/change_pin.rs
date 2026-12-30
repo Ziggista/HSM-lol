@@ -116,7 +116,7 @@ pub fn handle(state: &mut ScHsmState, cmd: &ApduCommand<'_>) -> ApduResponse {
                 // The chip swaps the PIN in one step; flash holds nothing
                 // that depends on it.
                 Some(secret) => {
-                    if let Err(sw) = vault::seal(Gate::User, new_pin, 3, &secret) {
+                    if let Err(sw) = vault::seal(Gate::User, new_pin, state.pin_limit, &secret) {
                         return ApduResponse::err(sw);
                     }
                 }
@@ -126,7 +126,7 @@ pub fn handle(state: &mut ScHsmState, cmd: &ApduCommand<'_>) -> ApduResponse {
                     state.user_pin_hash = Some(hash_pin_pbkdf2(new_pin, &salt));
                 }
             }
-            state.pin_retry_count = 3;
+            state.pin_retry_count = state.pin_limit;
             state.pin_verified = false; // require re-verify after change
             state.session_pin = None; // stood in for the old PIN
             ApduResponse::ok(&[])
