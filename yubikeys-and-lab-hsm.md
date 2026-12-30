@@ -10,13 +10,15 @@ Build the post-quantum CA in software, where the whole workflow works today. Use
 | --- | --- | --- | --- |
 | 1 | SoftHSM, OpenSSL 3.5 and pkcs11-provider | Free | ML-DSA root and issuing CA, post-quantum TLS, encrypted key backup, split keys |
 | 2 | Apply for the [Yubico PQC beta](https://www.yubico.com/pqc-beta-program/) | Not published | ML-DSA and ML-KEM keys in PIV, if you're accepted |
-| 3 | 2 × SmartCard-HSM 4K card, plus one reader | about A$112, plus the reader (about US$14 at a US shop) | Encrypted export, restore to a second device and split keys in hardware, with classical keys only |
-| 4 | 2 × YubiKey 5 NFC or 5C NFC, firmware 5.7 or later | about A$200 | Cloned offline root, attestation, smart card login, with classical keys only |
+| 3 | 1 × [Solo 2 Hacker](https://solokeys.com/collections/hacker), if you're happy to build firmware | US$35, plus US$14 shipping outside the US and EU | A real ML-DSA-44 key on a USB device |
+| 4 | 2 × SmartCard-HSM 4K card, plus one reader | about A$112, plus the reader (about US$14 at a US shop) | Encrypted export, restore to a second device and split keys in hardware, with classical keys only |
+| 5 | 2 × YubiKey 5 NFC or 5C NFC, firmware 5.7 or later | about A$200 | Cloned offline root, attestation, smart card login, with classical keys only |
 | Later | 1 × Feitian ePass2003 PQC token | US$99, shipping included | ML-DSA keys in hardware, once Feitian confirms the points below |
 
-Steps 3 and 4 come to about A$312 plus the reader, before shipping, import costs and any tax.
+Steps 4 and 5 come to about A$312 plus the reader, before shipping, import costs and any tax. The Solo 2 Hacker adds US$49 with shipping.
 
 - **Don't buy more than two YubiKey 5s yet.** They can't do PQC and can't be upgraded. Two is enough to practise a cloned root.
+- **Pick the Solo 2 Hacker, not the Secure model, for now.** Only the Hacker accepts firmware you build yourself, and SoloKeys hasn't published signed firmware with ML-DSA (details below).
 - **Buy HSMs in pairs.** You can't practise restoring to a replacement device with only one.
 - **Leave the YubiHSM 2 out.** It costs US$715 and has no published PQC support.
 
@@ -28,7 +30,7 @@ Steps 3 and 4 come to about A$312 plus the reader, before shipping, import costs
 
 ## Post-quantum (PQC) options
 
-No low-cost device I found combines PQC keys with documented key backup and split keys. For now, practise PQC in SoftHSM and practise backups on the SmartCard-HSM.
+The cheapest PQC hardware I found is the Solo 2 Hacker at US$35, but you have to build its firmware. No low-cost device I found combines PQC keys with documented key backup and split keys. For now, practise PQC backups in SoftHSM and hardware backups on the SmartCard-HSM.
 
 ML-DSA and SLH-DSA are for signing, so a CA needs one of those. ML-KEM is for key exchange.
 
@@ -36,6 +38,7 @@ ML-DSA and SLH-DSA are for signing, so a CA needs one of those. ML-KEM is for ke
 | --- | --- | --- | --- |
 | [SoftHSM, built from its main branch](https://github.com/softhsm/SoftHSMv2) | ML-DSA, ML-KEM, SLH-DSA | Free | Works; I built a CA with it (exercises 1 to 3) |
 | [Feitian ePass2003 with PQC](https://www.ftsafe.com/store/product/epass2003-pqc-support/) | ML-DSA-44/65/87, ML-KEM-512/768/1024 | US$99, shipping included | In Feitian's shop; the page doesn't mention drivers or key backup |
+| [SoloKeys Solo 2](https://github.com/solokeys/solo2) | ML-DSA-44 only, in PIV; also in FIDO2 on the Hacker model | [US$34 to US$46](https://solokeys.com/collections/solo-2-secure) | In the source code; no public signed firmware yet |
 | [Tillitis TKey](https://shop.tillitis.se/products/tkey) with the [ML-DSA signer app](https://github.com/tillitis/tkey-pq-device-signer) | ML-DSA-44 only | 880 SEK | Sold out; I found no PKCS#11 or X.509 support |
 | [Post-quantum YubiKey](https://www.yubico.com/pqc-beta-program/) | ML-DSA and ML-KEM in PIV | Not published | Beta since 3 November 2026, by application, not for production |
 | [Cryptnox smart card](https://cryptnox.com/post-quantum-cryptography-smart-card/) | ML-DSA, ML-KEM | Not published | Demo cards on request |
@@ -48,6 +51,25 @@ These don't have it:
 - **NetHSM:** [planned, with no date](https://docs.nitrokey.com/nethsm/faq).
 - **Token2:** [planned, not offered yet](https://www.token2.com/blog/105).
 - **Pico HSM:** listed only as an optional part of the [paid commercial edition](https://github.com/polhenarejos/pico-hsm).
+
+### SoloKeys Solo 2
+
+The Solo 2 is an open-source USB key that comes in two models. This is from its source code, shop and forum as of 30 December 2026. I haven't tested one.
+
+| | Hacker | Secure |
+| --- | --- | --- |
+| ML-DSA-44 in PIV | [Yes](https://github.com/solokeys/solo2/blob/main/examples/POST_QUANTUM.md) | Yes |
+| ML-DSA-44 in FIDO2 | Yes | No, because it isn't standard yet |
+| Firmware you build yourself | Yes | No, SoloKeys-signed only |
+| Can you get ML-DSA today? | Yes, by building the current source | Only by asking SoloKeys for test firmware |
+
+- **Release status:** SoloKeys [said in July 2026](https://github.com/solokeys/solo2/discussions/205) that PIV is released to both models. But the newest [public release](https://github.com/solokeys/solo2/releases) is from August 2022, and the `solo2 update` command installs that one. In September, people who wanted the new firmware were told to request it.
+- **New keys:** the shop pages don't say which firmware they ship with, and don't mention PIV or PQC.
+- **No backup:** the PIV code can't import or export an ML-DSA key, so you can't clone a root onto two of them.
+- **No attestation:** the PIV code refuses attestation requests, so you can't prove that a key was made on the device.
+- **Rough edges:** testers reported that P-384 key generation hangs and RSA is missing.
+- **CA use:** the supplied demo signs a message, and OpenSSL verifies it. I found no PKCS#11 module that would let OpenSSL sign certificates with it, so expect to write some glue code.
+- **Protection:** the Hacker model is unlocked by design and runs unsigned firmware. Use it for throwaway lab keys.
 
 ### CA software
 
