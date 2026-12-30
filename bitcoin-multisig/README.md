@@ -1,11 +1,11 @@
 # Bitcoin multisig signing with PSBT: plan
 
-30 December 2026. **A plan, not a feature yet.** The firmware can't sign a PSBT today. No real coins until the last step below is done and someone independent has reviewed the code.
+30 December 2026. **Step 1 of 5 is done; the firmware can't sign a PSBT yet.** No real coins until the last step below is done and someone independent has reviewed the code.
 
 ## Summary
 
 - **Each board is one signer** in a Bitcoin multisig wallet. 2-of-3 is the target, up to 3-of-5. Ziggista chose PSBT; the numbers are a recommendation they haven't confirmed.
-- **It needs a screen.** Without one, a hacked PC can swap the transaction, and pressing APPROVE proves nothing. This changes board version 4, so it has to be settled before that board is ordered.
+- **It needs a screen.** Without one, a hacked PC can swap the transaction, and pressing APPROVE proves nothing. The board thread is adding one to the version 4 design as an optional part. Ziggista hasn't approved it, and nothing is ordered.
 - **The cryptography already works.** On a PC, the firmware's own key and signing code made 190 signatures for test wallets, and Bitcoin Core's script checker accepted every transaction.
 - **CA keys stay the main job.** The wallet is a separate firmware build. Use separate boards for CA keys and wallet keys.
 
@@ -92,8 +92,7 @@ Checked in the source at commit `85c3283`.
 | BIP32 key derivation | **The maths works** and matches the rust-bitcoin library |
 | The existing derivation command (`60`) | **Can't be used.** It hands the derived private key to the PC. It also needs a kind of key that no command can create |
 | Making, storing and backing up a wallet key | Missing |
-| Reading PSBTs, addresses, wallet registration | Missing |
-| RIPEMD-160, Base58 and Bech32 | Missing. Needed for key fingerprints and addresses |
+| Reading PSBTs, addresses, wallet registration | Written as a separate library ([step 1](#step-1-what-was-built)). Not connected to the firmware yet |
 | Schnorr signatures | Missing, and not needed. This plan uses P2WSH multisig (BIP 48 path `m/48'/1'/0'/2'`, sorted keys), which uses ECDSA |
 | Screen | Driver exists for two other boards. By rule it shows only fixed text, so addresses need a new, narrow exception |
 
@@ -137,7 +136,7 @@ Keep the signers apart:
 | Step | Contents | Done when |
 | --- | --- | --- |
 | 0. Can it work? | Firmware crypto against Bitcoin Core's script checker | **Done**, below |
-| 1. PSBT code | Reader, checks, addresses, wallet registration, as a separate library | It agrees with rust-bitcoin, passes the BIP 174 examples, and survives random and hostile input |
+| 1. PSBT code | Reader, checks, addresses, wallet registration, as a separate library | **Done on a PC**, below |
 | 2. Firmware | Commands, wallet keys, backup, screen pages, `wallet` build | Three emulated boards sign 2-of-3, and five sign 3-of-5. Each attack listed above is refused |
 | 3. Test network | PC tool with Bitcoin Core on regtest, then Sparrow | A payment confirms on regtest |
 | 4. Real boards | Version 4 with the screen, on a public test network | Two real boards sign a payment, and a lost board is recovered |
@@ -155,9 +154,27 @@ Steps 1 to 3 need no hardware. Test builds refuse mainnet keys and paths.
 
 To repeat it, put a checkout of the `firmware` branch at `../pico2hsm` and run `cargo run --release`.
 
+## Step 1: what was built
+
+The library is the `wallet` folder on the branch [claude/project-thread-2lz14o](https://github.com/Ziggista/HSM-lol/tree/claude/project-thread-2lz14o/wallet). It does every check listed above and never sees a private key. No firmware build uses it yet.
+
+| Test, on a PC | Result |
+| --- | --- |
+| Signed 2-of-2 to 5-of-5 transactions, up to 32 inputs | Accepted by Bitcoin Core's script checker |
+| Attacks: swapped keys, false change, false amounts, other people's coins, odd signature types | All refused, or shown as a payment |
+| The 30 valid and invalid examples in BIP 174 | All read or refused as it says |
+| 240,000 damaged PSBTs | No crash. Where one was still accepted, addresses, amounts, fee and hashes matched rust-bitcoin's |
+
+The tests found one bug, now fixed: a public key form that Bitcoin doesn't allow was accepted when registering a wallet.
+
+- **Limits:** 32 inputs and 16 outputs.
+- **Refused for now:** taproot, older wallet types, and `OP_RETURN` outputs.
+- **Change far ahead:** change to an address more than 1,000 places past the coins being spent is shown and not hidden, because wallet software might never find it.
+- **Not covered:** the emulator, a real board, a Bitcoin node, and any independent review.
+
 ## Still open
 
-- Whether version 4 gets the screen and second button (Ziggista).
+- Ziggista's yes or no to the screen and second button, before version 4 is ordered.
 - Whether the screen fits as proposed, and the full cost (board thread).
 - APPROVE times out after 30 seconds today. Reading several pages takes longer, and PC software must wait for it.
 - Step 3 needs Bitcoin Core. Its download site is blocked from the workspace used here.
