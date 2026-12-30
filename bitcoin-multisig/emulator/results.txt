@@ -1,0 +1,14 @@
+test emulated::emulated_three_of_five has been running for over 60 seconds
+3of5-0: 500000: 2001 ms; 200081: 1469 ms; 5A0001: 966 ms; 5A0201: 1345 ms; 5A0600: 1466 ms; 5A0600: 7277 ms; core 1 stack 63244 bytes
+3of5-1: 500000: 2001 ms; 200081: 1470 ms; 5A0001: 967 ms; 5A0201: 1346 ms; 5A0600: 7297 ms; core 1 stack 63244 bytes
+3of5-2: 500000: 2001 ms; 200081: 1470 ms; 5A0001: 964 ms; 5A0201: 1348 ms; 5A0600: 7290 ms; core 1 stack 63244 bytes
+3of5-3: 500000: 2000 ms; 200081: 1469 ms; 5A0001: 973 ms; 5A0201: 1347 ms; core 1 stack 54356 bytes
+3of5-4: 500000: 2001 ms; 200081: 1470 ms; 5A0001: 970 ms; 5A0201: 1349 ms; core 1 stack 54356 bytes
+test emulated::emulated_three_of_five ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 24 filtered out; finished in 274.11s
+test emulated::emulated_two_of_three has been running for over 60 seconds
+2of3-0: 500000: 2000 ms; 200081: 1469 ms; 5A0001: 959 ms; 5A0201: 1264 ms; 5A0600: 1411 ms; 5A0600: 1865 ms; core 1 stack 63244 bytes
+2of3-1: 500000: 2001 ms; 200081: 1469 ms; 5A0001: 951 ms; 5A0201: 1267 ms; 5A0600: 1857 ms; core 1 stack 63244 bytes
+2of3-2: 500000: 2001 ms; 200081: 1469 ms; 5A0001: 959 ms; 5A0201: 1266 ms; core 1 stack 54356 bytes
+test emulated::emulated_two_of_three ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 24 filtered out; finished in 135.30s
