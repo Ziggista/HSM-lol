@@ -1,7 +1,7 @@
-Release image 7f7b03df4c82d9f2d1625c696ed1e2b41a8811c530c4cf120e5ec7a263d08c91 (built from 3705ac5), in the emulator, 30 December 2026.
+Release image fa5666f45ee2dcea135d6ca509c0eb22959b8d129226fb1076b1bd1e503102e2 (built from cc15b8c), in the emulator, 30 December 2026.
+All 28 cases ran on 39a55411adcc02958d025d206879216eb2eb9a83420fec888f65af5ddc748c88 (8840425). cc15b8c after it only makes two commands check the key type, so these were rerun on the published image: approve chip e2e e2e-nochip internal live prod update and chip.py on the bench image.
 e2e, chip: with a software model of the SE052F. All other cases ran with its place empty.
-prod used the separate build with rollback and retire-boot-key. Its first run stopped at a mistake in prod.py (wrong typed answer); this is the run after the fix.
-chip-bench: chip.py on the bench image.
+prod used the separate build with rollback and retire-boot-key.
 
 approve: PASS
 binding: PASS
@@ -26,22 +26,23 @@ live: PASS
 lost: PASS
 new-chips: PASS
 no-chip-a: PASS
+prod: PASS
 tags: PASS
 timeout: PASS
 two-copies: PASS
 update: PASS
-prod: PASS
-chip-bench: PASS
 
-chip.py
+chip.py on the published image
 (power on)
 new board (1, 1, 0)
+a set-up with a PUK is refused and changes nothing
   [C] initialise 9000
 set up (2, 1, 1)
-login, key and signature ok; last command 51.434 M cycles
+PINs set, memory left (2, 99760)
+login, key and signature ok; last command 59.843 M cycles
 (power on)
-login 0.68646 s
-PIN change 1.3721333333333334 s
+login 0.7077266666666666 s
+PIN change 1.4085 s
 (power on)
 changed PIN holds after power off
 (power on)
@@ -56,15 +57,11 @@ set up again
 (power on)
 cut at 250000 us: the old PIN holds
 (power on)
-cut at 700000 us: the old PIN holds
+cut at 1000000 us: the old PIN holds
 (power on)
-cut at 1000000 us: the old PIN holds
-CHIP PASS
-
-chip.py on the bench image, power cuts
-cut at 250000 us: the old PIN holds
-cut at 1000000 us: the old PIN holds
 cut at 1200000 us: the old PIN holds
+(power on)
 cut at 1300000 us: the old PIN holds
+(power on)
 cut at 1360000 us: the new PIN holds
 CHIP PASS

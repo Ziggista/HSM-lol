@@ -334,7 +334,7 @@ index aaddfea..9255c06 100644
 +source = "registry+https://github.com/rust-lang/crates.io-index"
 +checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 diff --git a/Cargo.toml b/Cargo.toml
-index ec5fcb2..223b613 100644
+index ec5fcb2..ede2983 100644
 --- a/Cargo.toml
 +++ b/Cargo.toml
 @@ -3,9 +3,11 @@ members = [
@@ -345,12 +345,12 @@ index ec5fcb2..223b613 100644
  
      "tests/integration",
  ]
-+exclude = ["pqc/m33"]
++exclude = ["pqc/m33", "pkcs11"]
  resolver = "2"
  
  [workspace.package]
 diff --git a/README.md b/README.md
-index 2b75422..ae6ad1b 100644
+index 2b75422..a34bf9f 100644
 --- a/README.md
 +++ b/README.md
 @@ -33,11 +33,10 @@ The firmware provides hardware-backed key storage with:
@@ -395,7 +395,7 @@ index 2b75422..ae6ad1b 100644
  - `picotool` ≥ 2.1 for UF2 generation, partition tables and firmware signing (CI uses 2.2.0; signing needs a build with `seal`, i.e. mbedtls)
  - `probe-rs` for SWD flashing: `cargo install probe-rs-tools`
  
-@@ -166,8 +177,14 @@ See [BUILDING.md](BUILDING.md) for the full reference.
+@@ -166,8 +177,15 @@ See [BUILDING.md](BUILDING.md) for the full reference.
  - `waveshare_rp2350_lcd_16m` — Waveshare RP2350-LCD-1.47-B 16MB
  - `waveshare_rp2350_lcd_sdcard` — Waveshare RP2350-LCD-1.47-B with SDCard
  - `pico2_4m` — Raspberry Pi Pico 2 (stock RP2350A, GPIO 25 LED, 4MB flash)
@@ -404,6 +404,7 @@ index 2b75422..ae6ad1b 100644
  
  ### Optional capabilities
 +- `mldsa` — ML-DSA-65 keys, and DKEK shares encrypted for each holder (`tools/python/mldsa-ca.py`)
++  - `pkcs11/` — PKCS#11 driver, so that OpenSSL, OpenBao and other software can use these keys ([driver](pkcs11/README.md), [running an issuing CA](docs/ISSUING_CA.md))
 +- `approved-mode` — leave out or refuse what is not NIST-approved ([docs/APPROVED_MODE.md](docs/APPROVED_MODE.md))
 +- `rollback` — older firmware is refused for good; read [docs/RELEASES_PER_BOARD.md](docs/RELEASES_PER_BOARD.md) first
 +- `retire-boot-key` — a board with two signing keys can give up one that leaked
@@ -845,6 +846,75 @@ index 0000000..47eea86
 +| Real speed, stack depth under real interrupts | Signing time; free stack |
 +| Electrical behaviour of USB, SPI, button and lights | Storage check while USB is in use, 10 MHz SPI, contact bounce |
 +| A PC's smart-card software | Whether it waits 30 seconds for a press |
+diff --git a/docs/ISSUING_CA.md b/docs/ISSUING_CA.md
+new file mode 100644
+index 0000000..6dce6bc
+--- /dev/null
++++ b/docs/ISSUING_CA.md
+@@ -0,0 +1,63 @@
++# Running an issuing CA from the HSM
++
++There are now three ways to use the HSM as an intermediate (issuing) CA. All
++were tested with throwaway keys on a simulated board, never on real hardware.
++
++| You want | Use | Keys |
++|---|---|---|
++| A few certificates by hand | `mldsa-ca.py` | ML-DSA-65 |
++| OpenSSL, or your own scripts | OpenSSL 3.5 with pkcs11-provider, and a driver from the table below | all |
++| A CA server that issues, revokes and publishes revocation lists | OpenBao 2.7 with its `kms-pkcs11` plugin, and this project's driver | ML-DSA-65 |
++
++| Keys | Driver |
++|---|---|
++| ML-DSA-65, in the main chip or board version 4's W72 | this project's `pkcs11/` |
++| RSA, P-256, P-384 | OpenSC's own `opensc-pkcs11`, unchanged |
++
++Commands, settings and limits: [pkcs11/README.md](../pkcs11/README.md).
++
++## With `mldsa-ca.py`
++
++The root key signs the intermediate. The addresses belong to the CA that
++signs: where its revocation list and its certificate can be downloaded.
++
++```sh
++mldsa-ca.py keygen --key 2 --pub issuing.pub
++mldsa-ca.py csr --key 2 --cn "Lab Issuing CA" --out issuing.csr
++mldsa-ca.py intermediate --key 1 --ca root.pem --csr issuing.csr --out issuing.pem \
++    --crl-url http://pki.lab/root.crl --issuer-url http://pki.lab/root.cer
++mldsa-ca.py issue --key 2 --ca issuing.pem --csr web.csr --out web.pem --purpose server \
++    --crl-url http://pki.lab/issuing.crl --issuer-url http://pki.lab/issuing.cer
++mldsa-ca.py crl --key 2 --ca issuing.pem --revoke web.pem --out issuing.crl
++```
++
++- Purposes: `server`, `client`, `code`, `email`, `timestamp`, `ocsp`. Repeat
++  `--purpose` for more than one.
++- The addresses are `http://`, not `https://`: checking an https address could
++  need the very certificate being checked.
++- You publish the files at those addresses yourself. Convert them to DER first
++  (`openssl x509 -outform DER`, `openssl crl -outform DER`).
++- They can't be added to a certificate later.
++
++## Decide before you make the CA key
++
++- **Main chip or W72?** `keygen --in-chip` makes the key in board version 4's
++  W72. It never leaves that chip, so there is no backup. If the board breaks,
++  the CA needs a new key and a new certificate from the root.
++- **Will you revoke more than about 100 certificates?** The board signs up to
++  about 4,000 bytes itself. A longer revocation list needs a key made with
++  `--allow-hash`, and then the board can't tell what it signs. W72 keys can't
++  do that.
++- **Will it run unattended?** Each signature waits for a press of APPROVE.
++  `mldsa-ca.py touch --key 2 off` ends that for one key. After that, whoever
++  controls the logged-in computer can issue certificates. A lab server needs
++  this; a CA you use by hand doesn't.
++
++## What still limits it
++
++- Few programs accept ML-DSA certificates yet. OpenSSL 3.5 does. For browsers
++  and older systems, use a P-256, P-384 or RSA key.
++- Only one program can use the board at a time. While OpenBao runs, the other
++  tools can't reach it.
++- EJBCA's free edition can't use an HSM at all.
++- The W72 parts ran against a stand-in for the chip.
 diff --git a/docs/PROVISIONING.md b/docs/PROVISIONING.md
 index cda1448..1996b93 100644
 --- a/docs/PROVISIONING.md
@@ -910,10 +980,10 @@ index cda1448..1996b93 100644
  | 0x140 | pico2hsm boot flags (raw) | stage 8 | bit 1 PRODUCTION_MODE; bit 2 PROVISIONED |
 diff --git a/docs/RELEASES_PER_BOARD.md b/docs/RELEASES_PER_BOARD.md
 new file mode 100644
-index 0000000..606063d
+index 0000000..5518b49
 --- /dev/null
 +++ b/docs/RELEASES_PER_BOARD.md
-@@ -0,0 +1,119 @@
+@@ -0,0 +1,121 @@
 +# Releases, and signing them for one board
 +
 +A release is unsigned. Every board has its own two signing keys, so no signature fits more than one board, and each owner signs the release for theirs. For now all test boards share one test key; see [Test boards](#test-boards).
@@ -979,6 +1049,8 @@ index 0000000..606063d
 +  tools/release.sh rollback-test --key <release key>
 +```
 +
++**Boards that go to other people** also need `require-secure-chip` in `FEATURES`. Without it, a board whose secure chip is soldered badly can be set up in a weaker mode that only `mldsa-ca.py status` shows. With it, INITIALIZE answers `6400`. The default release leaves it out, so that a test board with a faulty chip can still be tried.
++
 +**Before boards go to friends,** decide whether every release carries a rollback version from the start. Mixing the two kinds on one board doesn't work.
 +
 +## A key leaked, or might have
@@ -1034,7 +1106,7 @@ index 0000000..606063d
 +4. After `retire-boot-key`, the retired key's image is refused, and the board still starts with the other.
 +5. After update mode, memory read back over USB is all zero.
 diff --git a/docs/SC_HSM_APDU_REFERENCE.md b/docs/SC_HSM_APDU_REFERENCE.md
-index 2611654..474a78e 100644
+index 2611654..305ac9e 100644
 --- a/docs/SC_HSM_APDU_REFERENCE.md
 +++ b/docs/SC_HSM_APDU_REFERENCE.md
 @@ -462,6 +462,8 @@ P1=0x00: Raw bytes split at midpoint (`old = data[:len/2]`, `new = data[len/2:]`
@@ -1046,6 +1118,33 @@ index 2611654..474a78e 100644
  Resets the User PIN retry counter. Requires SO-PIN authenticated session (`state.so_pin_verified = true`).
  
  **Command:**
+@@ -557,7 +559,7 @@ Formats the HSM: wipes SC-HSM-owned keys from flash, clears in-memory state, set
+ | `0x80` | No | 2 bytes LE | Options bitmask |
+ | `0x81` | No | 6–16 bytes | User PIN |
+ | `0x82` | Yes | 8 bytes | Init code (SO-PIN) — must always be exactly 8 bytes |
+-| `0x91` | No | 1 byte | User PIN retry counter (default: 3) |
++| `0x91` | No | 1 byte | User PIN attempts allowed in a row, 1 to 15 (default: 3). It stays in force after a right PIN, a PIN change and a reset |
+ | `0x92` | No | 1 byte | DKEK share count (0 = no DKEK) |
+ | `0x93` | No | 8–16 bytes | PUK |
+ 
+@@ -958,7 +960,7 @@ Derives a new asymmetric key pair from a stored master key (EC or symmetric) usi
+ |---|---|
+ | `9000` | Success |
+ | `6982` | PIN not verified |
+-| `6985` | No MSE key selected |
++| `6985` | No MSE key selected, or an ML-DSA key |
+ | `6A82` | Source key not found |
+ | `6A80` | Empty data |
+ 
+@@ -1040,7 +1042,7 @@ Performs symmetric encryption or decryption. Key must be selected by a preceding
+ |---|---|
+ | `9000` | Success |
+ | `6982` | PIN not verified |
+-| `6985` | No MSE key selected |
++| `6985` | No MSE key selected, or not an AES key |
+ | `6A82` | Key not found |
+ | `6700` | Data too short for mode |
+ | `6D00` | Unknown mode |
 @@ -1647,7 +1649,7 @@ K_mac = SHA-256(DKEK || 00 00 00 02)      AES-256 key
  | Offset | Length | Field |
  |---|---|---|
@@ -1142,7 +1241,7 @@ index 2611654..474a78e 100644
  | `6983` | Authentication method blocked | PIN/PUK retry counter = 0 |
 diff --git a/docs/SECURE_CHIP.md b/docs/SECURE_CHIP.md
 new file mode 100644
-index 0000000..6885b74
+index 0000000..677a464
 --- /dev/null
 +++ b/docs/SECURE_CHIP.md
 @@ -0,0 +1,85 @@
@@ -1169,7 +1268,7 @@ index 0000000..6885b74
 +
 +## Is it working?
 +
-+`mldsa-ca.py status` says so without a PIN. The command is `80 54 6A 00`, and its answer is `[state, chip type, link keys are this board's own]`.
++`mldsa-ca.py status` says so without a PIN. The command is `80 54 6A 00`, and its answer is 9 bytes: state, chip type, whether the link keys are this board's own, PINs set so far (2 bytes), and the chip's free memory (4 bytes, all `FF` if not known).
 +
 +| State | Meaning |
 +| --- | --- |
@@ -1178,11 +1277,11 @@ index 0000000..6885b74
 +| 2 | The chip guards the board |
 +| 3 | The board was set up with a chip that doesn't answer now. Its keys can't be opened. It never falls back to state 0 |
 +
-+**Check for state 2 after setting up a board.** A chip that is soldered badly and never answers gives state 0, and INITIALIZE still succeeds.
++**Check for state 2 after setting up a board.** A chip that is soldered badly and never answers gives state 0, and INITIALIZE still succeeds. A release built with `require-secure-chip` answers `6400` instead and sets nothing up. **Use that build for boards that go to other people** ([RELEASES_PER_BOARD.md](RELEASES_PER_BOARD.md)).
 +
 +## What changes for the user
 +
-+- **No PUK.** INITIALIZE refuses one (`6A80`). The SO-PIN sets a new user PIN instead.
++- **No PUK.** INITIALIZE refuses one (`6A80`) and changes nothing. The SO-PIN sets a new user PIN instead.
 +- **RESET RETRY COUNTER needs a new PIN** (`P1=02`). `P1=00` answers `6985`: the chip can't restart its count for a PIN that nobody has given it.
 +- **Importing a DKEK share as `sc-hsm-tool` does needs a login first** (`6982`), and that tool doesn't log in. Use `mldsa-ca.py restore`.
 +- **`6400`** means that the chip gave no usable answer. It says nothing about the PIN. The firmware's own count is not touched; the chip may have counted.
@@ -1203,8 +1302,8 @@ index 0000000..6885b74
 +- **It doesn't sign.** The SE052F has no ML-DSA. While a PIN is verified, keys are used in the RP2354A as before, so someone who controls the running firmware at that moment has them.
 +- **Someone with the link keys can break the board, not open it.** They could delete the sealed secrets or use up the attempts. They can't read a secret without the PIN. The link keys come from the fuses.
 +- **The chip's own counter isn't used yet.** It is there for detecting an old copy of the key store.
-+- Each PIN change or INITIALIZE leaves a used-up PIN object of a few dozen bytes in the chip, because an object that can be deleted could also be forged. How many fit is to be measured on a real chip.
-+- If either chip dies, the keys on the board are gone. Backups and shares are what bring them back, on another board.
++- **PIN changes are limited over the life of the chip.** Each PIN change, and INITIALIZE for each PIN it sets, leaves a used-up PIN object of a few dozen bytes in the chip, because an object that can be deleted could also be forged. When the chip is full, both answer `6400` for good; the PINs and keys in use go on working. `status` shows the number set so far and the memory left. How many fit is to be measured on a real chip.
++- **If the secure chip dies, the board is finished,** even as an empty one: INITIALIZE answers `6400` for good, because a board set up with the chip never goes back to working without it. If the main chip dies, the secure chip can't be used with another. Either way the keys on the board are gone. Backups and shares bring them back, on another board.
 +
 +## If the power is cut
 +
@@ -1227,7 +1326,7 @@ index 0000000..6885b74
 +3. Wrong PINs count down 2, 1, blocked, also with a power cut between them. A new user PIN set by the SO-PIN works.
 +4. The same with the plug pulled during a login: no free attempt.
 +5. Time for a login and a PIN change.
-+6. 100 PIN changes in a row, and whether the chip still takes a new one.
++6. `status` before and after 100 PIN changes in a row: what one costs, and so how many fit.
 +7. A provisioned test board: `status` no longer mentions published keys, also after a restart. A bench build on another board can't talk to that chip.
 +
 +Points most likely to need a fix in `firmware/src/secure_chip/se05x`: reads sent without a length field, the tag of the attributes answer (42 or 43, both are taken), and how long the chip needs after a reset.
@@ -1441,7 +1540,7 @@ index 0000000..e426338
 +sigVer tcId 135: pass
 +ML-DSA-65 on Cortex-M33: keyGen 25, sigGen 120, sigVer 30, failed 0
 diff --git a/firmware/Cargo.toml b/firmware/Cargo.toml
-index 3ad2455..64a8e7a 100644
+index 3ad2455..e76450e 100644
 --- a/firmware/Cargo.toml
 +++ b/firmware/Cargo.toml
 @@ -23,7 +23,8 @@ path = "src/main.rs"
@@ -1454,7 +1553,7 @@ index 3ad2455..64a8e7a 100644
  # Let a release build use the fixed (public) development storage key on an
  # unprovisioned device.  Debug builds always allow it.  NEVER for deployment.
  insecure-dev-keystore = []
-@@ -34,6 +35,28 @@ rp2350_one_16m = ["rp2350_one_4m"]
+@@ -34,6 +35,31 @@ rp2350_one_16m = ["rp2350_one_4m"]
  rp2350_geek_16m = ["uart-debug"]
  rp2350_geek_sdcard = ["uart-debug"]
  pico2_4m = []
@@ -1469,6 +1568,9 @@ index 3ad2455..64a8e7a 100644
 +# A place for a secure chip (SE052F on I2C0) that guards the PINs and part of
 +# the storage key; works without one too (src/secure_chip).
 +secure-chip = []
++# For boards that go to other people: INITIALIZE refuses (6400) when the
++# secure chip doesn't answer, instead of setting the board up without it.
++require-secure-chip = ["secure-chip"]
 +# Older firmware can't be installed once a newer rollback version has run
 +# with secure boot on: burns fuses (src/image_version.rs).  Release builds.
 +rollback = []
@@ -1483,7 +1585,7 @@ index 3ad2455..64a8e7a 100644
  waveshare_rp2350_lcd_16m = ["uart-debug"]
  # Waveshare RP2350-LCD-1.47-B: single SD card keystore on SPI1 (CS=GPIO15)
  waveshare_rp2350_lcd_sdcard = ["uart-debug"]
-@@ -50,6 +73,8 @@ applet-openpgp-curve25519 = ["applet-openpgp", "dep:ed25519-dalek", "dep:x25519-
+@@ -50,6 +76,8 @@ applet-openpgp-curve25519 = ["applet-openpgp", "dep:ed25519-dalek", "dep:x25519-
  pico2hsm-core = { path = "../pico2hsm-core" }
  # The single definition of every board's flash map.
  pico2hsm-layout = { path = "../layout" }
@@ -1492,7 +1594,7 @@ index 3ad2455..64a8e7a 100644
  
  # Utilities (no_std compatible)
  heapless = { version = "0.9", features = ["zeroize"] }
-@@ -67,6 +92,9 @@ sha1 = { version = "0.10", default-features = false, features = ["oid"] }
+@@ -67,6 +95,9 @@ sha1 = { version = "0.10", default-features = false, features = ["oid"] }
  # Symmetric ciphers — use stable RustCrypto 0.x (not RC versions)
  aes = { version = "0.8", default-features = false }
  ctr = { version = "0.9", default-features = false }
@@ -1502,7 +1604,7 @@ index 3ad2455..64a8e7a 100644
  aes-gcm = { version = "0.10", default-features = false, features = ["aes"] }
  cmac = { version = "0.7", default-features = false }
  cbc = { version = "0.1", default-features = false, features = ["block-padding"] }
-@@ -141,8 +169,6 @@ defmt-rtt = { version = "0.4", features = ["disable-blocking-mode"] }
+@@ -141,8 +172,6 @@ defmt-rtt = { version = "0.4", features = ["disable-blocking-mode"] }
  cortex-m = { version = "0.7", features = ["critical-section-single-core"] }
  cortex-m-rt = { version = "0.7" }
  
@@ -4427,7 +4529,7 @@ index c85dba2..f6c74a1 100644
      use super::*;
      use pico2hsm_core::{
 diff --git a/firmware/src/protocol/sc_hsm/commands/change_pin.rs b/firmware/src/protocol/sc_hsm/commands/change_pin.rs
-index 683a520..91dcb99 100644
+index 683a520..587749e 100644
 --- a/firmware/src/protocol/sc_hsm/commands/change_pin.rs
 +++ b/firmware/src/protocol/sc_hsm/commands/change_pin.rs
 @@ -8,8 +8,6 @@
@@ -4476,7 +4578,7 @@ index 683a520..91dcb99 100644
  fn find_tlv(data: &[u8], tag: u8) -> Option<&[u8]> {
      let mut i = 0;
      while i + 1 < data.len() {
-@@ -114,19 +100,32 @@ pub fn handle(state: &mut ScHsmState, cmd: &ApduCommand<'_>) -> ApduResponse {
+@@ -114,20 +100,33 @@ pub fn handle(state: &mut ScHsmState, cmd: &ApduCommand<'_>) -> ApduResponse {
                  Some(h) => *h,
                  None => return ApduResponse::err(SW_SECURITY_STATUS),
              };
@@ -4502,7 +4604,7 @@ index 683a520..91dcb99 100644
 +                // The chip swaps the PIN in one step; flash holds nothing
 +                // that depends on it.
 +                Some(secret) => {
-+                    if let Err(sw) = vault::seal(Gate::User, new_pin, 3, &secret) {
++                    if let Err(sw) = vault::seal(Gate::User, new_pin, state.pin_limit, &secret) {
 +                        return ApduResponse::err(sw);
 +                    }
 +                }
@@ -4517,9 +4619,11 @@ index 683a520..91dcb99 100644
 -            let new_salt = gen_salt();
 -            state.user_pin_salt = new_salt;
 -            state.user_pin_hash = Some(hash_pin_pbkdf2(new_pin, &new_salt));
-             state.pin_retry_count = 3;
+-            state.pin_retry_count = 3;
++            state.pin_retry_count = state.pin_limit;
              state.pin_verified = false; // require re-verify after change
              state.session_pin = None; // stood in for the old PIN
+             ApduResponse::ok(&[])
 @@ -141,19 +140,36 @@ pub fn handle(state: &mut ScHsmState, cmd: &ApduCommand<'_>) -> ApduResponse {
                  Some(h) => *h,
                  None => return ApduResponse::err(SW_SECURITY_STATUS),
@@ -4568,6 +4672,63 @@ index 683a520..91dcb99 100644
              state.so_pin_retry_count = 5;
              state.so_pin_verified = false;
              state.session_pin = None; // stood in for the old PIN
+diff --git a/firmware/src/protocol/sc_hsm/commands/cipher_sym.rs b/firmware/src/protocol/sc_hsm/commands/cipher_sym.rs
+index 91d56ff..40ae1ab 100644
+--- a/firmware/src/protocol/sc_hsm/commands/cipher_sym.rs
++++ b/firmware/src/protocol/sc_hsm/commands/cipher_sym.rs
+@@ -95,6 +95,11 @@ pub fn handle(
+         _ => return ApduResponse::err(SW_CONDITIONS_NOT_SATISFIED),
+     };
+ 
++    // An EC key and an ML-DSA seed have 32 bytes too.
++    if key_obj.key_type != crate::security::key_management::KeyType::Aes {
++        return ApduResponse::err(SW_CONDITIONS_NOT_SATISFIED);
++    }
++
+     // Usage policy: the SmartCard-HSM algorithm ID of this mode/direction.
+     // CTR and GCM have none (`None`: keys without an algorithm list only).
+     use crate::security::key_policy::{ALGO_AES_CBC_DECRYPT, ALGO_AES_CBC_ENCRYPT, ALGO_AES_CMAC};
+@@ -280,6 +285,7 @@ fn handle_cmac(km: &KeyMaterial, data: &[u8]) -> ApduResponse {
+ 
+ #[cfg(test)]
+ mod tests {
++    extern crate std;
+     use super::*;
+     use crate::protocol::sc_hsm::{KeyMeta, ScHsmState};
+     use crate::security::key_management::{AlgorithmId, KeyObject, KeyType as KmType};
+@@ -360,6 +366,32 @@ mod tests {
+         (state, TestStore::new(key_obj))
+     }
+ 
++    /// A signing key of 32 bytes is no AES key, whatever its policy says.
++    #[test]
++    fn only_an_aes_key_is_a_cipher_key() {
++        for kind in [
++            KmType::Aes,
++            KmType::Ec,
++            KmType::MlDsa,
++            KmType::Rsa,
++            KmType::Generic,
++        ] {
++            for (p1, p2) in [(1, 2), (2, 2), (1, 3), (1, 5), (1, 6)] {
++                let (mut state, mut store) = make_state_and_store(1, &[7; 32]);
++                store.obj.as_mut().unwrap().key_type = kind;
++                let mut raw = std::vec![0x80, INS_CIPHER_SYM, p1, p2, 32];
++                raw.extend([0u8; 32]);
++                let cmd = ApduCommand::parse(&raw).unwrap();
++                let sw = handle(&mut state, &mut store, &cmd).sw;
++                let want = match kind {
++                    KmType::Aes => SW_OK,
++                    _ => SW_CONDITIONS_NOT_SATISFIED,
++                };
++                assert_eq!(sw, want, "{kind:?} {p1} {p2}");
++            }
++        }
++    }
++
+     fn parse_sw(resp: &[u8]) -> u16 {
+         let len = resp.len();
+         assert!(len >= 2, "response too short");
 diff --git a/firmware/src/protocol/sc_hsm/commands/decrypt.rs b/firmware/src/protocol/sc_hsm/commands/decrypt.rs
 index f16b72e..0c2b32d 100644
 --- a/firmware/src/protocol/sc_hsm/commands/decrypt.rs
@@ -4581,6 +4742,39 @@ index f16b72e..0c2b32d 100644
          0x22 => return ApduResponse::err(SW_INS_NOT_SUPPORTED),
          0x21 => {
              use crate::crypto::asymmetric::rsa_private_raw;
+diff --git a/firmware/src/protocol/sc_hsm/commands/derive_asym.rs b/firmware/src/protocol/sc_hsm/commands/derive_asym.rs
+index 7b6ba95..9d34af3 100644
+--- a/firmware/src/protocol/sc_hsm/commands/derive_asym.rs
++++ b/firmware/src/protocol/sc_hsm/commands/derive_asym.rs
+@@ -55,6 +55,11 @@ pub fn handle(
+         _ => return ApduResponse::err(SW_CONDITIONS_NOT_SATISFIED),
+     };
+ 
++    // An ML-DSA key signs, and nothing else.
++    if key_obj.key_type == crate::security::key_management::KeyType::MlDsa {
++        return ApduResponse::err(SW_CONDITIONS_NOT_SATISFIED);
++    }
++
+     // Use private_key bytes (works for both EC and symmetric keys)
+     let mut key_bytes = crate::security::zeroize::WipeOnDrop::<66>::new();
+     if key_bytes.extend_from_slice(&key_obj.private_key).is_err() {
+@@ -229,6 +234,16 @@ mod tests {
+         assert_eq!(resp.sw, SW_SECURITY_STATUS);
+     }
+ 
++    #[test]
++    fn an_ml_dsa_key_only_signs() {
++        let (mut state, mut store) = make_state_and_store_with_sym_key(1);
++        store.obj.as_mut().unwrap().key_type = KmType::MlDsa;
++        let raw = derive_apdu(b"info");
++        let cmd = pico2hsm_core::apdu::ApduCommand::parse(&raw).unwrap();
++        let resp = handle(&mut state, &mut store, &cmd);
++        assert_eq!(resp.sw, SW_CONDITIONS_NOT_SATISFIED);
++    }
++
+     #[test]
+     fn test_derive_no_mse_key_id() {
+         let mut state = ScHsmState::new();
 diff --git a/firmware/src/protocol/sc_hsm/commands/export_key.rs b/firmware/src/protocol/sc_hsm/commands/export_key.rs
 index 13d3cca..046653e 100644
 --- a/firmware/src/protocol/sc_hsm/commands/export_key.rs
@@ -4868,7 +5062,7 @@ index 9b5b2df..6b1ccc1 100644
      #[cfg(feature = "rsa")]
      if is_rsa_key_type(key_type) {
 diff --git a/firmware/src/protocol/sc_hsm/commands/initialize.rs b/firmware/src/protocol/sc_hsm/commands/initialize.rs
-index f5114e0..cad30a7 100644
+index f5114e0..62b6c47 100644
 --- a/firmware/src/protocol/sc_hsm/commands/initialize.rs
 +++ b/firmware/src/protocol/sc_hsm/commands/initialize.rs
 @@ -10,8 +10,6 @@
@@ -4897,6 +5091,15 @@ index f5114e0..cad30a7 100644
  /// Parse a BER-TLV primitive tag (single byte) from `data` starting at `pos`.
  /// Returns `(value_slice, new_pos)` or `None` if malformed / missing.
  /// The SO-PIN (init code) carried by an INITIALIZE APDU, if well formed —
+@@ -47,7 +51,7 @@ pub fn well_formed(cmd: &ApduCommand<'_>) -> bool {
+         && find_tlv(d, 0x91)
+             .and_then(|v| v.first().copied())
+             .map_or(true, |r| (1..=15).contains(&r))
+-        && find_tlv(d, 0x93).map_or(true, |p| (8..=16).contains(&p.len()))
++        && find_tlv(d, 0x93).map_or(true, |p| (8..=16).contains(&p.len()) && !vault::answers())
+ }
+ 
+ fn find_tlv(data: &[u8], tag: u8) -> Option<&[u8]> {
 @@ -85,16 +89,6 @@ fn hash_puk_pbkdf2(puk: &[u8], salt: &[u8; 16]) -> [u8; 32] {
      PinState::hash_puk(puk, b"pico2hsm-device", salt)
  }
@@ -4914,7 +5117,18 @@ index f5114e0..cad30a7 100644
  /// Handle an INITIALIZE DEVICE APDU command.
  ///
  /// Tag layout per SC-HSM / OpenSC sc-hsm-tool convention:
-@@ -173,18 +167,51 @@ pub fn handle(
+@@ -157,6 +151,10 @@ pub fn handle(
+         if p.len() < 8 || p.len() > 16 {
+             return ApduResponse::err(SW_WRONG_LENGTH);
+         }
++        // A secure chip has no gate for a PUK; the SO-PIN sets a new user PIN.
++        if vault::answers() {
++            return ApduResponse::err(SW_WRONG_DATA);
++        }
+     }
+ 
+     // Tag 0x92: DKEK share count (optional, 0 = no DKEK).
+@@ -173,18 +171,49 @@ pub fn handle(
      if state.so_pin_hash.is_some() && state.so_pin_retry_count == 0 {
          return ApduResponse::err(pico2hsm_core::apdu::SW_AUTH_BLOCKED);
      }
@@ -4938,20 +5152,18 @@ index f5114e0..cad30a7 100644
 +    // With a secure chip: a new storage secret, behind the new PINs.  This
 +    // comes before the wipe, so a cut anywhere from here on leaves an
 +    // SO-PIN that INITIALIZE takes (`Check::Stale`), whatever flash holds.
-+    let secret = match vault::new_secret() {
++    // It can also change the chip's link keys for good, so nothing after it
++    // may refuse the request.
++    let secret = match vault::new_secret(puk.is_some()) {
 +        Ok(s) => s,
 +        Err(sw) => return ApduResponse::err(sw),
 +    };
-+    if secret.is_some() && puk.is_some() {
-+        // The chip has no gate for a PUK; the SO-PIN sets a new user PIN.
-+        return ApduResponse::err(SW_WRONG_DATA);
-+    }
 +    if let Some(s) = &secret {
 +        if let Err(sw) = vault::seal(Gate::SecurityOfficer, init_code, SO_PIN_TRIES, s) {
 +            return ApduResponse::err(sw);
 +        }
 +        let user = match user_pin {
-+            Some(up) => vault::seal(Gate::User, up, retry_counter.max(3), s),
++            Some(up) => vault::seal(Gate::User, up, retry_counter, s),
 +            None => vault::erase(Gate::User),
 +        };
 +        if let Err(sw) = user {
@@ -4972,7 +5184,7 @@ index f5114e0..cad30a7 100644
      };
  
      // Wipe SC-HSM's keys from flash first, before any credential in RAM
-@@ -212,9 +239,19 @@ pub fn handle(
+@@ -212,9 +241,19 @@ pub fn handle(
          return ApduResponse::err(pico2hsm_core::apdu::SW_MEMORY_FAILURE);
      }
  
@@ -4994,7 +5206,7 @@ index f5114e0..cad30a7 100644
  
      // Store SO-PIN (init code) hash using PBKDF2.
      state.so_pin_salt = so.salt;
-@@ -224,7 +261,10 @@ pub fn handle(
+@@ -224,11 +263,15 @@ pub fn handle(
      // Without one, the previous owner's PIN must not survive re-INITIALIZE.
      if let Some(up) = user_pin {
          state.user_pin_salt = user_salt;
@@ -5006,7 +5218,12 @@ index f5114e0..cad30a7 100644
      } else {
          state.user_pin_hash = None;
      }
-@@ -248,7 +288,7 @@ pub fn handle(
+     state.pin_retry_count = retry_counter;
++    state.pin_limit = retry_counter;
+ 
+     // Tag 0x93: PUK (optional, 8–16 bytes), using PBKDF2.
+     if let Some(puk) = puk {
+@@ -248,7 +291,7 @@ pub fn handle(
      state.session_pin = None;
      state.pin_verified = false;
      state.so_pin_verified = false;
@@ -5015,7 +5232,7 @@ index f5114e0..cad30a7 100644
  
      // Reset MSE state.
      state.current_key_id = None;
-@@ -258,6 +298,7 @@ pub fn handle(
+@@ -258,6 +301,7 @@ pub fn handle(
  
      state.initialized = true;
      state.creds_locked = false;
@@ -5023,7 +5240,7 @@ index f5114e0..cad30a7 100644
      state.key_index.clear();
      // INITIALIZE wiped the SC-HSM objects boot could not index too.
      state.skipped_at_boot = 0;
-@@ -276,6 +317,8 @@ pub fn handle(
+@@ -276,6 +320,8 @@ pub fn handle(
      // Clear the pinned peer (pin again with ENROLL_PEER_PUBKEY).
      state.pinned_peer = None;
      state.exchanged_peer = None;
@@ -5479,6 +5696,19 @@ index 0000000..38e9073
 +        Err(_) => ApduResponse::err(SW_WRONG_DATA),
 +    }
 +}
+diff --git a/firmware/src/protocol/sc_hsm/commands/puk_auth.rs b/firmware/src/protocol/sc_hsm/commands/puk_auth.rs
+index 8840f65..60a4a0c 100644
+--- a/firmware/src/protocol/sc_hsm/commands/puk_auth.rs
++++ b/firmware/src/protocol/sc_hsm/commands/puk_auth.rs
+@@ -46,7 +46,7 @@ pub fn handle(state: &mut ScHsmState, cmd: &ApduCommand<'_>) -> ApduResponse {
+ 
+     if matches {
+         state.puk_retry_count = 10;
+-        state.pin_retry_count = 3;
++        state.pin_retry_count = state.pin_limit;
+         state.pin_verified = true;
+         state.session_pin = None; // stood in for the old PIN
+         ApduResponse::ok(&[])
 diff --git a/firmware/src/protocol/sc_hsm/commands/read_binary.rs b/firmware/src/protocol/sc_hsm/commands/read_binary.rs
 index 4910dc1..4f10ee0 100644
 --- a/firmware/src/protocol/sc_hsm/commands/read_binary.rs
@@ -5516,7 +5746,7 @@ index 4910dc1..4f10ee0 100644
                  let algo = meta.algo;
                  let (id, id_len) = prkd_id(store, key_id_proto);
 diff --git a/firmware/src/protocol/sc_hsm/commands/reset_retry.rs b/firmware/src/protocol/sc_hsm/commands/reset_retry.rs
-index 15d2157..d70a52d 100644
+index 15d2157..921b45c 100644
 --- a/firmware/src/protocol/sc_hsm/commands/reset_retry.rs
 +++ b/firmware/src/protocol/sc_hsm/commands/reset_retry.rs
 @@ -7,26 +7,17 @@
@@ -5549,7 +5779,7 @@ index 15d2157..d70a52d 100644
  /// Compute PBKDF2-HMAC-SHA256 of `pin` using `salt`.
  fn hash_pin_pbkdf2(pin: &[u8], salt: &[u8; 16]) -> [u8; 32] {
      PinState::hash_pin(pin, b"pico2hsm-device", salt)
-@@ -60,6 +51,10 @@ pub fn handle(state: &mut ScHsmState, cmd: &ApduCommand<'_>) -> ApduResponse {
+@@ -60,9 +51,13 @@ pub fn handle(state: &mut ScHsmState, cmd: &ApduCommand<'_>) -> ApduResponse {
      }
  
      match cmd.p1 {
@@ -5559,8 +5789,12 @@ index 15d2157..d70a52d 100644
 +
          // P1=0x00: reset counter only (no new PIN)
          0x00 => {
-             state.pin_retry_count = 3;
-@@ -74,10 +69,20 @@ pub fn handle(state: &mut ScHsmState, cmd: &ApduCommand<'_>) -> ApduResponse {
+-            state.pin_retry_count = 3;
++            state.pin_retry_count = state.pin_limit;
+             state.pin_verified = false;
+             state.session_pin = None; // stood in for the old PIN
+             ApduResponse::ok(&[])
+@@ -74,11 +69,21 @@ pub fn handle(state: &mut ScHsmState, cmd: &ApduCommand<'_>) -> ApduResponse {
              if new_pin.len() < super::verify::MIN_PIN_LEN || new_pin.len() > 16 {
                  return ApduResponse::err(SW_WRONG_LENGTH);
              }
@@ -5568,12 +5802,13 @@ index 15d2157..d70a52d 100644
 -            let new_salt = gen_salt();
 -            state.user_pin_salt = new_salt;
 -            state.user_pin_hash = Some(hash_pin_pbkdf2(new_pin, &new_salt));
+-            state.pin_retry_count = 3;
 +            let salt = vault::new_salt(state.chip_bound());
 +            let hash = if state.chip_bound() {
 +                let Some(secret) = &state.vault.secret else {
 +                    return ApduResponse::err(SW_SECURITY_STATUS);
 +                };
-+                if let Err(sw) = vault::seal(Gate::User, new_pin, 3, secret) {
++                if let Err(sw) = vault::seal(Gate::User, new_pin, state.pin_limit, secret) {
 +                    return ApduResponse::err(sw);
 +                }
 +                vault::check_value(secret, Gate::User, &salt)
@@ -5582,9 +5817,10 @@ index 15d2157..d70a52d 100644
 +            };
 +            state.user_pin_salt = salt;
 +            state.user_pin_hash = Some(hash);
-             state.pin_retry_count = 3;
++            state.pin_retry_count = state.pin_limit;
              state.pin_verified = false;
              state.session_pin = None; // stood in for the old PIN
+             ApduResponse::ok(&[])
 diff --git a/firmware/src/protocol/sc_hsm/commands/sign.rs b/firmware/src/protocol/sc_hsm/commands/sign.rs
 index 2eb4e0f..ebc78cc 100644
 --- a/firmware/src/protocol/sc_hsm/commands/sign.rs
@@ -5700,7 +5936,7 @@ index 2eb4e0f..ebc78cc 100644
 +    }
 +}
 diff --git a/firmware/src/protocol/sc_hsm/commands/verify.rs b/firmware/src/protocol/sc_hsm/commands/verify.rs
-index f45add1..9e2e818 100644
+index f45add1..f6e44f3 100644
 --- a/firmware/src/protocol/sc_hsm/commands/verify.rs
 +++ b/firmware/src/protocol/sc_hsm/commands/verify.rs
 @@ -16,8 +16,10 @@ use pico2hsm_core::apdu::{
@@ -5772,7 +6008,7 @@ index f45add1..9e2e818 100644
 +                Check::Right(secret) => {
 +                    state.vault.secret = secret;
 +                    state.pin_verified = true;
-+                    state.pin_retry_count = 3;
++                    state.pin_retry_count = state.pin_limit;
 +                    ApduResponse::ok(&[])
 +                }
 +                Check::Wrong(left) => {
@@ -6262,7 +6498,7 @@ index 0000000..12773f4
 +    assert_eq!(extras(&mut hsm, &mut store, 0x48, 0, &[]).0, 0x6D00);
 +}
 diff --git a/firmware/src/protocol/sc_hsm/mod.rs b/firmware/src/protocol/sc_hsm/mod.rs
-index e89792a..797cc15 100644
+index e89792a..ff57653 100644
 --- a/firmware/src/protocol/sc_hsm/mod.rs
 +++ b/firmware/src/protocol/sc_hsm/mod.rs
 @@ -31,6 +31,7 @@ use pico2hsm_core::{
@@ -6273,7 +6509,27 @@ index e89792a..797cc15 100644
  use crate::security::dkek::DkekManager;
  use crate::storage::retry_counter::{self, CounterState, Credential, RetryCounterBackend};
  use crate::storage::{SoPin, SoPinHome};
-@@ -609,6 +610,17 @@ pub struct ScHsmState {
+@@ -107,6 +108,10 @@ impl RetryCounter {
+     const ALL: [Self; 3] = [Self::UserPin, Self::SoPin, Self::Puk];
+ }
+ 
++/// Wrong user PINs in a row, unless INITIALIZE says otherwise.
++const DEFAULT_PIN_LIMIT: u8 = 3;
++const PIN_LIMIT_MARK: u8 = 0x40;
++
+ /// A command that changes SC-HSM's objects, numbered by the Lamport
+ /// counter (see `ScHsm::numbered_change`).
+ #[derive(Clone, Copy, Debug)]
+@@ -493,6 +498,8 @@ pub struct ScHsmState {
+     pub so_pin_verified: bool,
+     /// Remaining User PIN retry attempts (0 = blocked).
+     pub pin_retry_count: u8,
++    /// Wrong user PINs in a row that are allowed, from INITIALIZE (1-15).
++    pub pin_limit: u8,
+     /// Remaining SO-PIN retry attempts (0 = blocked).
+     pub so_pin_retry_count: u8,
+ 
+@@ -609,6 +616,17 @@ pub struct ScHsmState {
      /// end, by INITIALIZE, and by the certificate it allows (single use).
      pub exchanged_peer: Option<[u8; 65]>,
  
@@ -6291,7 +6547,7 @@ index e89792a..797cc15 100644
      /// In-memory EF file data cache.
      ///
      /// Core1's `FlashQueueKeyStore::fetch_key()` always returns `Ok(None)` —
-@@ -619,6 +631,9 @@ pub struct ScHsmState {
+@@ -619,6 +637,9 @@ pub struct ScHsmState {
      /// Populated by: `write_data::write_at_offset` (on write), and
      /// `load_keys_from_store` (on USB reconnect from flash).
      pub ef_cache: Vec<EfCacheEntry, 16>,
@@ -6301,7 +6557,15 @@ index e89792a..797cc15 100644
  }
  
  impl Default for ScHsmState {
-@@ -669,8 +684,41 @@ impl ScHsmState {
+@@ -634,6 +655,7 @@ impl ScHsmState {
+             pin_verified: false,
+             so_pin_verified: false,
+             pin_retry_count: 3,
++            pin_limit: DEFAULT_PIN_LIMIT,
+             so_pin_retry_count: 5,
+             current_key_id: None,
+             current_algo: None,
+@@ -669,8 +691,41 @@ impl ScHsmState {
              domain: None,
              pinned_peer: None,
              exchanged_peer: None,
@@ -6326,10 +6590,10 @@ index e89792a..797cc15 100644
 +    pub fn lock_vault(&mut self) {
 +        if self.vault.secret.take().is_none() || !self.dkek.is_ready() {
 +            return;
-+        }
+         }
 +        if let Ok(kcv) = self.dkek.compute_kcv() {
 +            self.vault.dkek = Some((self.dkek.shares_total(), kcv));
-         }
++        }
 +        self.dkek.clear();
 +        self.domain = None;
 +    }
@@ -6343,7 +6607,15 @@ index e89792a..797cc15 100644
      }
  
      /// Initialise an `ScHsmState` directly into a destination pointer,
-@@ -723,7 +771,14 @@ impl ScHsmState {
+@@ -687,6 +742,7 @@ impl ScHsmState {
+             addr_of_mut!((*dest).pin_verified).write(false);
+             addr_of_mut!((*dest).so_pin_verified).write(false);
+             addr_of_mut!((*dest).pin_retry_count).write(3);
++            addr_of_mut!((*dest).pin_limit).write(DEFAULT_PIN_LIMIT);
+             addr_of_mut!((*dest).so_pin_retry_count).write(5);
+             addr_of_mut!((*dest).current_key_id).write(None);
+             addr_of_mut!((*dest).current_algo).write(None);
+@@ -723,7 +779,14 @@ impl ScHsmState {
              addr_of_mut!((*dest).domain).write(None);
              addr_of_mut!((*dest).pinned_peer).write(None);
              addr_of_mut!((*dest).exchanged_peer).write(None);
@@ -6358,7 +6630,7 @@ index e89792a..797cc15 100644
          }
      }
  
-@@ -822,6 +877,37 @@ impl ScHsm {
+@@ -822,6 +885,37 @@ impl ScHsm {
          if let Err(resp) = Self::validate_cla(cmd) {
              return resp;
          }
@@ -6396,7 +6668,7 @@ index e89792a..797cc15 100644
          match RetryCounter::spent_by(cmd, &self.state) {
              Some(counter) => self.with_persisted_attempt(counter, cmd, store),
              None => self.route_with_store(cmd, store),
-@@ -911,14 +997,15 @@ impl ScHsm {
+@@ -911,14 +1005,15 @@ impl ScHsm {
          match change {
              Change::Key { key_ref: Some(r) } => {
                  let local = KeyId::sc_hsm(0, r);
@@ -6416,7 +6688,7 @@ index e89792a..797cc15 100644
                  {
                      self.undo_create(store, local);
                      return ApduResponse::err(SW_MEMORY_FAILURE);
-@@ -1002,8 +1089,15 @@ impl ScHsm {
+@@ -1002,8 +1097,15 @@ impl ScHsm {
  
          let after = counter.get(&mut self.state);
          if resp.sw != SW_OK {
@@ -6434,7 +6706,40 @@ index e89792a..797cc15 100644
              }
              // The failure is on flash already.  Whatever else a failed
              // handler touched in RAM goes back to what flash holds.
-@@ -1569,12 +1663,26 @@ impl ScHsm {
+@@ -1234,7 +1336,8 @@ impl ScHsm {
+     ///   [130..146] puk_salt (16 bytes)
+     ///   [146]      0 (was puk_retry_count)
+     ///   [147]      initialized (1 = true, 0 = false)
+-    ///   [148]      reserved (0)
++    ///   [148]      0x40 | user PIN limit, or 0 for the usual limit of 3
++    ///              (once EXTERNAL AUTHENTICATE failures, below 0x40)
+     ///
+     /// The retry counters live in the retry-counter log
+     /// (`storage::retry_counter`).  Records from before it held them in
+@@ -1263,7 +1366,10 @@ impl ScHsm {
+         let _ = buf.extend_from_slice(&state.puk_salt);
+         let _ = buf.push(0);
+         let _ = buf.push(state.initialized as u8);
+-        let _ = buf.push(0); // reserved (was EXTERNAL AUTHENTICATE failures)
++        let _ = buf.push(match state.pin_limit {
++            DEFAULT_PIN_LIMIT => 0,
++            n => PIN_LIMIT_MARK | n,
++        });
+         buf
+     }
+ 
+@@ -1498,6 +1604,10 @@ impl ScHsm {
+         state.puk_hash = nonzero(b[98..130].try_into().unwrap_or([0u8; 32]));
+         state.puk_salt = b[130..146].try_into().unwrap_or([0u8; 16]);
+         state.initialized = b[147] != 0;
++        state.pin_limit = match b[148] & 0x0F {
++            n @ 1.. if b[148] & 0xF0 == PIN_LIMIT_MARK => n,
++            _ => DEFAULT_PIN_LIMIT,
++        };
+         state.creds_locked = false;
+         true
+     }
+@@ -1569,12 +1679,26 @@ impl ScHsm {
          );
          let _ = obj.private_key.extend_from_slice(dkek);
          let _ = obj.private_key.push(state.dkek.shares_total());
@@ -6461,7 +6766,7 @@ index e89792a..797cc15 100644
              let b = &obj.private_key;
              if let (Some(dkek), Some(&shares)) = (b.get(..32), b.get(32)) {
                  if let Ok(dkek) = <&[u8; 32]>::try_from(dkek) {
-@@ -2510,6 +2618,9 @@ pub(crate) mod policy_tests;
+@@ -2510,6 +2634,9 @@ pub(crate) mod policy_tests;
  #[cfg(test)]
  mod domain_tests;
  
@@ -6670,10 +6975,10 @@ index 0000000..709127a
 +}
 diff --git a/firmware/src/secure_chip/mod.rs b/firmware/src/secure_chip/mod.rs
 new file mode 100644
-index 0000000..77e24cd
+index 0000000..15ecf1a
 --- /dev/null
 +++ b/firmware/src/secure_chip/mod.rs
-@@ -0,0 +1,304 @@
+@@ -0,0 +1,318 @@
 +//! The one interface between the firmware and a secure chip.
 +//!
 +//! A backend (SE052F, a TPM 2.0, an MCX W72) implements [`SecureChip`], and
@@ -6735,6 +7040,15 @@ index 0000000..77e24cd
 +    Mock = 0xFF,
 +}
 +
++/// See [`SecureChip::room`].
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub struct Room {
++    /// PIN objects made so far.  They stay for the life of the chip.
++    pub used: u16,
++    /// Bytes free for more.
++    pub free: u32,
++}
++
 +pub trait SecureChip {
 +    fn kind(&self) -> Kind;
 +
@@ -6747,6 +7061,11 @@ index 0000000..77e24cd
 +    /// by INITIALIZE.
 +    fn make_ours(&mut self) -> Result<(), ChipError> {
 +        Ok(())
++    }
++
++    /// How much of the chip is used up, if it can say.
++    fn room(&mut self) -> Result<Option<Room>, ChipError> {
++        Ok(None)
 +    }
 +
 +    /// Fill `out` from the chip's generator.  The caller mixes it into its
@@ -6980,10 +7299,10 @@ index 0000000..77e24cd
 +}
 diff --git a/firmware/src/secure_chip/se05x/mod.rs b/firmware/src/secure_chip/se05x/mod.rs
 new file mode 100644
-index 0000000..366bf81
+index 0000000..f1d8f92
 --- /dev/null
 +++ b/firmware/src/secure_chip/se05x/mod.rs
-@@ -0,0 +1,658 @@
+@@ -0,0 +1,677 @@
 +//! The SE052F backend (NXP SE05x, applet 7.2).
 +//!
 +//! Written from NXP's Apache-2.0 "Plug & Trust" nano package and full
@@ -7083,6 +7402,7 @@ index 0000000..366bf81
 +const P1_COUNTER: u8 = 0x08;
 +const P2_CREATE_SESSION: u8 = 0x1B;
 +const P2_CLOSE_SESSION: u8 = 0x1C;
++const P2_MEMORY: u8 = 0x22;
 +const P2_LIST: u8 = 0x25;
 +const P2_EXISTS: u8 = 0x27;
 +const P2_DELETE: u8 = 0x28;
@@ -7509,6 +7829,24 @@ index 0000000..366bf81
 +        }
 +    }
 +
++    fn room(&mut self) -> Result<Option<Room>, ChipError> {
++        let mut used = 0;
++        for gate in [Gate::User, Gate::SecurityOfficer] {
++            // Numbers are never used twice, so the highest tells how many.
++            used += self.numbers(gate)?.user.map_or(0, |n| n + 1) as u16;
++        }
++        const PERSISTENT: u8 = 1;
++        let a = self
++            .send(Cmd::applet(MANAGE, 0, P2_MEMORY).tlv(TAG_1, &[PERSISTENT]))?
++            .ok()?;
++        // Four bytes on the SE052F, two on its relatives.
++        let free = match a.find(TAG_1)? {
++            v @ ([_, _] | [_, _, _, _]) => v.iter().fold(0, |n, b| n << 8 | u32::from(*b)),
++            _ => return Err(ChipError::Link),
++        };
++        Ok(Some(Room { used, free }))
++    }
++
 +    fn random(&mut self, out: &mut [u8]) -> Result<(), ChipError> {
 +        for part in out.chunks_mut(128) {
 +            let n = part.len() as u16;
@@ -7644,10 +7982,10 @@ index 0000000..366bf81
 +}
 diff --git a/firmware/src/secure_chip/se05x/model.rs b/firmware/src/secure_chip/se05x/model.rs
 new file mode 100644
-index 0000000..447e2d0
+index 0000000..cd18b11
 --- /dev/null
 +++ b/firmware/src/secure_chip/se05x/model.rs
-@@ -0,0 +1,876 @@
+@@ -0,0 +1,902 @@
 +//! A model of the SE052F, from the I2C wires up, for host tests: T=1,
 +//! SCP03, sessions, access rules and attempt counts, as far as the driver
 +//! uses them.
@@ -7707,6 +8045,8 @@ index 0000000..447e2d0
 +pub(crate) struct Model {
 +    pub keys: Keys,
 +    objects: BTreeMap<u32, Object>,
++    /// Bytes left; what an object takes is a guess.
++    pub free: u32,
 +    // From here on lost at reset.
 +    scp: Option<Scp>,
 +    in_key_domain: bool,
@@ -7748,6 +8088,7 @@ index 0000000..447e2d0
 +}
 +
 +type Sw = u16;
++const OBJECT: u32 = 60;
 +const NOT_MET: Sw = 0x6985;
 +const DENIED: Sw = 0x6986;
 +
@@ -7756,6 +8097,7 @@ index 0000000..447e2d0
 +        Model {
 +            keys: FACTORY_KEYS,
 +            objects: BTreeMap::new(),
++            free: 100_000,
 +            scp: None,
 +            in_key_domain: false,
 +            sessions: Vec::new(),
@@ -8082,6 +8424,7 @@ index 0000000..447e2d0
 +                let r = self.rand(id as usize);
 +                Ok(tlv(TAG_1, &r))
 +            }
++            [0x04, 0, 0x22] if id == 1 => Ok(tlv(TAG_1, &self.free.to_be_bytes())),
 +            [0x04, 0, 0x20] => Ok(tlv(TAG_1, &[7, 2, 22, 0x26, 0xF2, 1, 0])),
 +            [0x04, 0, 0x27] => Ok(tlv(TAG_1, &[2 - u8::from(self.objects.contains_key(&id))])),
 +            [0x02, 0, 0x25] => {
@@ -8125,6 +8468,7 @@ index 0000000..447e2d0
 +            [0x04, 0, 0x28] => {
 +                found(self, MAY_DELETE)?;
 +                self.objects.remove(&id);
++                self.free += OBJECT;
 +                Ok(Vec::new())
 +            }
 +            [0x01 | 0x41, kind, 0] => self.create(head[0], kind, id, d, who),
@@ -8253,6 +8597,7 @@ index 0000000..447e2d0
 +            P1_COUNTER => Value::Counter(0, num(TAG_2).unwrap() as usize),
 +            _ => return Err(0x6A80),
 +        };
++        self.free = self.free.checked_sub(OBJECT).ok_or(0x6A84u16)?;
 +        self.objects.insert(id, Object { value, rules });
 +        Ok(Vec::new())
 +    }
@@ -8419,6 +8764,20 @@ index 0000000..447e2d0
 +    }
 +}
 +
++/// A chip with no room left keeps what it has.
++#[test]
++fn a_full_chip_refuses_a_new_pin_and_keeps_the_old_one() {
++    let mut c = chip();
++    c.seal(USER, &P, 3, &[7; 32]).unwrap();
++    assert_eq!(c.room().unwrap().unwrap().used, 1);
++    for free in [0, OBJECT] {
++        c.bus.free = free;
++        assert_eq!(c.seal(USER, &Q, 3, &[8; 32]), Err(ChipError::Refused));
++        restart(&mut c);
++        assert_eq!(*c.open(USER, &P).unwrap(), [7; 32]);
++    }
++}
++
 +/// A power cut never gives a free attempt, and never looks like a wrong PIN.
 +#[test]
 +fn a_cut_during_open_costs_at_most_an_attempt() {
@@ -8522,7 +8881,12 @@ index 0000000..447e2d0
 +    vault::install(Box::leak(Box::new(chip())), Zeroizing::new([3; 32]));
 +    vault_tests::life();
 +    // INITIALIZE gave the chip the board's own keys.
-+    assert_eq!(vault::status(true), [Mode::Protected as u8, 1, 1]);
++    let s = vault::status(true);
++    assert_eq!(s[..3], [Mode::Protected as u8, 1, 1]);
++    // The PINs that `life` has set: 4 of the user's, 3 of the officer's.
++    assert_eq!(s[3..5], [0, 7]);
++    // The current two secrets are there as well.
++    assert_eq!(s[5..], (100_000 - 9 * OBJECT).to_be_bytes());
 +}
 diff --git a/firmware/src/secure_chip/se05x/scp03.rs b/firmware/src/secure_chip/se05x/scp03.rs
 new file mode 100644
@@ -8908,10 +9272,10 @@ index 0000000..9dadab6
 +}
 diff --git a/firmware/src/secure_chip/vault.rs b/firmware/src/secure_chip/vault.rs
 new file mode 100644
-index 0000000..66baeab
+index 0000000..1c1ed89
 --- /dev/null
 +++ b/firmware/src/secure_chip/vault.rs
-@@ -0,0 +1,433 @@
+@@ -0,0 +1,457 @@
 +//! What the firmware does with the secure chip: the SC-HSM PINs, and a
 +//! storage secret that only the right PIN brings out.
 +//!
@@ -8942,7 +9306,7 @@ index 0000000..66baeab
 +    Aes256Gcm, Nonce, Tag,
 +};
 +use hmac::{Hmac, Mac};
-+use pico2hsm_core::apdu::SW_AUTH_BLOCKED;
++use pico2hsm_core::apdu::{SW_AUTH_BLOCKED, SW_WRONG_DATA};
 +use pico2hsm_core::error::{CryptoError, HsmError};
 +use pico2hsm_core::key::{AppletId, KeyId};
 +use rand_core::RngCore;
@@ -9046,13 +9410,30 @@ index 0000000..66baeab
 +    with(|f| f.chip.random(out))
 +}
 +
-+/// EXTRAS 6A: `[mode, kind, link keys are this board's own]`.  The last two
-+/// are zero if no chip answers.
-+pub fn status(set_up: bool) -> [u8; 3] {
-+    let found = random(&mut [0; 8])
-+        .and_then(|()| with(|f| Ok([f.chip.kind() as u8, u8::from(f.chip.is_ours())])));
-+    let [kind, ours] = found.unwrap_or_default();
-+    [mode(found.is_ok(), set_up) as u8, kind, ours]
++/// Whether a chip answers now.
++pub fn answers() -> bool {
++    BOARD_HAS_CHIP && random(&mut [0; 8]).is_ok()
++}
++
++/// EXTRAS 6A: `[mode, kind, link keys are this board's own]`, then the chip's
++/// [`Room`]: PIN objects used so far (2 bytes) and free memory (4 bytes, all
++/// FF if not known).  After the mode all are zero if no chip answers.
++pub fn status(set_up: bool) -> [u8; 9] {
++    let mut out = [0u8; 9];
++    let found = answers();
++    out[0] = mode(found, set_up) as u8;
++    if found {
++        let _ = with(|f| {
++            out[1..3].copy_from_slice(&[f.chip.kind() as u8, u8::from(f.chip.is_ours())]);
++            out[5..].fill(0xFF);
++            if let Some(room) = f.chip.room()? {
++                out[3..5].copy_from_slice(&room.used.to_be_bytes());
++                out[5..].copy_from_slice(&room.free.to_be_bytes());
++            }
++            Ok(())
++        });
++    }
++    out
 +}
 +
 +// ─── PINs ────────────────────────────────────────────────────────────────────
@@ -9154,17 +9535,24 @@ index 0000000..66baeab
 +/// For INITIALIZE: a new storage secret, or `None` on a board where no chip
 +/// has answered since it started (which [`status`] then reports).  A chip
 +/// that did answer and now doesn't is an error, never a way into reduced
-+/// mode.  A new chip gets this board's link keys here.
-+pub fn new_secret() -> Result<Option<Secret>, u16> {
++/// mode; with `require-secure-chip` so is one that never did.  `has_puk`: a
++/// chip takes none, and says so before anything changes.  A new chip gets
++/// this board's link keys here, **for good**.
++pub fn new_secret(has_puk: bool) -> Result<Option<Secret>, u16> {
 +    if !BOARD_HAS_CHIP {
 +        return Ok(None);
 +    }
 +    if random(&mut [0; 8]).is_err() {
-+        return if slot::with(|s| s.as_ref().is_some_and(|f| f.answered)) {
++        return if cfg!(feature = "require-secure-chip")
++            || slot::with(|s| s.as_ref().is_some_and(|f| f.answered))
++        {
 +            Err(SW_CHIP)
 +        } else {
 +            Ok(None)
 +        };
++    }
++    if has_puk {
++        return Err(SW_WRONG_DATA);
 +    }
 +    with(|f| f.chip.make_ours()).map_err(|_| SW_CHIP)?;
 +    let mut s = Secret::default();
@@ -9347,10 +9735,10 @@ index 0000000..66baeab
 +}
 diff --git a/firmware/src/secure_chip/vault_tests.rs b/firmware/src/secure_chip/vault_tests.rs
 new file mode 100644
-index 0000000..bfeb981
+index 0000000..ba56484
 --- /dev/null
 +++ b/firmware/src/secure_chip/vault_tests.rs
-@@ -0,0 +1,384 @@
+@@ -0,0 +1,468 @@
 +//! The device with a secure chip, APDUs in, as a user meets it.
 +
 +extern crate std;
@@ -9368,10 +9756,11 @@ index 0000000..bfeb981
 +const SO: &[u8] = b"57621880";
 +const USER: &[u8] = b"648219";
 +const NEW: &[u8] = b"135792";
++const NEW_SO: &[u8] = b"11223344";
 +
 +/// A chip the test keeps a hand on.  `.1`: calls it still answers.
 +#[derive(Clone, Default)]
-+struct Shared(Arc<Mutex<(mock::Mock, usize)>>);
++struct Shared(Arc<Mutex<(mock::Mock, usize, u32)>>);
 +
 +impl Shared {
 +    fn ask<R>(
@@ -9388,6 +9777,10 @@ index 0000000..bfeb981
 +    fn answers(&self, calls: usize) {
 +        self.0.lock().unwrap().1 = calls;
 +    }
++    /// How often it was asked for this board's link keys.
++    fn taken_over(&self) -> u32 {
++        self.0.lock().unwrap().2
++    }
 +    fn fitted() -> Self {
 +        let c = Self::default();
 +        c.silent(false);
@@ -9399,6 +9792,10 @@ index 0000000..bfeb981
 +impl SecureChip for Shared {
 +    fn kind(&self) -> Kind {
 +        Kind::Mock
++    }
++    fn make_ours(&mut self) -> Result<(), ChipError> {
++        self.0.lock().unwrap().2 += 1;
++        Ok(())
 +    }
 +    fn random(&mut self, out: &mut [u8]) -> Result<(), ChipError> {
 +        self.ask(|c| c.random(out))
@@ -9496,7 +9893,7 @@ index 0000000..bfeb981
 +    }
 +    fn mode(&mut self) -> u8 {
 +        let (sw, r) = self.send(0x54, 0x6A, 0, &[]);
-+        assert_eq!((sw, r.len()), (0x9000, 3));
++        assert_eq!((sw, r.len()), (0x9000, 9));
 +        r[0]
 +    }
 +    fn stored(&mut self, key_ref: u8) -> usize {
@@ -9563,6 +9960,81 @@ index 0000000..bfeb981
 +    life();
 +}
 +
++/// `require-secure-chip`: a board for somebody else is never set up without.
++#[cfg(feature = "require-secure-chip")]
++#[test]
++fn a_board_that_needs_a_chip_refuses_to_go_without() {
++    vault::remove();
++    let mut d = Device::new();
++    assert_eq!(d.init(SO, USER), vault::SW_CHIP);
++    assert_eq!(d.mode(), Mode::Reduced as u8);
++    Shared::fitted();
++    d.replug();
++    assert_eq!(d.init(SO, USER), 0x9000);
++    assert_eq!(d.mode(), Mode::Protected as u8);
++}
++
++/// An INITIALIZE that is refused changes nothing, least of all the link keys.
++#[test]
++fn a_refused_initialize_leaves_the_chip_alone() {
++    let chip = Shared::fitted();
++    let mut d = Device::new();
++    let init = |so: &[u8]| [&[0x82, 8], so, &[0x81, 6], USER, &[0x93, 8], &[0x31; 8]].concat();
++    assert_eq!(d.send(0x50, 0, 0, &init(SO)).0, 0x6A80);
++    assert_eq!(chip.taken_over(), 0);
++    assert_eq!(d.mode(), Mode::Unused as u8);
++    assert_eq!(d.init(SO, USER), 0x9000);
++    assert_eq!(chip.taken_over(), 1);
++    // On a board in use neither does it cost the officer an attempt.
++    for _ in 0..8 {
++        assert_eq!(d.send(0x50, 0, 0, &init(SO)).0, 0x6A80);
++        assert_eq!(d.send(0x50, 0, 0, &init(NEW_SO)).0, 0x6A80);
++    }
++    assert_eq!(chip.taken_over(), 1);
++    d.replug();
++    assert_eq!((d.user(USER), d.so(SO)), (0x9000, 0x9000));
++}
++
++/// The limit INITIALIZE was given holds from then on, chip or no chip.
++#[test]
++fn a_pin_limit_holds() {
++    for fitted in [true, false] {
++        for limit in [1u8, 2, 3, 7, 15] {
++            if fitted {
++                Shared::fitted();
++            } else if cfg!(feature = "require-secure-chip") {
++                continue;
++            } else {
++                vault::remove();
++            }
++            let mut d = Device::new();
++            let init = [&[0x82, 8], SO, &[0x81, 6], USER, &[0x91, 1, limit]].concat();
++            assert_eq!(d.send(0x50, 0, 0, &init).0, 0x9000);
++            let wrong = |d: &mut Device, pin: &[u8]| {
++                for left in (1..limit).rev() {
++                    assert_eq!(d.user(b"000000"), 0x63C0 | u16::from(left));
++                }
++                d.replug();
++                assert_eq!(d.user(pin), 0x9000);
++                assert_eq!(d.user(&[]), 0x63C0 | u16::from(limit));
++            };
++            wrong(&mut d, USER);
++            wrong(&mut d, USER);
++            assert_eq!(d.change(0x81, USER, NEW), 0x9000);
++            wrong(&mut d, NEW);
++            for _ in 0..limit {
++                d.user(USER);
++            }
++            assert_eq!(d.user(NEW), 0x6983);
++            assert_eq!(d.so(SO), 0x9000);
++            assert_eq!(d.send(0x2C, 2, 0x81, USER).0, 0x9000);
++            d.replug();
++            wrong(&mut d, USER);
++        }
++    }
++}
++
++#[cfg(not(feature = "require-secure-chip"))]
 +#[test]
 +fn without_a_chip_it_works_and_says_so() {
 +    vault::remove();
@@ -13465,6 +13937,2654 @@ index a3bcb29..fb97a39 100644
          }
      }
  }
+diff --git a/pkcs11/.cargo/config.toml b/pkcs11/.cargo/config.toml
+new file mode 100644
+index 0000000..fc5a238
+--- /dev/null
++++ b/pkcs11/.cargo/config.toml
+@@ -0,0 +1,3 @@
++# The repository builds for the board by default; this is for the PC.
++[build]
++target = "host-tuple"
+diff --git a/pkcs11/.gitignore b/pkcs11/.gitignore
+new file mode 100644
+index 0000000..2f7896d
+--- /dev/null
++++ b/pkcs11/.gitignore
+@@ -0,0 +1 @@
++target/
+diff --git a/pkcs11/Cargo.lock b/pkcs11/Cargo.lock
+new file mode 100644
+index 0000000..d6f8c15
+--- /dev/null
++++ b/pkcs11/Cargo.lock
+@@ -0,0 +1,216 @@
++# This file is automatically @generated by Cargo.
++# It is not intended for manual editing.
++version = 3
++
++[[package]]
++name = "bitflags"
++version = "2.13.3"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "3b5a669bcc736fea33ebf6dd91582933f8a3a409fec6b08e0a36d401736a86a6"
++
++[[package]]
++name = "block-buffer"
++version = "0.10.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "3078c7629b62d3f0439517fa394996acacc5cbc91c5a20d8c658e77abd503a71"
++dependencies = [
++ "generic-array",
++]
++
++[[package]]
++name = "cc"
++version = "1.16.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "7739e4728d64ba8d226aaa7b43327ae0f9c96845bd55e846e2611132900b3be4"
++dependencies = [
++ "find-msvc-tools",
++ "shlex",
++]
++
++[[package]]
++name = "cfg-if"
++version = "1.0.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
++
++[[package]]
++name = "cpufeatures"
++version = "0.2.17"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "59ed5838eebb26a2bb2e58f6d5b5316989ae9d08bab10e0e6d103e656d1b0280"
++dependencies = [
++ "libc",
++]
++
++[[package]]
++name = "crypto-common"
++version = "0.1.7"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "78c8292055d1c1df0cce5d180393dc8cce0abec0a7102adb6c7b1eef6016d60a"
++dependencies = [
++ "generic-array",
++ "typenum",
++]
++
++[[package]]
++name = "cryptoki-sys"
++version = "0.5.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f1fd850498411e4057f1cba79e6e2bc7cbe960544c1046ab46d4685c403a1121"
++dependencies = [
++ "libloading",
++]
++
++[[package]]
++name = "digest"
++version = "0.10.7"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "9ed9a281f7bc9b7576e61468ba615a66a5c8cfdff42420a70aa82701a3b1e292"
++dependencies = [
++ "block-buffer",
++ "crypto-common",
++]
++
++[[package]]
++name = "find-msvc-tools"
++version = "0.1.18"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
++
++[[package]]
++name = "generic-array"
++version = "0.14.7"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "85649ca51fd72272d7821adaf274ad91c288277713d9c18820d8499a7ff69e9a"
++dependencies = [
++ "typenum",
++ "version_check",
++]
++
++[[package]]
++name = "keccak"
++version = "0.1.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "cb26cec98cce3a3d96cbb7bced3c4b16e3d13f27ec56dbd62cbc8f39cfb9d653"
++dependencies = [
++ "cpufeatures",
++]
++
++[[package]]
++name = "libc"
++version = "0.2.192"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
++
++[[package]]
++name = "libloading"
++version = "0.8.9"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "d7c4b02199fee7c5d21a5ae7d8cfa79a6ef5bb2fc834d6e9058e89c825efdc55"
++dependencies = [
++ "cfg-if",
++ "windows-link",
++]
++
++[[package]]
++name = "pcsc"
++version = "2.9.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "7dd833ecf8967e65934c49d3521a175929839bf6d0e497f3bd0d3a2ca08943da"
++dependencies = [
++ "bitflags",
++ "pcsc-sys",
++]
++
++[[package]]
++name = "pcsc-sys"
++version = "1.3.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e14ef017e15d2e5592a9e39a346c1dbaea5120bab7ed7106b210ef58ebd97003"
++dependencies = [
++ "pkg-config",
++]
++
++[[package]]
++name = "pico2hsm-pkcs11"
++version = "0.1.0"
++dependencies = [
++ "cryptoki-sys",
++ "pcsc",
++ "pico2hsm-pqc",
++ "sha2",
++ "sha3",
++]
++
++[[package]]
++name = "pico2hsm-pqc"
++version = "0.1.0"
++dependencies = [
++ "cc",
++ "sha2",
++ "subtle",
++ "zeroize",
++]
++
++[[package]]
++name = "pkg-config"
++version = "0.3.34"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
++
++[[package]]
++name = "sha2"
++version = "0.10.9"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "a7507d819769d01a365ab707794a4084392c824f54a7a6a7862f8c3d0892b283"
++dependencies = [
++ "cfg-if",
++ "cpufeatures",
++ "digest",
++]
++
++[[package]]
++name = "sha3"
++version = "0.10.9"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "77fd7028345d415a4034cf8777cd4f8ab1851274233b45f84e3d955502d93874"
++dependencies = [
++ "digest",
++ "keccak",
++]
++
++[[package]]
++name = "shlex"
++version = "2.0.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
++
++[[package]]
++name = "subtle"
++version = "2.6.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
++
++[[package]]
++name = "typenum"
++version = "1.20.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
++
++[[package]]
++name = "version_check"
++version = "0.9.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
++
++[[package]]
++name = "windows-link"
++version = "0.2.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
++
++[[package]]
++name = "zeroize"
++version = "1.9.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "85ccff8a4805aba1eaa4cd4afcd49f7557dd2cf5fd79ffc37f8959466effc5aa"
+diff --git a/pkcs11/Cargo.toml b/pkcs11/Cargo.toml
+new file mode 100644
+index 0000000..5979f4a
+--- /dev/null
++++ b/pkcs11/Cargo.toml
+@@ -0,0 +1,30 @@
++# On its own, not in the firmware's workspace: PC software, with the
++# standard library and its own Cargo.lock.
++[package]
++name = "pico2hsm-pkcs11"
++version = "0.1.0"
++edition = "2021"
++rust-version = "1.77"
++license = "MIT"
++description = "PKCS#11 3.2 module for the ML-DSA-65 keys of a pico2hsm"
++
++[lib]
++name = "pico2hsm_pkcs11"
++crate-type = ["cdylib"]
++
++[dependencies]
++cryptoki-sys = "0.5"
++pcsc = "2.9"
++pico2hsm-pqc = { path = "../pqc" }
++sha2 = "0.10"
++sha3 = "0.10"
++
++[lints.rust]
++unsafe_op_in_unsafe_fn = "warn"
++
++[profile.release]
++lto = true
++codegen-units = 1
++strip = true
++
++[workspace]
+diff --git a/pkcs11/README.md b/pkcs11/README.md
+new file mode 100644
+index 0000000..5e8dde8
+--- /dev/null
++++ b/pkcs11/README.md
+@@ -0,0 +1,102 @@
++# PKCS#11 driver for the ML-DSA-65 keys
++
++`pico2hsm_pkcs11` lets standard software use the board's ML-DSA-65 signing
++keys: those in the main chip, and those in board version 4's W72. Written for
++running an issuing CA.
++
++| Keys | Driver |
++|---|---|
++| ML-DSA-65 | this one |
++| RSA, P-256, P-384 | OpenSC's `opensc-pkcs11`, as for any SmartCard-HSM |
++
++A separate driver, not a change to OpenSC: the ML-DSA commands are this
++project's own (`docs/SC_HSM_APDU_REFERENCE.md`), and OpenSC has no card driver
++with post-quantum keys to build on.
++
++## What stays on the board
++
++- The private key. The driver has no way to ask for it.
++- The user PIN check, with its limited attempts.
++- The press: a board with an APPROVE button waits for one press for **every**
++  signature, whatever software asks. A missed press gives
++  `CKR_FUNCTION_REJECTED`. `mldsa-ca.py touch --key N off` turns this off for
++  one key, with the SO-PIN and a press. An automatic CA needs that, and then
++  whoever controls the computer while it is logged in can sign.
++
++While a program is logged in it holds the board alone, so no other program can
++use its login. That also means `mldsa-ca.py` and OpenSC can't reach the board
++until it logs out or ends.
++
++## Build
++
++    cd pkcs11 && cargo build --release
++
++Needs `libpcsclite-dev` and `pcscd` on Linux. The result is
++`target/<your platform>/release/libpico2hsm_pkcs11.so`.
++
++## Use
++
++`$M` is that file's full path. The board must be initialised
++(`sc-hsm-tool --initialize`).
++
++Make a key, with OpenSC 0.27 or later:
++
++    pkcs11-tool --module $M --login --keypairgen --key-type ML-DSA-65 --id 02 --label issuing-ca
++
++The ID's first byte is the board's key number, the same as `mldsa-ca.py --key`
++(there in decimal).
++
++OpenSSL 3.5 or later with
++[pkcs11-provider](https://github.com/latchset/pkcs11-provider) 1.3, `$M` as its
++`pkcs11-module-path`:
++
++    openssl req -new -key "pkcs11:object=issuing-ca;type=private" -subj "/CN=Lab Issuing CA" -out i.csr
++    openssl x509 -req -in leaf.csr -CA i.pem -CAkey "pkcs11:object=issuing-ca;type=private" ...
++
++OpenBao 2.7 with its `kms-pkcs11` plugin 0.3 (a CA server; needs the login all
++the time, so the board is its alone):
++
++    # server configuration; the alias is written name=path
++    plugin "kms" "pkcs11" { command = "openbao-plugin-kms-pkcs11_linux_amd64_v1"  version = "v0.3.0"
++                            sha256sum = "..."  args = ["-alias=hsm=/path/libpico2hsm_pkcs11.so"] }
++
++    bao write sys/external-keys/configs/hsm plugin=pkcs11 lib=hsm slot=0 pin=-
++    bao write sys/external-keys/configs/hsm/keys/issuing label=issuing-ca
++    bao write -f sys/external-keys/configs/hsm/keys/issuing/grants/pki
++    bao secrets enable pki
++    bao write -field=csr pki/intermediate/generate/kms external_key_ref=hsm:issuing common_name="Lab Issuing CA"
++    # have the root sign it, then:
++    bao write pki/intermediate/set-signed certificate=@chain.pem
++
++`pin=-` reads the PIN from standard input. OpenBao then keeps it in its own
++encrypted storage.
++
++## Settings (environment)
++
++| Variable | Effect |
++|---|---|
++| `PICO2HSM_NEW_KEYS=w72` | new keys are made in the W72: no backup exists, at most four, and it must be paired |
++| `PICO2HSM_ALLOW_HASH=1` | new keys may sign a hash, for messages over 4,000 bytes; the board can't check what a hash stands for |
++| `PICO2HSM_PROMPT=0` / `1` | never / always say "press APPROVE" on standard error (default: only on a terminal) |
++
++## Limits
++
++- ML-DSA-65 only, "pure", with an empty context: what certificates use.
++- A key made without `PICO2HSM_ALLOW_HASH=1` signs up to 4,000 bytes. That is
++  enough for certificates, but a revocation list passes it at roughly 100
++  entries. Decide when making the key. W72 keys can never sign a hash.
++- Keys show only after login, since the board gives public keys only then.
++- No certificates are stored: one with ML-DSA is larger than a file on the
++  board can be. Keep them in files or in the CA software.
++- No PIN change, set-up or key import: use `sc-hsm-tool` and `mldsa-ca.py`.
++
++## Tests
++
++`cargo test`, and against a whole board without hardware:
++
++- `virtual_board` in `firmware/src/sim_tests.rs`: the firmware's code on the
++  PC, with a simulated W72, seen by pcscd as a smart card. Needs vsmartcard's
++  `vpcd`.
++- `tests/emulator_bridge.py`: the same for the real firmware image in the
++  emulator (no W72 there).
++- `tests/run.sh`: keys, signatures, refusals and a small CA against either.
+diff --git a/pkcs11/src/api.rs b/pkcs11/src/api.rs
+new file mode 100644
+index 0000000..e54d7e1
+--- /dev/null
++++ b/pkcs11/src/api.rs
+@@ -0,0 +1,1461 @@
++//! The PKCS#11 functions: slots, sessions, objects, signing.
++
++#![allow(non_snake_case)]
++
++use crate::card::{Device, MAX_MESSAGE};
++use crate::{table, Rv};
++use cryptoki_sys::*;
++use pico2hsm_pqc::mldsa::{self, PK_LEN, SIG_LEN};
++use sha2::{Digest, Sha256};
++use std::collections::BTreeMap;
++use std::ffi::{c_void, CString};
++use std::io::IsTerminal;
++use std::panic::{catch_unwind, AssertUnwindSafe};
++use std::sync::{Mutex, MutexGuard};
++
++const PK_SIZE: CK_ULONG = PK_LEN as CK_ULONG;
++/// AlgorithmIdentifier of ML-DSA-65 (RFC 9881: no parameters), as DER.
++const ALGORITHM: [u8; 13] = [
++    0x30, 0x0B, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03, 0x12,
++];
++
++// --- State -----------------------------------------------------------------
++
++struct Module {
++    /// A child of fork() must not go on with its parent's connection.
++    pid: u32,
++    pcsc: pcsc::Context,
++    slots: Vec<Slot>,
++    sessions: BTreeMap<CK_SESSION_HANDLE, Session>,
++    last_session: CK_SESSION_HANDLE,
++}
++
++/// A reader.  Slot ID = place in the list, for as long as the module lives.
++struct Slot {
++    reader: CString,
++    device: Option<Device>,
++    logged_in: bool,
++    keys: Vec<Key>,
++    /// Counts the keys seen, so that a handle is never used twice.
++    seen: CK_OBJECT_HANDLE,
++}
++
++/// One key pair: two PKCS#11 objects, with handles `handle` (private) and
++/// `handle + 1` (public).
++#[derive(Clone)]
++struct Key {
++    number: u8,
++    handle: CK_OBJECT_HANDLE,
++    public: Box<[u8; PK_LEN]>,
++    id: Vec<u8>,
++    label: String,
++}
++
++#[derive(Default)]
++struct Session {
++    slot: usize,
++    writable: bool,
++    found: Option<Vec<CK_OBJECT_HANDLE>>,
++    sign: Option<Operation>,
++    verify: Option<Operation>,
++}
++
++struct Operation {
++    key: Key,
++    data: Vec<u8>,
++    /// Update was called, so only Final may end it.
++    parts: bool,
++}
++
++static STATE: Mutex<Option<Module>> = Mutex::new(None);
++
++fn lock() -> MutexGuard<'static, Option<Module>> {
++    STATE.lock().unwrap_or_else(|e| e.into_inner())
++}
++
++/// Every call: no panic crosses into C, and no use before C_Initialize.
++fn call(f: impl FnOnce(&mut Module) -> Rv<()>) -> CK_RV {
++    guard(|| {
++        let mut state = lock();
++        match state.as_mut() {
++            Some(m) if m.pid == std::process::id() => f(m),
++            _ => Err(CKR_CRYPTOKI_NOT_INITIALIZED),
++        }
++    })
++}
++
++fn guard(f: impl FnOnce() -> Rv<()>) -> CK_RV {
++    match catch_unwind(AssertUnwindSafe(f)) {
++        Ok(Ok(())) => CKR_OK,
++        Ok(Err(e)) => e,
++        Err(_) => CKR_GENERAL_ERROR,
++    }
++}
++
++fn option(name: &str) -> Option<String> {
++    std::env::var(name).ok().filter(|v| !v.is_empty())
++}
++
++/// `PICO2HSM_PROMPT`: 1 or 0; without it, only for somebody at a terminal.
++fn tell_to_press() {
++    let show = match option("PICO2HSM_PROMPT").as_deref() {
++        Some("0") => false,
++        Some(_) => true,
++        None => std::io::stderr().is_terminal(),
++    };
++    if show {
++        eprintln!("press APPROVE on the device");
++    }
++}
++
++impl Module {
++    /// Add readers that appeared since the last look.
++    fn find_readers(&mut self) -> Rv<()> {
++        let mut buf = vec![0u8; 16384];
++        let names = match self.pcsc.list_readers(&mut buf) {
++            Ok(names) => names,
++            Err(pcsc::Error::NoReadersAvailable) => return Ok(()),
++            Err(_) => return Err(CKR_DEVICE_ERROR),
++        };
++        for name in names {
++            if !self.slots.iter().any(|s| *s.reader == *name) {
++                self.slots.push(Slot {
++                    reader: name.to_owned(),
++                    device: None,
++                    logged_in: false,
++                    keys: Vec::new(),
++                    seen: 0,
++                });
++            }
++        }
++        Ok(())
++    }
++
++    fn slot(&mut self, id: CK_SLOT_ID) -> Rv<&mut Slot> {
++        let i = usize::try_from(id).map_err(|_| CKR_SLOT_ID_INVALID)?;
++        self.slots.get_mut(i).ok_or(CKR_SLOT_ID_INVALID)
++    }
++
++    fn has_sessions(&self, slot: usize) -> bool {
++        self.sessions.values().any(|s| s.slot == slot)
++    }
++
++    /// Run `f` on the slot's device.  A device that went away takes its
++    /// sessions with it; one that forgot the login is logged out here too.
++    fn device<R>(&mut self, slot: usize, f: impl FnOnce(&mut Slot) -> Rv<R>) -> Rv<R> {
++        let s = &mut self.slots[slot];
++        if s.device.is_none() {
++            s.device = Some(Device::open(&self.pcsc, &s.reader)?);
++        }
++        let r = f(s);
++        match r {
++            Err(CKR_DEVICE_REMOVED) => {
++                s.forget();
++                s.device = None;
++                self.sessions.retain(|_, x| x.slot != slot);
++            }
++            Err(CKR_USER_NOT_LOGGED_IN) if s.logged_in => {
++                s.forget();
++                s.device = None; // connect and select again next time
++            }
++            _ => {}
++        }
++        r
++    }
++
++    /// Without a session there is no reason to hold the device.
++    fn release(&mut self, slot: usize) {
++        if !self.has_sessions(slot) {
++            let s = &mut self.slots[slot];
++            s.logout();
++            s.device = None;
++        }
++    }
++
++    fn session(&mut self, h: CK_SESSION_HANDLE) -> Rv<&mut Session> {
++        self.sessions.get_mut(&h).ok_or(CKR_SESSION_HANDLE_INVALID)
++    }
++
++    /// The session's slot and the key an object handle means.
++    fn object(&mut self, h: CK_SESSION_HANDLE, object: CK_OBJECT_HANDLE) -> Rv<(usize, Key)> {
++        let slot = self.session(h)?.slot;
++        let key = self.slots[slot]
++            .keys
++            .iter()
++            .find(|k| k.handle == object & !1)
++            .ok_or(CKR_OBJECT_HANDLE_INVALID)?;
++        Ok((slot, key.clone()))
++    }
++}
++
++impl Slot {
++    fn forget(&mut self) {
++        self.logged_in = false;
++        self.keys.clear();
++    }
++
++    fn logout(&mut self) {
++        if self.logged_in {
++            if let Some(d) = &mut self.device {
++                let _ = d.run(|c| c.select());
++                d.exclusive(false);
++            }
++        }
++        self.forget();
++    }
++
++    fn device(&mut self) -> Rv<&mut Device> {
++        self.device.as_mut().ok_or(CKR_DEVICE_REMOVED)
++    }
++
++    /// Bring `keys` up to date.  The device gives out public keys only after
++    /// a login, so before it there are no objects.
++    fn look(&mut self) -> Rv<()> {
++        if !self.logged_in {
++            return Ok(());
++        }
++        let known = std::mem::take(&mut self.keys);
++        let mut seen = self.seen;
++        let keys = self.device()?.run(|c| {
++            let mut keys = Vec::new();
++            for number in c.keys()? {
++                if let Some(k) = known.iter().find(|k| k.number == number) {
++                    keys.push(k.clone());
++                } else if let Some(public) = c.public_key(number)? {
++                    seen += 2;
++                    let (id, label) = c
++                        .read_name(number)
++                        .and_then(|f| parse_name(&f, &public))
++                        .unwrap_or_else(|| (vec![number], format!("ML-DSA key {number}")));
++                    keys.push(Key {
++                        number,
++                        handle: seen,
++                        public,
++                        id,
++                        label,
++                    });
++                }
++            }
++            Ok(keys)
++        });
++        self.seen = seen;
++        self.keys = keys?;
++        Ok(())
++    }
++}
++
++// --- The name file: "P2N1" | SHA-256 of the public key, 16 bytes | ID length
++// | ID | label.  The hash ties it to the key: after `mldsa-ca.py keygen` in
++// the same place, the old name no longer counts.
++
++const NAME_MAGIC: &[u8; 4] = b"P2N1";
++
++fn name_file(public: &[u8; PK_LEN], id: &[u8], label: &str) -> Rv<Vec<u8>> {
++    if id.is_empty() || id.len() > 64 || label.len() > 128 {
++        return Err(CKR_ATTRIBUTE_VALUE_INVALID);
++    }
++    let hash = Sha256::digest(public);
++    Ok([NAME_MAGIC, &hash[..16], &[id.len() as u8], id, label.as_bytes()].concat())
++}
++
++fn parse_name(file: &[u8], public: &[u8; PK_LEN]) -> Option<(Vec<u8>, String)> {
++    let rest = file.strip_prefix(NAME_MAGIC)?;
++    let rest = rest.strip_prefix(&Sha256::digest(public)[..16])?;
++    let (&n, rest) = rest.split_first()?;
++    let id = rest.get(..usize::from(n)).filter(|id| !id.is_empty())?;
++    let label = std::str::from_utf8(&rest[id.len()..]).ok()?;
++    Some((id.to_vec(), label.into()))
++}
++
++// --- C values --------------------------------------------------------------
++
++fn write<T>(p: *mut T, v: T) -> Rv<()> {
++    if p.is_null() {
++        return Err(CKR_ARGUMENTS_BAD);
++    }
++    // SAFETY: not null; PKCS#11 has the caller point it at a T.
++    unsafe { p.write(v) };
++    Ok(())
++}
++
++/// # Safety
++/// `p` points at `n` readable values, or `n` is 0.
++unsafe fn slice<'a, T>(p: *const T, n: CK_ULONG) -> Rv<&'a [T]> {
++    if n == 0 {
++        return Ok(&[]);
++    }
++    if p.is_null() {
++        return Err(CKR_ARGUMENTS_BAD);
++    }
++    let n = usize::try_from(n).map_err(|_| CKR_ARGUMENTS_BAD)?;
++    // SAFETY: by the caller's promise.
++    Ok(unsafe { std::slice::from_raw_parts(p, n) })
++}
++
++/// PKCS#11's way to return a list: its length alone when `out` is null, and
++/// CKR_BUFFER_TOO_SMALL with the length when it doesn't fit.
++fn give<T: Copy>(from: &[T], out: *mut T, len: *mut CK_ULONG) -> Rv<()> {
++    if len.is_null() {
++        return Err(CKR_ARGUMENTS_BAD);
++    }
++    // SAFETY: not null; the caller says how much room `out` has.
++    let room = unsafe { len.read() };
++    write(len, from.len() as CK_ULONG)?;
++    if out.is_null() {
++        return Ok(());
++    }
++    if (room as u128) < from.len() as u128 {
++        return Err(CKR_BUFFER_TOO_SMALL);
++    }
++    // SAFETY: `out` has room for that many.
++    unsafe { std::ptr::copy_nonoverlapping(from.as_ptr(), out, from.len()) };
++    Ok(())
++}
++
++/// Text in a fixed field, padded with spaces, cut between characters.
++fn text<const N: usize>(s: &str) -> [u8; N] {
++    let mut out = [b' '; N];
++    let mut n = s.len().min(N);
++    while !s.is_char_boundary(n) {
++        n -= 1;
++    }
++    out[..n].copy_from_slice(&s.as_bytes()[..n]);
++    out
++}
++
++fn number(v: CK_ULONG) -> Vec<u8> {
++    v.to_ne_bytes().to_vec()
++}
++
++fn flag(v: bool) -> Vec<u8> {
++    vec![if v { CK_TRUE } else { CK_FALSE }]
++}
++
++fn version(major: u8, minor: u8) -> CK_VERSION {
++    CK_VERSION { major, minor }
++}
++
++// --- Attributes ------------------------------------------------------------
++
++fn public_key_info(public: &[u8; PK_LEN]) -> Vec<u8> {
++    let bits = (PK_LEN + 1) as u16;
++    let all = ALGORITHM.len() as u16 + 4 + bits;
++    let mut d = vec![0x30, 0x82];
++    d.extend(all.to_be_bytes());
++    d.extend(ALGORITHM);
++    d.extend([0x03, 0x82]);
++    d.extend(bits.to_be_bytes());
++    d.push(0);
++    d.extend(public.iter());
++    d
++}
++
++/// The value of an attribute of one of a key's two objects.
++fn attribute(k: &Key, private: bool, t: CK_ATTRIBUTE_TYPE) -> Rv<Vec<u8>> {
++    let class = if private { CKO_PRIVATE_KEY } else { CKO_PUBLIC_KEY };
++    Ok(match t {
++        CKA_CLASS => number(class),
++        CKA_KEY_TYPE => number(CKK_ML_DSA),
++        CKA_PARAMETER_SET => number(CKP_ML_DSA_65 as CK_ULONG),
++        CKA_ID => k.id.clone(),
++        CKA_LABEL => k.label.clone().into_bytes(),
++        // Both objects need a login (see `Slot::look`).
++        CKA_TOKEN | CKA_PRIVATE | CKA_MODIFIABLE | CKA_DESTROYABLE => flag(true),
++        CKA_COPYABLE | CKA_DERIVE => flag(false),
++        // The device doesn't say where a key was made: it can come from a backup.
++        CKA_LOCAL => flag(false),
++        CKA_KEY_GEN_MECHANISM => number(CK_UNAVAILABLE_INFORMATION),
++        CKA_ALLOWED_MECHANISMS => number(CKM_ML_DSA),
++        CKA_PUBLIC_KEY_INFO => public_key_info(&k.public),
++        CKA_START_DATE | CKA_END_DATE | CKA_SUBJECT => Vec::new(),
++        CKA_VALUE | CKA_SEED if private => return Err(CKR_ATTRIBUTE_SENSITIVE),
++        CKA_VALUE => k.public.to_vec(),
++        CKA_SIGN | CKA_SENSITIVE | CKA_ALWAYS_SENSITIVE if private => flag(true),
++        CKA_SIGN_RECOVER | CKA_DECRYPT | CKA_UNWRAP | CKA_DECAPSULATE | CKA_EXTRACTABLE
++        | CKA_WRAP_WITH_TRUSTED | CKA_ALWAYS_AUTHENTICATE
++            if private =>
++        {
++            flag(false)
++        }
++        // A key of the main chip leaves it in an encrypted backup.
++        CKA_NEVER_EXTRACTABLE if private => flag(false),
++        CKA_VERIFY if !private => flag(true),
++        CKA_VERIFY_RECOVER | CKA_ENCRYPT | CKA_WRAP | CKA_ENCAPSULATE | CKA_TRUSTED
++            if !private =>
++        {
++            flag(false)
++        }
++        _ => return Err(CKR_ATTRIBUTE_TYPE_INVALID),
++    })
++}
++
++/// A template as (type, value) pairs.
++///
++/// # Safety
++/// `p` points at `n` attributes whose pointers and lengths are right.
++unsafe fn template<'a>(
++    p: *const CK_ATTRIBUTE,
++    n: CK_ULONG,
++) -> Rv<Vec<(CK_ATTRIBUTE_TYPE, &'a [u8])>> {
++    // SAFETY: by the caller's promise, here and below.
++    let list = unsafe { slice(p, n) }?;
++    list.iter()
++        .map(|a| Ok((a.type_, unsafe { slice(a.pValue.cast::<u8>(), a.ulValueLen) }?)))
++        .collect()
++}
++
++fn as_text(v: &[u8]) -> Rv<String> {
++    String::from_utf8(v.to_vec()).map_err(|_| CKR_ATTRIBUTE_VALUE_INVALID)
++}
++
++// --- General ---------------------------------------------------------------
++
++pub unsafe extern "C" fn C_Initialize(args: *mut c_void) -> CK_RV {
++    guard(|| {
++        if !args.is_null() {
++            // SAFETY: not null, so it is a CK_C_INITIALIZE_ARGS.
++            let a = unsafe { &*args.cast::<CK_C_INITIALIZE_ARGS>() };
++            if !a.pReserved.is_null() {
++                return Err(CKR_ARGUMENTS_BAD);
++            }
++        }
++        let mut state = lock();
++        let pid = std::process::id();
++        if state.as_ref().is_some_and(|m| m.pid == pid) {
++            return Err(CKR_CRYPTOKI_ALREADY_INITIALIZED);
++        }
++        // Closing what belongs to the parent of a fork() would close it
++        // for the parent too.
++        std::mem::forget(state.take());
++        let pcsc = pcsc::Context::establish(pcsc::Scope::User).map_err(|_| CKR_DEVICE_ERROR)?;
++        *state = Some(Module {
++            pid,
++            pcsc,
++            slots: Vec::new(),
++            sessions: BTreeMap::new(),
++            last_session: 0,
++        });
++        Ok(())
++    })
++}
++
++pub unsafe extern "C" fn C_Finalize(reserved: *mut c_void) -> CK_RV {
++    if !reserved.is_null() {
++        return CKR_ARGUMENTS_BAD;
++    }
++    guard(|| {
++        let mut state = lock();
++        match state.as_mut() {
++            Some(m) if m.pid == std::process::id() => {
++                m.sessions.clear();
++                m.slots.iter_mut().for_each(Slot::logout);
++                *state = None;
++                Ok(())
++            }
++            _ => Err(CKR_CRYPTOKI_NOT_INITIALIZED),
++        }
++    })
++}
++
++pub unsafe extern "C" fn C_GetInfo(info: *mut CK_INFO) -> CK_RV {
++    call(|_| {
++        write(
++            info,
++            CK_INFO {
++                cryptokiVersion: version(3, 2),
++                manufacturerID: text("pico2hsm"),
++                flags: 0,
++                libraryDescription: text("ML-DSA keys of a pico2hsm"),
++                libraryVersion: version(0, 1),
++            },
++        )
++    })
++}
++
++/// # Safety
++/// As PKCS#11 describes: `list` points at a pointer.
++#[no_mangle]
++pub unsafe extern "C" fn C_GetFunctionList(list: *mut *mut CK_FUNCTION_LIST) -> CK_RV {
++    guard(|| write(list, std::ptr::addr_of!(table::V2_40).cast_mut()))
++}
++
++const NAME: &[u8] = b"PKCS 11\0";
++
++fn interfaces() -> [CK_INTERFACE; 3] {
++    // Newest first: the first is what a caller gets who asks for any.
++    [
++        std::ptr::addr_of!(table::V3_2).cast::<c_void>(),
++        std::ptr::addr_of!(table::V3_0).cast(),
++        std::ptr::addr_of!(table::V2_40).cast(),
++    ]
++    .map(|p| CK_INTERFACE {
++        pInterfaceName: NAME.as_ptr().cast_mut(),
++        pFunctionList: p.cast_mut(),
++        flags: 0,
++    })
++}
++
++/// # Safety
++/// As PKCS#11 describes.
++#[no_mangle]
++pub unsafe extern "C" fn C_GetInterfaceList(
++    list: *mut CK_INTERFACE,
++    count: *mut CK_ULONG,
++) -> CK_RV {
++    guard(|| give(&interfaces(), list, count))
++}
++
++struct Interfaces([CK_INTERFACE; 3]);
++// SAFETY: they point only at constants.
++unsafe impl Send for Interfaces {}
++unsafe impl Sync for Interfaces {}
++static INTERFACES: std::sync::OnceLock<Interfaces> = std::sync::OnceLock::new();
++
++/// # Safety
++/// As PKCS#11 describes: `name` is null or ends with a 0, `wanted` is null
++/// or a version.
++#[no_mangle]
++pub unsafe extern "C" fn C_GetInterface(
++    name: *mut CK_UTF8CHAR,
++    wanted: *mut CK_VERSION,
++    out: *mut *mut CK_INTERFACE,
++    flags: CK_FLAGS,
++) -> CK_RV {
++    guard(|| {
++        // SAFETY: by the caller's promise.
++        let known = name.is_null()
++            || unsafe { std::ffi::CStr::from_ptr(name.cast()) }.to_bytes_with_nul() == NAME;
++        if !known || flags != 0 {
++            return Err(CKR_FUNCTION_FAILED);
++        }
++        let all = INTERFACES.get_or_init(|| Interfaces(interfaces()));
++        let found = all.0.iter().find(|i| {
++            // SAFETY: every table starts with its version; `wanted` as above.
++            wanted.is_null()
++                || unsafe {
++                    let v = &*i.pFunctionList.cast::<CK_VERSION>();
++                    (v.major, v.minor) == ((*wanted).major, (*wanted).minor)
++                }
++        });
++        let found = found.ok_or(CKR_FUNCTION_FAILED)?;
++        write(out, std::ptr::from_ref(found).cast_mut())
++    })
++}
++
++pub unsafe extern "C" fn C_GetFunctionStatus(_: CK_SESSION_HANDLE) -> CK_RV {
++    CKR_FUNCTION_NOT_PARALLEL
++}
++
++pub unsafe extern "C" fn C_CancelFunction(_: CK_SESSION_HANDLE) -> CK_RV {
++    CKR_FUNCTION_NOT_PARALLEL
++}
++
++// --- Slots and tokens ------------------------------------------------------
++
++pub unsafe extern "C" fn C_GetSlotList(
++    with_token: CK_BBOOL,
++    list: *mut CK_SLOT_ID,
++    count: *mut CK_ULONG,
++) -> CK_RV {
++    call(|m| {
++        if list.is_null() || m.slots.is_empty() {
++            m.find_readers()?;
++        }
++        let mut ids = Vec::new();
++        for i in 0..m.slots.len() {
++            // Busy counts as present: another program is logged in.
++            let present = !matches!(
++                m.device(i, |_| Ok(())),
++                Err(CKR_TOKEN_NOT_PRESENT | CKR_TOKEN_NOT_RECOGNIZED | CKR_DEVICE_REMOVED)
++            );
++            m.release(i);
++            if present || with_token == CK_FALSE {
++                ids.push(i as CK_SLOT_ID);
++            }
++        }
++        give(&ids, list, count)
++    })
++}
++
++pub unsafe extern "C" fn C_GetSlotInfo(id: CK_SLOT_ID, info: *mut CK_SLOT_INFO) -> CK_RV {
++    call(|m| {
++        let reader = m.slot(id)?.reader.to_string_lossy().into_owned();
++        let i = id as usize;
++        let absent = matches!(
++            m.device(i, |_| Ok(())),
++            Err(CKR_TOKEN_NOT_PRESENT | CKR_TOKEN_NOT_RECOGNIZED | CKR_DEVICE_REMOVED)
++        );
++        m.release(i);
++        write(
++            info,
++            CK_SLOT_INFO {
++                slotDescription: text(&reader),
++                manufacturerID: text("PC/SC"),
++                flags: CKF_HW_SLOT
++                    | CKF_REMOVABLE_DEVICE
++                    | if absent { 0 } else { CKF_TOKEN_PRESENT },
++                hardwareVersion: version(0, 0),
++                firmwareVersion: version(0, 0),
++            },
++        )
++    })
++}
++
++/// The board's serial number, which its USB name has in brackets.
++fn serial(reader: &str) -> &str {
++    let inside = reader.split(['(', ')', '[', ']']);
++    inside
++        .filter(|s| s.len() >= 8 && s.bytes().all(|b| b.is_ascii_hexdigit()))
++        .last()
++        .unwrap_or("0")
++}
++
++pub unsafe extern "C" fn C_GetTokenInfo(id: CK_SLOT_ID, info: *mut CK_TOKEN_INFO) -> CK_RV {
++    call(|m| {
++        let reader = m.slot(id)?.reader.to_string_lossy().into_owned();
++        let i = id as usize;
++        let open = m.sessions.values().filter(|s| s.slot == i).count();
++        let writable = m.sessions.values().filter(|s| s.slot == i && s.writable);
++        let writable = writable.count();
++        let r = m.device(i, |s| {
++            s.device()?.run(|c| Ok((c.label(), c.attempts()?)))
++        });
++        m.release(i);
++        let (label, attempts) = r?;
++        let mut flags = CKF_RNG | CKF_LOGIN_REQUIRED | CKF_TOKEN_INITIALIZED;
++        flags |= match attempts {
++            None => 0,
++            Some(0) => CKF_USER_PIN_INITIALIZED | CKF_USER_PIN_LOCKED,
++            Some(1) => CKF_USER_PIN_INITIALIZED | CKF_USER_PIN_FINAL_TRY,
++            Some(2) => CKF_USER_PIN_INITIALIZED | CKF_USER_PIN_COUNT_LOW,
++            Some(_) => CKF_USER_PIN_INITIALIZED,
++        };
++        let mut token: CK_TOKEN_INFO = CK_TOKEN_INFO {
++            label: text(label.as_deref().unwrap_or("pico2hsm")),
++            manufacturerID: text("pico2hsm"),
++            model: text("ML-DSA-65"),
++            flags,
++            ulMaxSessionCount: CK_EFFECTIVELY_INFINITE as CK_ULONG,
++            ulSessionCount: open as CK_ULONG,
++            ulMaxRwSessionCount: CK_EFFECTIVELY_INFINITE as CK_ULONG,
++            ulRwSessionCount: writable as CK_ULONG,
++            ulMaxPinLen: 16,
++            ulMinPinLen: 6,
++            ulTotalPublicMemory: CK_UNAVAILABLE_INFORMATION,
++            ulFreePublicMemory: CK_UNAVAILABLE_INFORMATION,
++            ulTotalPrivateMemory: CK_UNAVAILABLE_INFORMATION,
++            ulFreePrivateMemory: CK_UNAVAILABLE_INFORMATION,
++            hardwareVersion: version(0, 0),
++            firmwareVersion: version(0, 0),
++            ..Default::default()
++        };
++        let number: [u8; 16] = text(serial(&reader));
++        for (to, from) in token.serialNumber.iter_mut().zip(number) {
++            *to = from as _;
++        }
++        write(info, token)
++    })
++}
++
++pub unsafe extern "C" fn C_GetMechanismList(
++    id: CK_SLOT_ID,
++    list: *mut CK_MECHANISM_TYPE,
++    count: *mut CK_ULONG,
++) -> CK_RV {
++    call(|m| {
++        m.slot(id)?;
++        give(&[CKM_ML_DSA_KEY_PAIR_GEN, CKM_ML_DSA], list, count)
++    })
++}
++
++pub unsafe extern "C" fn C_GetMechanismInfo(
++    id: CK_SLOT_ID,
++    mechanism: CK_MECHANISM_TYPE,
++    info: *mut CK_MECHANISM_INFO,
++) -> CK_RV {
++    call(|m| {
++        m.slot(id)?;
++        let flags = match mechanism {
++            CKM_ML_DSA_KEY_PAIR_GEN => CKF_HW | CKF_GENERATE_KEY_PAIR,
++            CKM_ML_DSA => CKF_HW | CKF_SIGN | CKF_VERIFY,
++            _ => return Err(CKR_MECHANISM_INVALID),
++        };
++        write(
++            info,
++            CK_MECHANISM_INFO {
++                ulMinKeySize: PK_SIZE,
++                ulMaxKeySize: PK_SIZE,
++                flags,
++            },
++        )
++    })
++}
++
++// --- Sessions --------------------------------------------------------------
++
++pub unsafe extern "C" fn C_OpenSession(
++    id: CK_SLOT_ID,
++    flags: CK_FLAGS,
++    _app: *mut c_void,
++    _notify: CK_NOTIFY,
++    out: *mut CK_SESSION_HANDLE,
++) -> CK_RV {
++    call(|m| {
++        if flags & CKF_SERIAL_SESSION == 0 {
++            return Err(CKR_SESSION_PARALLEL_NOT_SUPPORTED);
++        }
++        m.slot(id)?;
++        let slot = id as usize;
++        m.device(slot, |_| Ok(()))?;
++        m.last_session += 1;
++        write(out, m.last_session)?;
++        let session = Session {
++            slot,
++            writable: flags & CKF_RW_SESSION != 0,
++            ..Default::default()
++        };
++        m.sessions.insert(m.last_session, session);
++        Ok(())
++    })
++}
++
++pub unsafe extern "C" fn C_CloseSession(h: CK_SESSION_HANDLE) -> CK_RV {
++    call(|m| {
++        let s = m.sessions.remove(&h).ok_or(CKR_SESSION_HANDLE_INVALID)?;
++        m.release(s.slot);
++        Ok(())
++    })
++}
++
++pub unsafe extern "C" fn C_CloseAllSessions(id: CK_SLOT_ID) -> CK_RV {
++    call(|m| {
++        m.slot(id)?;
++        m.sessions.retain(|_, s| s.slot != id as usize);
++        m.release(id as usize);
++        Ok(())
++    })
++}
++
++pub unsafe extern "C" fn C_GetSessionInfo(
++    h: CK_SESSION_HANDLE,
++    info: *mut CK_SESSION_INFO,
++) -> CK_RV {
++    call(|m| {
++        let (slot, writable) = {
++            let s = m.session(h)?;
++            (s.slot, s.writable)
++        };
++        let state = match (m.slots[slot].logged_in, writable) {
++            (false, false) => CKS_RO_PUBLIC_SESSION,
++            (false, true) => CKS_RW_PUBLIC_SESSION,
++            (true, false) => CKS_RO_USER_FUNCTIONS,
++            (true, true) => CKS_RW_USER_FUNCTIONS,
++        };
++        write(
++            info,
++            CK_SESSION_INFO {
++                slotID: slot as CK_SLOT_ID,
++                state,
++                flags: CKF_SERIAL_SESSION | if writable { CKF_RW_SESSION } else { 0 },
++                ulDeviceError: 0,
++            },
++        )
++    })
++}
++
++pub unsafe extern "C" fn C_SessionCancel(h: CK_SESSION_HANDLE, flags: CK_FLAGS) -> CK_RV {
++    call(|m| {
++        let s = m.session(h)?;
++        if flags & CKF_FIND_OBJECTS != 0 {
++            s.found = None;
++        }
++        if flags & CKF_SIGN != 0 {
++            s.sign = None;
++        }
++        if flags & CKF_VERIFY != 0 {
++            s.verify = None;
++        }
++        Ok(())
++    })
++}
++
++pub unsafe extern "C" fn C_Login(
++    h: CK_SESSION_HANDLE,
++    user: CK_USER_TYPE,
++    pin: *mut CK_UTF8CHAR,
++    len: CK_ULONG,
++) -> CK_RV {
++    call(|m| {
++        let slot = m.session(h)?.slot;
++        if user != CKU_USER {
++            // The security officer's work is sc-hsm-tool's and mldsa-ca.py's.
++            return Err(CKR_USER_TYPE_INVALID);
++        }
++        if m.slots[slot].logged_in {
++            return Err(CKR_USER_ALREADY_LOGGED_IN);
++        }
++        // SAFETY: the caller's PIN and its length.
++        let pin = unsafe { slice(pin, len) }?;
++        // The device would count a wrong length only as an error, but an
++        // empty PIN asks for the attempts left.
++        if !(6..=16).contains(&pin.len()) {
++            return Err(CKR_PIN_LEN_RANGE);
++        }
++        m.device(slot, |s| {
++            let d = s.device()?;
++            d.exclusive(true);
++            let r = d.run(|c| c.login(pin));
++            if r.is_err() {
++                d.exclusive(false);
++            }
++            r?;
++            s.logged_in = true;
++            Ok(())
++        })
++    })
++}
++
++pub unsafe extern "C" fn C_LoginUser(
++    h: CK_SESSION_HANDLE,
++    user: CK_USER_TYPE,
++    pin: *mut CK_UTF8CHAR,
++    len: CK_ULONG,
++    _name: *mut CK_UTF8CHAR,
++    name_len: CK_ULONG,
++) -> CK_RV {
++    if name_len != 0 {
++        return CKR_ARGUMENTS_BAD; // the device has one user
++    }
++    // SAFETY: the same arguments.
++    unsafe { C_Login(h, user, pin, len) }
++}
++
++pub unsafe extern "C" fn C_Logout(h: CK_SESSION_HANDLE) -> CK_RV {
++    call(|m| {
++        let slot = m.session(h)?.slot;
++        if !m.slots[slot].logged_in {
++            return Err(CKR_USER_NOT_LOGGED_IN);
++        }
++        m.slots[slot].logout();
++        for s in m.sessions.values_mut().filter(|s| s.slot == slot) {
++            (s.found, s.sign, s.verify) = (None, None, None);
++        }
++        Ok(())
++    })
++}
++
++// --- Objects ---------------------------------------------------------------
++
++pub unsafe extern "C" fn C_FindObjectsInit(
++    h: CK_SESSION_HANDLE,
++    attributes: *mut CK_ATTRIBUTE,
++    n: CK_ULONG,
++) -> CK_RV {
++    call(|m| {
++        let s = m.session(h)?;
++        if s.found.is_some() {
++            return Err(CKR_OPERATION_ACTIVE);
++        }
++        let slot = s.slot;
++        // SAFETY: the caller's template.
++        let wanted = unsafe { template(attributes, n) }?;
++        m.device(slot, Slot::look)?;
++        let mut found = Vec::new();
++        for k in &m.slots[slot].keys {
++            for private in [true, false] {
++                let fits = |&(t, v): &(_, &[u8])| attribute(k, private, t).is_ok_and(|x| x == v);
++                if wanted.iter().all(fits) {
++                    found.push(k.handle + CK_OBJECT_HANDLE::from(!private));
++                }
++            }
++        }
++        m.session(h)?.found = Some(found);
++        Ok(())
++    })
++}
++
++pub unsafe extern "C" fn C_FindObjects(
++    h: CK_SESSION_HANDLE,
++    out: *mut CK_OBJECT_HANDLE,
++    room: CK_ULONG,
++    count: *mut CK_ULONG,
++) -> CK_RV {
++    call(|m| {
++        let s = m.session(h)?;
++        let found = s.found.as_mut().ok_or(CKR_OPERATION_NOT_INITIALIZED)?;
++        if out.is_null() || count.is_null() {
++            return Err(CKR_ARGUMENTS_BAD);
++        }
++        let n = found.len().min(usize::try_from(room).unwrap_or(usize::MAX));
++        for (i, o) in found.drain(..n).enumerate() {
++            // SAFETY: `out` has room for `room` >= n handles.
++            unsafe { out.add(i).write(o) };
++        }
++        write(count, n as CK_ULONG)
++    })
++}
++
++pub unsafe extern "C" fn C_FindObjectsFinal(h: CK_SESSION_HANDLE) -> CK_RV {
++    call(|m| match m.session(h)?.found.take() {
++        Some(_) => Ok(()),
++        None => Err(CKR_OPERATION_NOT_INITIALIZED),
++    })
++}
++
++pub unsafe extern "C" fn C_GetAttributeValue(
++    h: CK_SESSION_HANDLE,
++    object: CK_OBJECT_HANDLE,
++    attributes: *mut CK_ATTRIBUTE,
++    n: CK_ULONG,
++) -> CK_RV {
++    call(|m| {
++        let (_, key) = m.object(h, object)?;
++        if attributes.is_null() {
++            return Err(CKR_ARGUMENTS_BAD);
++        }
++        // All that can be answered is, and the last trouble is reported.
++        let mut result = Ok(());
++        for i in 0..usize::try_from(n).map_err(|_| CKR_ARGUMENTS_BAD)? {
++            // SAFETY: the caller's template has n entries.
++            let a = unsafe { &mut *attributes.add(i) };
++            let r = attribute(&key, object & 1 == 0, a.type_)
++                .and_then(|v| give(&v, a.pValue.cast::<u8>(), &mut a.ulValueLen));
++            if let Err(e) = r {
++                a.ulValueLen = CK_UNAVAILABLE_INFORMATION;
++                result = Err(e);
++            }
++        }
++        result
++    })
++}
++
++/// Checks on a session that is to change something.
++fn may_write(m: &mut Module, h: CK_SESSION_HANDLE) -> Rv<usize> {
++    let s = m.session(h)?;
++    let (slot, writable) = (s.slot, s.writable);
++    if !m.slots[slot].logged_in {
++        return Err(CKR_USER_NOT_LOGGED_IN);
++    }
++    if !writable {
++        return Err(CKR_SESSION_READ_ONLY);
++    }
++    Ok(slot)
++}
++
++/// Only the ID and the label can change.
++pub unsafe extern "C" fn C_SetAttributeValue(
++    h: CK_SESSION_HANDLE,
++    object: CK_OBJECT_HANDLE,
++    attributes: *mut CK_ATTRIBUTE,
++    n: CK_ULONG,
++) -> CK_RV {
++    call(|m| {
++        let slot = may_write(m, h)?;
++        let (_, mut key) = m.object(h, object)?;
++        // SAFETY: the caller's template.
++        for (t, v) in unsafe { template(attributes, n) }? {
++            match t {
++                CKA_ID => key.id = v.to_vec(),
++                CKA_LABEL => key.label = as_text(v)?,
++                _ => return Err(CKR_ATTRIBUTE_READ_ONLY),
++            }
++        }
++        let file = name_file(&key.public, &key.id, &key.label)?;
++        m.device(slot, |s| {
++            s.device()?.run(|c| c.write_name(key.number, &file))?;
++            if let Some(k) = s.keys.iter_mut().find(|k| k.handle == key.handle) {
++                *k = key;
++            }
++            Ok(())
++        })
++    })
++}
++
++/// Erases the key on the device, for good.
++pub unsafe extern "C" fn C_DestroyObject(h: CK_SESSION_HANDLE, object: CK_OBJECT_HANDLE) -> CK_RV {
++    call(|m| {
++        let slot = may_write(m, h)?;
++        let (_, key) = m.object(h, object)?;
++        if object & 1 == 1 {
++            // The public key is not stored; it belongs to the private one.
++            return Err(CKR_ACTION_PROHIBITED);
++        }
++        m.device(slot, |s| {
++            s.device()?.run(|c| {
++                // Never erase a key that took this one's place.
++                match c.public_key(key.number)? {
++                    Some(p) if p == key.public => c.delete(key.number),
++                    _ => Err(CKR_OBJECT_HANDLE_INVALID),
++                }
++            })?;
++            s.keys.retain(|k| k.handle != key.handle);
++            Ok(())
++        })
++    })
++}
++
++/// What a new key's template may say, and the ID and label in it.
++fn new_key_template(list: &[(CK_ATTRIBUTE_TYPE, &[u8])], names: &mut Names) -> Rv<()> {
++    let yes = |v: &[u8]| match v {
++        [CK_FALSE] => Ok(false),
++        [_] => Ok(true),
++        _ => Err(CKR_ATTRIBUTE_VALUE_INVALID),
++    };
++    for &(t, v) in list {
++        let fits = match t {
++            CKA_ID => {
++                if !v.is_empty() {
++                    names.id = Some(v.to_vec());
++                }
++                true
++            }
++            CKA_LABEL => {
++                names.label = Some(as_text(v)?);
++                true
++            }
++            CKA_PARAMETER_SET => {
++                names.set = true;
++                v == number(CKP_ML_DSA_65 as CK_ULONG)
++            }
++            CKA_KEY_TYPE => v == number(CKK_ML_DSA),
++            CKA_TOKEN => {
++                names.token |= yes(v)?;
++                yes(v)?
++            }
++            CKA_SENSITIVE => yes(v)?,
++            CKA_EXTRACTABLE | CKA_DECRYPT | CKA_ENCRYPT | CKA_UNWRAP | CKA_WRAP | CKA_DERIVE
++            | CKA_ALWAYS_AUTHENTICATE => !yes(v)?,
++            // The rest has one value here and does no harm.
++            _ => true,
++        };
++        if !fits {
++            return Err(CKR_TEMPLATE_INCONSISTENT);
++        }
++    }
++    Ok(())
++}
++
++#[derive(Default)]
++struct Names {
++    id: Option<Vec<u8>>,
++    label: Option<String>,
++    token: bool,
++    set: bool,
++}
++
++pub unsafe extern "C" fn C_GenerateKeyPair(
++    h: CK_SESSION_HANDLE,
++    mechanism: *mut CK_MECHANISM,
++    public: *mut CK_ATTRIBUTE,
++    n_public: CK_ULONG,
++    private: *mut CK_ATTRIBUTE,
++    n_private: CK_ULONG,
++    out_public: *mut CK_OBJECT_HANDLE,
++    out_private: *mut CK_OBJECT_HANDLE,
++) -> CK_RV {
++    call(|m| {
++        let slot = may_write(m, h)?;
++        if mechanism.is_null() || out_public.is_null() || out_private.is_null() {
++            return Err(CKR_ARGUMENTS_BAD);
++        }
++        // SAFETY: not null; the caller's templates.
++        if unsafe { (*mechanism).mechanism } != CKM_ML_DSA_KEY_PAIR_GEN {
++            return Err(CKR_MECHANISM_INVALID);
++        }
++        let mut names = Names::default();
++        new_key_template(&unsafe { template(public, n_public) }?, &mut names)?;
++        new_key_template(&unsafe { template(private, n_private) }?, &mut names)?;
++        if !names.set {
++            return Err(CKR_TEMPLATE_INCOMPLETE);
++        }
++        if !names.token {
++            return Err(CKR_TEMPLATE_INCONSISTENT); // the device has no temporary keys
++        }
++        // PKCS#11 has no attribute for these two.
++        let algorithm = match option("PICO2HSM_NEW_KEYS").as_deref() {
++            None | Some("main") => 0xD5,
++            Some("w72") => 0xD7,
++            Some(_) => return Err(CKR_ARGUMENTS_BAD),
++        };
++        let allow_hash = option("PICO2HSM_ALLOW_HASH").is_some_and(|v| v != "0");
++        if allow_hash && algorithm == 0xD7 {
++            return Err(CKR_TEMPLATE_INCONSISTENT); // the W72 signs no hash
++        }
++        m.device(slot, |s| {
++            s.look()?;
++            s.seen += 2;
++            let handle = s.seen;
++            let key = s.device()?.run(|c| {
++                // In one transaction: a new key replaces one with its number.
++                let taken = c.keys()?;
++                let number = (1..0xF0)
++                    .find(|k| !taken.contains(k))
++                    .ok_or(CKR_DEVICE_MEMORY)?;
++                let id = names.id.unwrap_or_else(|| vec![number]);
++                let label = names
++                    .label
++                    .unwrap_or_else(|| format!("ML-DSA key {number}"));
++                name_file(&[0; PK_LEN], &id, &label)?; // refuse before making the key
++                let public = c.generate(number, algorithm, allow_hash)?;
++                let key = Key {
++                    number,
++                    handle,
++                    id,
++                    label,
++                    public,
++                };
++                let file = name_file(&key.public, &key.id, &key.label)?;
++                if let Err(e) = c.write_name(number, &file) {
++                    let _ = c.delete(number);
++                    return Err(e);
++                }
++                Ok(key)
++            })?;
++            s.keys.push(key);
++            write(out_private, handle)?;
++            write(out_public, handle + 1)
++        })
++    })
++}
++
++// --- Signing ---------------------------------------------------------------
++
++/// Pure ML-DSA with an empty context, and hedged: what the device does.
++///
++/// # Safety
++/// `mechanism` is null or a mechanism with a right parameter.
++unsafe fn plain_mldsa(mechanism: *const CK_MECHANISM) -> Rv<()> {
++    // SAFETY: by the caller's promise, here and below.
++    let mech = unsafe { mechanism.as_ref() }.ok_or(CKR_ARGUMENTS_BAD)?;
++    if mech.mechanism != CKM_ML_DSA {
++        return Err(CKR_MECHANISM_INVALID);
++    }
++    if mech.pParameter.is_null() || mech.ulParameterLen == 0 {
++        return Ok(());
++    }
++    if mech.ulParameterLen as usize != size_of::<CK_SIGN_ADDITIONAL_CONTEXT>() {
++        return Err(CKR_MECHANISM_PARAM_INVALID);
++    }
++    // The caller's memory need not be aligned for it.
++    let p = unsafe {
++        mech.pParameter
++            .cast::<CK_SIGN_ADDITIONAL_CONTEXT>()
++            .read_unaligned()
++    };
++    if p.ulContextLen != 0 || p.hedgeVariant == CKH_DETERMINISTIC_REQUIRED {
++        return Err(CKR_MECHANISM_PARAM_INVALID);
++    }
++    Ok(())
++}
++
++fn begin(m: &mut Module, h: CK_SESSION_HANDLE, object: CK_OBJECT_HANDLE) -> Rv<Operation> {
++    let (_, key) = m.object(h, object).map_err(|e| match e {
++        CKR_OBJECT_HANDLE_INVALID => CKR_KEY_HANDLE_INVALID,
++        e => e,
++    })?;
++    Ok(Operation {
++        key,
++        data: Vec::new(),
++        parts: false,
++    })
++}
++
++pub unsafe extern "C" fn C_SignInit(
++    h: CK_SESSION_HANDLE,
++    mechanism: *mut CK_MECHANISM,
++    object: CK_OBJECT_HANDLE,
++) -> CK_RV {
++    call(|m| {
++        let s = m.session(h)?;
++        if mechanism.is_null() {
++            s.sign = None; // PKCS#11 3.0: cancels
++            return Ok(());
++        }
++        if s.sign.is_some() {
++            return Err(CKR_OPERATION_ACTIVE);
++        }
++        // SAFETY: the caller's mechanism.
++        unsafe { plain_mldsa(mechanism) }?;
++        if object & 1 == 1 {
++            return Err(CKR_KEY_FUNCTION_NOT_PERMITTED);
++        }
++        let op = begin(m, h, object)?;
++        m.session(h)?.sign = Some(op);
++        Ok(())
++    })
++}
++
++/// FIPS 204 µ for pure ML-DSA with an empty context.
++fn representative(public: &[u8; PK_LEN], message: &[u8]) -> [u8; 64] {
++    use sha3::digest::{ExtendableOutput, Update, XofReader};
++    let mut tr = [0u8; 64];
++    let mut mu = [0u8; 64];
++    let mut x = sha3::Shake256::default();
++    x.update(public);
++    x.finalize_xof().read(&mut tr);
++    let mut x = sha3::Shake256::default();
++    x.update(&tr);
++    x.update(&[0, 0]);
++    x.update(message);
++    x.finalize_xof().read(&mut mu);
++    mu
++}
++
++fn finish_sign(
++    m: &mut Module,
++    h: CK_SESSION_HANDLE,
++    more: &[u8],
++    out: *mut CK_BYTE,
++    len: *mut CK_ULONG,
++) -> Rv<()> {
++    let s = m.session(h)?;
++    let slot = s.slot;
++    let op = s.sign.as_mut().ok_or(CKR_OPERATION_NOT_INITIALIZED)?;
++    if len.is_null() {
++        s.sign = None;
++        return Err(CKR_ARGUMENTS_BAD);
++    }
++    // Asking for the size, or too little room, leaves the operation as it was.
++    // SAFETY: not null.
++    let room = unsafe { len.read() };
++    if out.is_null() || room < SIG_LEN as CK_ULONG {
++        write(len, SIG_LEN as CK_ULONG)?;
++        return if out.is_null() {
++            Ok(())
++        } else {
++            Err(CKR_BUFFER_TOO_SMALL)
++        };
++    }
++    op.data.extend_from_slice(more);
++    let Some(Operation { key, data, .. }) = s.sign.take() else {
++        return Err(CKR_OPERATION_NOT_INITIALIZED);
++    };
++    if !m.slots[slot].logged_in {
++        return Err(CKR_USER_NOT_LOGGED_IN);
++    }
++    let sig = m.device(slot, |s| {
++        let d = s.device()?;
++        tell_to_press();
++        if data.len() <= MAX_MESSAGE {
++            d.run(|c| c.sign(key.number, &data, false))
++        } else {
++            let mu = representative(&key.public, &data);
++            d.run(|c| c.sign(key.number, &mu, true))
++        }
++    })?;
++    // The key may have been replaced since it was listed.
++    if !verify(&key, &data, &sig[..]) {
++        m.slots[slot].keys.retain(|k| k.handle != key.handle);
++        return Err(CKR_DEVICE_ERROR);
++    }
++    give(&sig[..], out, len)
++}
++
++pub unsafe extern "C" fn C_Sign(
++    h: CK_SESSION_HANDLE,
++    data: *mut CK_BYTE,
++    n: CK_ULONG,
++    out: *mut CK_BYTE,
++    len: *mut CK_ULONG,
++) -> CK_RV {
++    call(|m| {
++        if m.session(h)?.sign.as_ref().is_some_and(|o| o.parts) {
++            return Err(CKR_OPERATION_ACTIVE);
++        }
++        // SAFETY: the caller's message.
++        let data = unsafe { slice(data, n) }?;
++        finish_sign(m, h, data, out, len)
++    })
++}
++
++pub unsafe extern "C" fn C_SignUpdate(
++    h: CK_SESSION_HANDLE,
++    data: *mut CK_BYTE,
++    n: CK_ULONG,
++) -> CK_RV {
++    call(|m| {
++        let op = m.session(h)?.sign.as_mut();
++        // SAFETY: the caller's message.
++        update(op, unsafe { slice(data, n) }?)
++    })
++}
++
++pub unsafe extern "C" fn C_SignFinal(
++    h: CK_SESSION_HANDLE,
++    out: *mut CK_BYTE,
++    len: *mut CK_ULONG,
++) -> CK_RV {
++    call(|m| finish_sign(m, h, &[], out, len))
++}
++
++fn update(op: Option<&mut Operation>, data: &[u8]) -> Rv<()> {
++    let op = op.ok_or(CKR_OPERATION_NOT_INITIALIZED)?;
++    op.data.extend_from_slice(data);
++    op.parts = true;
++    Ok(())
++}
++
++// --- Verifying, on the PC --------------------------------------------------
++
++fn verify(key: &Key, data: &[u8], sig: &[u8]) -> bool {
++    let message = mldsa::Message::Pure { msg: data, ctx: &[] };
++    sig.try_into()
++        .is_ok_and(|sig| mldsa::verify(&key.public, message, sig))
++}
++
++pub unsafe extern "C" fn C_VerifyInit(
++    h: CK_SESSION_HANDLE,
++    mechanism: *mut CK_MECHANISM,
++    object: CK_OBJECT_HANDLE,
++) -> CK_RV {
++    call(|m| {
++        let s = m.session(h)?;
++        if mechanism.is_null() {
++            s.verify = None;
++            return Ok(());
++        }
++        if s.verify.is_some() {
++            return Err(CKR_OPERATION_ACTIVE);
++        }
++        // SAFETY: the caller's mechanism.
++        unsafe { plain_mldsa(mechanism) }?;
++        if object & 1 == 0 {
++            return Err(CKR_KEY_FUNCTION_NOT_PERMITTED);
++        }
++        let op = begin(m, h, object)?;
++        m.session(h)?.verify = Some(op);
++        Ok(())
++    })
++}
++
++fn finish_verify(m: &mut Module, h: CK_SESSION_HANDLE, more: &[u8], sig: &[u8]) -> Rv<()> {
++    let op = m.session(h)?.verify.take();
++    let mut op = op.ok_or(CKR_OPERATION_NOT_INITIALIZED)?;
++    op.data.extend_from_slice(more);
++    if sig.len() != SIG_LEN {
++        return Err(CKR_SIGNATURE_LEN_RANGE);
++    }
++    if !verify(&op.key, &op.data, sig) {
++        return Err(CKR_SIGNATURE_INVALID);
++    }
++    Ok(())
++}
++
++pub unsafe extern "C" fn C_Verify(
++    h: CK_SESSION_HANDLE,
++    data: *mut CK_BYTE,
++    n: CK_ULONG,
++    sig: *mut CK_BYTE,
++    sig_len: CK_ULONG,
++) -> CK_RV {
++    // SAFETY: the caller's message and signature.
++    call(|m| finish_verify(m, h, unsafe { slice(data, n) }?, unsafe { slice(sig, sig_len) }?))
++}
++
++pub unsafe extern "C" fn C_VerifyUpdate(
++    h: CK_SESSION_HANDLE,
++    data: *mut CK_BYTE,
++    n: CK_ULONG,
++) -> CK_RV {
++    call(|m| {
++        let op = m.session(h)?.verify.as_mut();
++        // SAFETY: the caller's message.
++        update(op, unsafe { slice(data, n) }?)
++    })
++}
++
++pub unsafe extern "C" fn C_VerifyFinal(
++    h: CK_SESSION_HANDLE,
++    sig: *mut CK_BYTE,
++    sig_len: CK_ULONG,
++) -> CK_RV {
++    // SAFETY: the caller's signature.
++    call(|m| finish_verify(m, h, &[], unsafe { slice(sig, sig_len) }?))
++}
++
++pub unsafe extern "C" fn C_GenerateRandom(
++    h: CK_SESSION_HANDLE,
++    out: *mut CK_BYTE,
++    n: CK_ULONG,
++) -> CK_RV {
++    call(|m| {
++        let slot = m.session(h)?.slot;
++        if out.is_null() {
++            return Err(CKR_ARGUMENTS_BAD);
++        }
++        let mut buf = vec![0u8; usize::try_from(n).map_err(|_| CKR_ARGUMENTS_BAD)?];
++        m.device(slot, |s| s.device()?.run(|c| c.random(&mut buf)))?;
++        // SAFETY: the caller's buffer has n bytes.
++        unsafe { std::ptr::copy_nonoverlapping(buf.as_ptr(), out, buf.len()) };
++        Ok(())
++    })
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn key() -> Key {
++        Key {
++            number: 3,
++            handle: 2,
++            public: Box::new([7; PK_LEN]),
++            id: vec![3],
++            label: "ca".into(),
++        }
++    }
++
++    #[test]
++    fn a_name_counts_only_for_its_own_key() {
++        let file = name_file(&[7; PK_LEN], &[1, 2], "Lab Issuing CA é").unwrap();
++        let (id, label) = parse_name(&file, &[7; PK_LEN]).unwrap();
++        assert_eq!((&id[..], &label[..]), (&[1, 2][..], "Lab Issuing CA é"));
++        assert!(parse_name(&file, &[8; PK_LEN]).is_none());
++        for n in 0..file.len() - "Lab Issuing CA é".len() {
++            assert!(parse_name(&file[..n], &[7; PK_LEN]).is_none());
++        }
++        assert!(name_file(&[7; PK_LEN], &[], "x").is_err());
++        assert!(name_file(&[7; PK_LEN], &[0; 65], "x").is_err());
++    }
++
++    #[test]
++    fn private_values_are_never_given() {
++        for t in [CKA_VALUE, CKA_SEED] {
++            assert_eq!(attribute(&key(), true, t), Err(CKR_ATTRIBUTE_SENSITIVE));
++        }
++        assert_eq!(attribute(&key(), false, CKA_VALUE).unwrap(), [7; PK_LEN]);
++    }
++
++    #[test]
++    fn a_public_key_info_has_right_lengths() {
++        let d = public_key_info(&[7; PK_LEN]);
++        let (0x30, body, []) = crate::card::tlv(&d).unwrap() else {
++            panic!()
++        };
++        let (0x30, _, rest) = crate::card::tlv(body).unwrap() else {
++            panic!()
++        };
++        let (0x03, bits, []) = crate::card::tlv(rest).unwrap() else {
++            panic!()
++        };
++        assert_eq!(bits.len(), 1 + PK_LEN);
++    }
++
++    #[test]
++    fn a_reader_name_holds_the_serial() {
++        assert_eq!(serial("pico2hsm HSM (E6614C775B5E3C2B) 00 00"), "E6614C775B5E3C2B");
++        assert_eq!(serial("Virtual PCD 00 00"), "0");
++    }
++
++    #[test]
++    fn only_a_65_token_key_can_be_made() {
++        let set = number(CKP_ML_DSA_65 as CK_ULONG);
++        let wrong = number(CKP_ML_DSA_87 as CK_ULONG);
++        let t = |list: &[(CK_ATTRIBUTE_TYPE, &[u8])]| new_key_template(list, &mut Names::default());
++        assert!(t(&[(CKA_PARAMETER_SET, &set), (CKA_TOKEN, &[1])]).is_ok());
++        assert!(t(&[(CKA_PARAMETER_SET, &wrong)]).is_err());
++        assert!(t(&[(CKA_EXTRACTABLE, &[1])]).is_err());
++        assert!(t(&[(CKA_SENSITIVE, &[0])]).is_err());
++        assert!(t(&[(CKA_TOKEN, &[0])]).is_err());
++    }
++}
+diff --git a/pkcs11/src/card.rs b/pkcs11/src/card.rs
+new file mode 100644
+index 0000000..5ff49dd
+--- /dev/null
++++ b/pkcs11/src/card.rs
+@@ -0,0 +1,273 @@
++//! The device: PC/SC, and the commands of the SC-HSM applet this module uses
++//! (docs/SC_HSM_APDU_REFERENCE.md, w72/README.md).
++
++use crate::Rv;
++use cryptoki_sys::*;
++use pcsc::{Card, Context, Disposition, Protocols, ShareMode};
++use pico2hsm_pqc::mldsa::{PK_LEN, SIG_LEN};
++use std::ffi::CStr;
++
++const AID: [u8; 11] = [
++    0xE8, 0x2B, 0x06, 0x01, 0x04, 0x01, 0x81, 0xC3, 0x1F, 0x02, 0x01,
++];
++/// Largest message one command can carry; longer ones go as a hash.
++pub const MAX_MESSAGE: usize = 4000;
++/// EF with a key's PKCS#11 label and ID: this high byte and the key's number.
++/// OpenSC doesn't use it, and the device doesn't list it.
++const NAME_FILE: u8 = 0xC5;
++
++/// Status words to PKCS#11 errors, where the command gives them no other meaning.
++fn refused(sw: u16) -> CK_RV {
++    match sw {
++        0x6600 => CKR_FUNCTION_REJECTED, // nobody pressed APPROVE
++        0x6982 => CKR_USER_NOT_LOGGED_IN,
++        // Another program selected another applet, which ends the login too.
++        0x6D00 | 0x6E00 => CKR_USER_NOT_LOGGED_IN,
++        0x6A82 => CKR_KEY_HANDLE_INVALID,
++        0x6A84 => CKR_KEY_FUNCTION_NOT_PERMITTED, // use counter at zero
++        0x6F5F => CKR_FIPS_SELF_TEST_FAILED,
++        _ => CKR_DEVICE_ERROR,
++    }
++}
++
++fn pcsc_error(e: pcsc::Error) -> CK_RV {
++    use pcsc::Error as E;
++    match e {
++        E::RemovedCard | E::NoSmartcard | E::ReaderUnavailable | E::UnknownReader => {
++            CKR_DEVICE_REMOVED
++        }
++        // Somebody else reset the card: the login is gone.
++        E::ResetCard | E::UnpoweredCard => CKR_USER_NOT_LOGGED_IN,
++        _ => CKR_DEVICE_ERROR,
++    }
++}
++
++pub struct Device {
++    card: Card,
++}
++
++impl Device {
++    /// `Err(CKR_TOKEN_NOT_PRESENT)`: nothing in the reader; `Err(CKR_TOKEN_NOT_RECOGNIZED)`:
++    /// a card, but not this firmware.
++    pub fn open(ctx: &Context, reader: &CStr) -> Rv<Self> {
++        use pcsc::Error as E;
++        // Wait up to two seconds for a program that is just finishing: pcscd
++        // frees the reader a moment after one that ended without a goodbye.
++        let mut tries = 20;
++        let card = loop {
++            match ctx.connect(reader, ShareMode::Shared, Protocols::ANY) {
++                Err(E::SharingViolation) if tries > 0 => {
++                    tries -= 1;
++                    std::thread::sleep(std::time::Duration::from_millis(100));
++                }
++                r => break r,
++            }
++        };
++        let card = card.map_err(|e| match e {
++            E::SharingViolation => CKR_DEVICE_ERROR, // another program holds it
++            E::NoSmartcard | E::RemovedCard | E::UnknownReader | E::ReaderUnavailable => {
++                CKR_TOKEN_NOT_PRESENT
++            }
++            _ => CKR_TOKEN_NOT_RECOGNIZED,
++        })?;
++        let mut d = Device { card };
++        d.run(|c| {
++            c.select().map_err(|_| CKR_TOKEN_NOT_RECOGNIZED)?;
++            // SELF-TEST STATUS: a SmartCard-HSM has no such command.
++            match c.send(0x80, 0x54, 0x64, 0, &[])? {
++                (0x9000, r) if r.len() >= 5 && r[0] == 1 => Ok(()),
++                _ => Err(CKR_TOKEN_NOT_RECOGNIZED),
++            }
++        })?;
++        Ok(d)
++    }
++
++    /// Keep other programs off the device while it is logged in: with a
++    /// shared reader they could use the login, or end it.  If one is
++    /// connected already, go on without.
++    pub fn exclusive(&mut self, on: bool) {
++        let mode = if on {
++            ShareMode::Exclusive
++        } else {
++            ShareMode::Shared
++        };
++        let _ = self
++            .card
++            .reconnect(mode, Protocols::ANY, Disposition::LeaveCard);
++    }
++
++    /// Run commands with no other program's in between.
++    pub fn run<R>(&mut self, f: impl FnOnce(&Commands<'_>) -> Rv<R>) -> Rv<R> {
++        let t = self.card.transaction().map_err(pcsc_error)?;
++        let r = f(&Commands(&t));
++        let _ = t.end(Disposition::LeaveCard);
++        r
++    }
++}
++
++pub struct Commands<'a>(&'a Card);
++
++impl Commands<'_> {
++    fn send(&self, cla: u8, ins: u8, p1: u8, p2: u8, data: &[u8]) -> Rv<(u16, Vec<u8>)> {
++        // Extended length throughout: signatures need it.
++        let mut a = vec![cla, ins, p1, p2, 0];
++        if !data.is_empty() {
++            let n = u16::try_from(data.len()).map_err(|_| CKR_DATA_LEN_RANGE)?;
++            a.extend(n.to_be_bytes());
++            a.extend(data);
++        }
++        a.extend([0, 0]);
++        let mut buf = vec![0u8; 8192];
++        let r = self.0.transmit(&a, &mut buf);
++        a.fill(0); // may hold the PIN
++        let r = r.map_err(pcsc_error)?;
++        let (body, sw) = r.split_at(r.len().checked_sub(2).ok_or(CKR_DEVICE_ERROR)?);
++        Ok((u16::from_be_bytes([sw[0], sw[1]]), body.to_vec()))
++    }
++
++    fn command(&self, cla: u8, ins: u8, p1: u8, p2: u8, data: &[u8]) -> Rv<Vec<u8>> {
++        match self.send(cla, ins, p1, p2, data)? {
++            (0x9000, r) => Ok(r),
++            (sw, _) => Err(refused(sw)),
++        }
++    }
++
++    /// Also ends a login.
++    pub fn select(&self) -> Rv<()> {
++        self.command(0x00, 0xA4, 0x04, 0x00, &AID).map(drop)
++    }
++
++    /// Attempts left for the user PIN.
++    pub fn attempts(&self) -> Rv<Option<u8>> {
++        Ok(match self.send(0x00, 0x20, 0x00, 0x81, &[])?.0 {
++            0x9000 => None,
++            0x6983 => Some(0),
++            sw if sw & 0xFFF0 == 0x63C0 => Some((sw & 0xF) as u8),
++            _ => None,
++        })
++    }
++
++    pub fn login(&self, pin: &[u8]) -> Rv<()> {
++        match self.send(0x00, 0x20, 0x00, 0x81, pin)?.0 {
++            0x9000 => Ok(()),
++            0x6983 | 0x63C0 => Err(CKR_PIN_LOCKED),
++            sw if sw & 0xFFF0 == 0x63C0 => Err(CKR_PIN_INCORRECT),
++            0x6700 => Err(CKR_PIN_LEN_RANGE),
++            0x6982 | 0x6985 => Err(CKR_USER_PIN_NOT_INITIALIZED),
++            sw => Err(refused(sw)),
++        }
++    }
++
++    /// Numbers of all keys, of any type.
++    pub fn keys(&self) -> Rv<Vec<u8>> {
++        let r = self.command(0x80, 0x58, 0, 0, &[])?;
++        let refs = r.chunks_exact(2).filter(|c| c[0] == 0xCC && c[1] != 0);
++        Ok(refs.map(|c| c[1]).collect())
++    }
++
++    /// The public key, or `None` for a key that is not ML-DSA-65.
++    pub fn public_key(&self, key: u8) -> Rv<Option<Box<[u8; PK_LEN]>>> {
++        match self.send(0x80, 0x54, 0x60, key, &[])? {
++            (0x9000, r) => r.into_boxed_slice().try_into().map(Some).or(Ok(None)),
++            (0x6985 | 0x6A82, _) => Ok(None),
++            (sw, _) => Err(refused(sw)),
++        }
++    }
++
++    /// `algorithm`: D5, a key of the main chip; D7, a key in the W72.
++    pub fn generate(&self, key: u8, algorithm: u8, allow_hash: bool) -> Rv<Box<[u8; PK_LEN]>> {
++        let mut data = vec![0x5F, 0x29, 1, algorithm];
++        if allow_hash {
++            data.extend([0x91, 2, 0xD5, 0xD6]);
++        }
++        let r = match self.send(0x00, 0x46, key, 0, &data)? {
++            (0x9000, r) => r,
++            (0x6581, _) => return Err(CKR_DEVICE_MEMORY),
++            (sw, _) => return Err(refused(sw)),
++        };
++        let at = r.len().checked_sub(PK_LEN).ok_or(CKR_DEVICE_ERROR)?;
++        r[at..].try_into().map(Box::new).map_err(|_| CKR_DEVICE_ERROR)
++    }
++
++    pub fn delete(&self, key: u8) -> Rv<()> {
++        self.command(0x00, 0xE4, 0x02, 0x00, &[0xCC, key])?;
++        // Most keys made with mldsa-ca.py have no name file.
++        let _ = self.command(0x00, 0xE4, 0x02, 0x00, &[NAME_FILE, key]);
++        Ok(())
++    }
++
++    /// Sign `message`, or with `hashed` its 64-byte representative µ.  Waits
++    /// for APPROVE.
++    pub fn sign(&self, key: u8, message: &[u8], hashed: bool) -> Rv<Box<[u8; SIG_LEN]>> {
++        let algorithm = if hashed { 0xD6 } else { 0xD5 };
++        match self.send(0x80, 0x68, key, algorithm, message)? {
++            (0x9000, r) => r
++                .into_boxed_slice()
++                .try_into()
++                .map_err(|_| CKR_DEVICE_ERROR),
++            // The key may not sign a hash, so the message is too long for it.
++            (0x6985, _) if hashed => Err(CKR_DATA_LEN_RANGE),
++            (sw, _) => Err(refused(sw)),
++        }
++    }
++
++    pub fn random(&self, out: &mut [u8]) -> Rv<()> {
++        for part in out.chunks_mut(128) {
++            let le = part.len() as u8;
++            let mut buf = [0u8; 300];
++            let r = self
++                .0
++                .transmit(&[0x00, 0x84, 0x00, 0x00, le], &mut buf)
++                .map_err(pcsc_error)?;
++            if r.len() != part.len() + 2 || r[part.len()..] != [0x90, 0x00] {
++                return Err(CKR_DEVICE_ERROR);
++            }
++            part.copy_from_slice(&r[..part.len()]);
++        }
++        Ok(())
++    }
++
++    fn read(&self, file: [u8; 2]) -> Option<Vec<u8>> {
++        let at = [0x54, 0x04, file[0], file[1], 0, 0];
++        self.command(0x00, 0xB1, 0, 0, &at).ok()
++    }
++
++    pub fn read_name(&self, key: u8) -> Option<Vec<u8>> {
++        self.read([NAME_FILE, key])
++    }
++
++    pub fn write_name(&self, key: u8, content: &[u8]) -> Rv<()> {
++        let mut data = vec![0x54, 2, 0, 0, 0x53, 0x82];
++        data.extend((content.len() as u16).to_be_bytes());
++        data.extend(content);
++        self.command(0x00, 0xD7, NAME_FILE, key, &data).map(drop)
++    }
++
++    /// The label given to `sc-hsm-tool --initialize`, in EF.TokenInfo.
++    pub fn label(&self) -> Option<String> {
++        let t = self.read([0x2F, 0x03])?;
++        // SEQUENCE { INTEGER version, OCTET STRING serial, .., [0] label, .. }
++        let (0x30, body, _) = tlv(&t)? else { return None };
++        let mut rest = body;
++        while let Some((tag, value, more)) = tlv(rest) {
++            if tag == 0x80 {
++                return String::from_utf8(value.to_vec()).ok();
++            }
++            rest = more;
++        }
++        None
++    }
++}
++
++/// (tag, value, what follows) of a DER element with a one-byte tag.
++pub fn tlv(d: &[u8]) -> Option<(u8, &[u8], &[u8])> {
++    let (&tag, d) = d.split_first()?;
++    let (&n, d) = d.split_first()?;
++    let (n, d) = match n {
++        0..=0x7F => (usize::from(n), d),
++        0x81 => (usize::from(*d.first()?), &d[1..]),
++        0x82 => (usize::from(*d.first()?) << 8 | usize::from(*d.get(1)?), &d[2..]),
++        _ => return None,
++    };
++    Some((tag, d.get(..n)?, &d[n..]))
++}
+diff --git a/pkcs11/src/lib.rs b/pkcs11/src/lib.rs
+new file mode 100644
+index 0000000..32d57fc
+--- /dev/null
++++ b/pkcs11/src/lib.rs
+@@ -0,0 +1,21 @@
++//! PKCS#11 3.2 module for the ML-DSA-65 keys of a pico2hsm.
++//!
++//! RSA and EC keys of the same device are for OpenSC's own module, which knows
++//! the SmartCard-HSM commands.  ML-DSA has no standard commands on that card,
++//! so OpenSC can't use those keys; this module does nothing else.
++//!
++//! The device decides everything that matters: it checks the PIN and waits
++//! for its APPROVE button before each signature.  This module holds no key,
++//! keeps no PIN and can't skip the press.
++//!
++//! `card.rs` talks to the device, `api.rs` is PKCS#11, `table.rs` the
++//! function tables.
++
++mod api;
++mod card;
++mod table;
++
++pub use api::{C_GetFunctionList, C_GetInterface, C_GetInterfaceList};
++
++/// `Err` is the PKCS#11 return value.
++type Rv<T> = Result<T, cryptoki_sys::CK_RV>;
+diff --git a/pkcs11/src/table.rs b/pkcs11/src/table.rs
+new file mode 100644
+index 0000000..5be922e
+--- /dev/null
++++ b/pkcs11/src/table.rs
+@@ -0,0 +1,358 @@
++//! The function tables, and the functions this module doesn't have.
++//! PKCS#11 wants every pointer set.
++
++use crate::api::*;
++use cryptoki_sys::*;
++
++macro_rules! absent {
++    ($($name:ident($($t:ty),*);)*) => {$(
++        #[allow(non_snake_case)]
++        unsafe extern "C" fn $name($(_: $t),*) -> CK_RV {
++            CKR_FUNCTION_NOT_SUPPORTED
++        }
++    )*};
++}
++
++absent! {
++    C_MessageEncryptFinal(CK_SESSION_HANDLE);
++    C_MessageDecryptFinal(CK_SESSION_HANDLE);
++    C_MessageSignFinal(CK_SESSION_HANDLE);
++    C_MessageVerifyFinal(CK_SESSION_HANDLE);
++    C_VerifySignatureFinal(CK_SESSION_HANDLE);
++    C_InitToken(CK_SLOT_ID, *mut CK_UTF8CHAR, CK_ULONG, *mut CK_UTF8CHAR);
++    C_InitPIN(CK_SESSION_HANDLE, *mut CK_UTF8CHAR, CK_ULONG);
++    C_SetPIN(CK_SESSION_HANDLE, *mut CK_UTF8CHAR, CK_ULONG, *mut CK_UTF8CHAR, CK_ULONG);
++    C_GetOperationState(CK_SESSION_HANDLE, *mut CK_BYTE, *mut CK_ULONG);
++    C_SetOperationState(CK_SESSION_HANDLE, *mut CK_BYTE, CK_ULONG, CK_OBJECT_HANDLE, CK_OBJECT_HANDLE);
++    C_CreateObject(CK_SESSION_HANDLE, *mut CK_ATTRIBUTE, CK_ULONG, *mut CK_OBJECT_HANDLE);
++    C_CopyObject(CK_SESSION_HANDLE, CK_OBJECT_HANDLE, *mut CK_ATTRIBUTE, CK_ULONG, *mut CK_OBJECT_HANDLE);
++    C_GetObjectSize(CK_SESSION_HANDLE, CK_OBJECT_HANDLE, *mut CK_ULONG);
++    C_EncryptInit(CK_SESSION_HANDLE, *mut CK_MECHANISM, CK_OBJECT_HANDLE);
++    C_Encrypt(CK_SESSION_HANDLE, *mut CK_BYTE, CK_ULONG, *mut CK_BYTE, *mut CK_ULONG);
++    C_EncryptUpdate(CK_SESSION_HANDLE, *mut CK_BYTE, CK_ULONG, *mut CK_BYTE, *mut CK_ULONG);
++    C_EncryptFinal(CK_SESSION_HANDLE, *mut CK_BYTE, *mut CK_ULONG);
++    C_DecryptInit(CK_SESSION_HANDLE, *mut CK_MECHANISM, CK_OBJECT_HANDLE);
++    C_Decrypt(CK_SESSION_HANDLE, *mut CK_BYTE, CK_ULONG, *mut CK_BYTE, *mut CK_ULONG);
++    C_DecryptUpdate(CK_SESSION_HANDLE, *mut CK_BYTE, CK_ULONG, *mut CK_BYTE, *mut CK_ULONG);
++    C_DecryptFinal(CK_SESSION_HANDLE, *mut CK_BYTE, *mut CK_ULONG);
++    C_DigestInit(CK_SESSION_HANDLE, *mut CK_MECHANISM);
++    C_Digest(CK_SESSION_HANDLE, *mut CK_BYTE, CK_ULONG, *mut CK_BYTE, *mut CK_ULONG);
++    C_DigestUpdate(CK_SESSION_HANDLE, *mut CK_BYTE, CK_ULONG);
++    C_DigestKey(CK_SESSION_HANDLE, CK_OBJECT_HANDLE);
++    C_DigestFinal(CK_SESSION_HANDLE, *mut CK_BYTE, *mut CK_ULONG);
++    C_SignRecoverInit(CK_SESSION_HANDLE, *mut CK_MECHANISM, CK_OBJECT_HANDLE);
++    C_SignRecover(CK_SESSION_HANDLE, *mut CK_BYTE, CK_ULONG, *mut CK_BYTE, *mut CK_ULONG);
++    C_VerifyRecoverInit(CK_SESSION_HANDLE, *mut CK_MECHANISM, CK_OBJECT_HANDLE);
++    C_VerifyRecover(CK_SESSION_HANDLE, *mut CK_BYTE, CK_ULONG, *mut CK_BYTE, *mut CK_ULONG);
++    C_DigestEncryptUpdate(CK_SESSION_HANDLE, *mut CK_BYTE, CK_ULONG, *mut CK_BYTE, *mut CK_ULONG);
++    C_DecryptDigestUpdate(CK_SESSION_HANDLE, *mut CK_BYTE, CK_ULONG, *mut CK_BYTE, *mut CK_ULONG);
++    C_SignEncryptUpdate(CK_SESSION_HANDLE, *mut CK_BYTE, CK_ULONG, *mut CK_BYTE, *mut CK_ULONG);
++    C_DecryptVerifyUpdate(CK_SESSION_HANDLE, *mut CK_BYTE, CK_ULONG, *mut CK_BYTE, *mut CK_ULONG);
++    C_GenerateKey(CK_SESSION_HANDLE, *mut CK_MECHANISM, *mut CK_ATTRIBUTE, CK_ULONG, *mut CK_OBJECT_HANDLE);
++    C_WrapKey(CK_SESSION_HANDLE, *mut CK_MECHANISM, CK_OBJECT_HANDLE, CK_OBJECT_HANDLE, *mut CK_BYTE, *mut CK_ULONG);
++    C_UnwrapKey(CK_SESSION_HANDLE, *mut CK_MECHANISM, CK_OBJECT_HANDLE, *mut CK_BYTE, CK_ULONG, *mut CK_ATTRIBUTE, CK_ULONG, *mut CK_OBJECT_HANDLE);
++    C_DeriveKey(CK_SESSION_HANDLE, *mut CK_MECHANISM, CK_OBJECT_HANDLE, *mut CK_ATTRIBUTE, CK_ULONG, *mut CK_OBJECT_HANDLE);
++    C_SeedRandom(CK_SESSION_HANDLE, *mut CK_BYTE, CK_ULONG);
++    C_WaitForSlotEvent(CK_FLAGS, *mut CK_SLOT_ID, *mut ::std::os::raw::c_void);
++    C_MessageEncryptInit(CK_SESSION_HANDLE, *mut CK_MECHANISM, CK_OBJECT_HANDLE);
++    C_EncryptMessage(CK_SESSION_HANDLE, *mut ::std::os::raw::c_void, CK_ULONG, *mut CK_BYTE, CK_ULONG, *mut CK_BYTE, CK_ULONG, *mut CK_BYTE, *mut CK_ULONG);
++    C_EncryptMessageBegin(CK_SESSION_HANDLE, *mut ::std::os::raw::c_void, CK_ULONG, *mut CK_BYTE, CK_ULONG);
++    C_EncryptMessageNext(CK_SESSION_HANDLE, *mut ::std::os::raw::c_void, CK_ULONG, *mut CK_BYTE, CK_ULONG, *mut CK_BYTE, *mut CK_ULONG, CK_FLAGS);
++    C_MessageDecryptInit(CK_SESSION_HANDLE, *mut CK_MECHANISM, CK_OBJECT_HANDLE);
++    C_DecryptMessage(CK_SESSION_HANDLE, *mut ::std::os::raw::c_void, CK_ULONG, *mut CK_BYTE, CK_ULONG, *mut CK_BYTE, CK_ULONG, *mut CK_BYTE, *mut CK_ULONG);
++    C_DecryptMessageBegin(CK_SESSION_HANDLE, *mut ::std::os::raw::c_void, CK_ULONG, *mut CK_BYTE, CK_ULONG);
++    C_DecryptMessageNext(CK_SESSION_HANDLE, *mut ::std::os::raw::c_void, CK_ULONG, *mut CK_BYTE, CK_ULONG, *mut CK_BYTE, *mut CK_ULONG, CK_FLAGS);
++    C_MessageSignInit(CK_SESSION_HANDLE, *mut CK_MECHANISM, CK_OBJECT_HANDLE);
++    C_SignMessage(CK_SESSION_HANDLE, *mut ::std::os::raw::c_void, CK_ULONG, *mut CK_BYTE, CK_ULONG, *mut CK_BYTE, *mut CK_ULONG);
++    C_SignMessageBegin(CK_SESSION_HANDLE, *mut ::std::os::raw::c_void, CK_ULONG);
++    C_SignMessageNext(CK_SESSION_HANDLE, *mut ::std::os::raw::c_void, CK_ULONG, *mut CK_BYTE, CK_ULONG, *mut CK_BYTE, *mut CK_ULONG);
++    C_MessageVerifyInit(CK_SESSION_HANDLE, *mut CK_MECHANISM, CK_OBJECT_HANDLE);
++    C_VerifyMessage(CK_SESSION_HANDLE, *mut ::std::os::raw::c_void, CK_ULONG, *mut CK_BYTE, CK_ULONG, *mut CK_BYTE, CK_ULONG);
++    C_VerifyMessageBegin(CK_SESSION_HANDLE, *mut ::std::os::raw::c_void, CK_ULONG);
++    C_VerifyMessageNext(CK_SESSION_HANDLE, *mut ::std::os::raw::c_void, CK_ULONG, *mut CK_BYTE, CK_ULONG, *mut CK_BYTE, CK_ULONG);
++    C_EncapsulateKey(CK_SESSION_HANDLE, *mut CK_MECHANISM, CK_OBJECT_HANDLE, *mut CK_ATTRIBUTE, CK_ULONG, *mut CK_BYTE, *mut CK_ULONG, *mut CK_OBJECT_HANDLE);
++    C_DecapsulateKey(CK_SESSION_HANDLE, *mut CK_MECHANISM, CK_OBJECT_HANDLE, *mut CK_ATTRIBUTE, CK_ULONG, *mut CK_BYTE, CK_ULONG, *mut CK_OBJECT_HANDLE);
++    C_VerifySignatureInit(CK_SESSION_HANDLE, *mut CK_MECHANISM, CK_OBJECT_HANDLE, *mut CK_BYTE, CK_ULONG);
++    C_VerifySignature(CK_SESSION_HANDLE, *mut CK_BYTE, CK_ULONG);
++    C_VerifySignatureUpdate(CK_SESSION_HANDLE, *mut CK_BYTE, CK_ULONG);
++    C_GetSessionValidationFlags(CK_SESSION_HANDLE, CK_SESSION_VALIDATION_FLAGS_TYPE, *mut CK_FLAGS);
++    C_AsyncComplete(CK_SESSION_HANDLE, *mut CK_UTF8CHAR, *mut CK_ASYNC_DATA);
++    C_AsyncGetID(CK_SESSION_HANDLE, *mut CK_UTF8CHAR, *mut CK_ULONG);
++    C_AsyncJoin(CK_SESSION_HANDLE, *mut CK_UTF8CHAR, CK_ULONG, *mut CK_BYTE, CK_ULONG);
++    C_WrapKeyAuthenticated(CK_SESSION_HANDLE, *mut CK_MECHANISM, CK_OBJECT_HANDLE, CK_OBJECT_HANDLE, *mut CK_BYTE, CK_ULONG, *mut CK_BYTE, *mut CK_ULONG);
++    C_UnwrapKeyAuthenticated(CK_SESSION_HANDLE, *mut CK_MECHANISM, CK_OBJECT_HANDLE, *mut CK_BYTE, CK_ULONG, *mut CK_ATTRIBUTE, CK_ULONG, *mut CK_BYTE, CK_ULONG, *mut CK_OBJECT_HANDLE);
++}
++
++pub static V2_40: CK_FUNCTION_LIST = CK_FUNCTION_LIST {
++    version: CK_VERSION { major: 2, minor: 40 },
++    C_Initialize: Some(C_Initialize),
++    C_Finalize: Some(C_Finalize),
++    C_GetInfo: Some(C_GetInfo),
++    C_GetFunctionList: Some(C_GetFunctionList),
++    C_GetSlotList: Some(C_GetSlotList),
++    C_GetSlotInfo: Some(C_GetSlotInfo),
++    C_GetTokenInfo: Some(C_GetTokenInfo),
++    C_GetMechanismList: Some(C_GetMechanismList),
++    C_GetMechanismInfo: Some(C_GetMechanismInfo),
++    C_InitToken: Some(C_InitToken),
++    C_InitPIN: Some(C_InitPIN),
++    C_SetPIN: Some(C_SetPIN),
++    C_OpenSession: Some(C_OpenSession),
++    C_CloseSession: Some(C_CloseSession),
++    C_CloseAllSessions: Some(C_CloseAllSessions),
++    C_GetSessionInfo: Some(C_GetSessionInfo),
++    C_GetOperationState: Some(C_GetOperationState),
++    C_SetOperationState: Some(C_SetOperationState),
++    C_Login: Some(C_Login),
++    C_Logout: Some(C_Logout),
++    C_CreateObject: Some(C_CreateObject),
++    C_CopyObject: Some(C_CopyObject),
++    C_DestroyObject: Some(C_DestroyObject),
++    C_GetObjectSize: Some(C_GetObjectSize),
++    C_GetAttributeValue: Some(C_GetAttributeValue),
++    C_SetAttributeValue: Some(C_SetAttributeValue),
++    C_FindObjectsInit: Some(C_FindObjectsInit),
++    C_FindObjects: Some(C_FindObjects),
++    C_FindObjectsFinal: Some(C_FindObjectsFinal),
++    C_EncryptInit: Some(C_EncryptInit),
++    C_Encrypt: Some(C_Encrypt),
++    C_EncryptUpdate: Some(C_EncryptUpdate),
++    C_EncryptFinal: Some(C_EncryptFinal),
++    C_DecryptInit: Some(C_DecryptInit),
++    C_Decrypt: Some(C_Decrypt),
++    C_DecryptUpdate: Some(C_DecryptUpdate),
++    C_DecryptFinal: Some(C_DecryptFinal),
++    C_DigestInit: Some(C_DigestInit),
++    C_Digest: Some(C_Digest),
++    C_DigestUpdate: Some(C_DigestUpdate),
++    C_DigestKey: Some(C_DigestKey),
++    C_DigestFinal: Some(C_DigestFinal),
++    C_SignInit: Some(C_SignInit),
++    C_Sign: Some(C_Sign),
++    C_SignUpdate: Some(C_SignUpdate),
++    C_SignFinal: Some(C_SignFinal),
++    C_SignRecoverInit: Some(C_SignRecoverInit),
++    C_SignRecover: Some(C_SignRecover),
++    C_VerifyInit: Some(C_VerifyInit),
++    C_Verify: Some(C_Verify),
++    C_VerifyUpdate: Some(C_VerifyUpdate),
++    C_VerifyFinal: Some(C_VerifyFinal),
++    C_VerifyRecoverInit: Some(C_VerifyRecoverInit),
++    C_VerifyRecover: Some(C_VerifyRecover),
++    C_DigestEncryptUpdate: Some(C_DigestEncryptUpdate),
++    C_DecryptDigestUpdate: Some(C_DecryptDigestUpdate),
++    C_SignEncryptUpdate: Some(C_SignEncryptUpdate),
++    C_DecryptVerifyUpdate: Some(C_DecryptVerifyUpdate),
++    C_GenerateKey: Some(C_GenerateKey),
++    C_GenerateKeyPair: Some(C_GenerateKeyPair),
++    C_WrapKey: Some(C_WrapKey),
++    C_UnwrapKey: Some(C_UnwrapKey),
++    C_DeriveKey: Some(C_DeriveKey),
++    C_SeedRandom: Some(C_SeedRandom),
++    C_GenerateRandom: Some(C_GenerateRandom),
++    C_GetFunctionStatus: Some(C_GetFunctionStatus),
++    C_CancelFunction: Some(C_CancelFunction),
++    C_WaitForSlotEvent: Some(C_WaitForSlotEvent),
++};
++pub static V3_0: CK_FUNCTION_LIST_3_0 = CK_FUNCTION_LIST_3_0 {
++    version: CK_VERSION { major: 3, minor: 0 },
++    C_Initialize: Some(C_Initialize),
++    C_Finalize: Some(C_Finalize),
++    C_GetInfo: Some(C_GetInfo),
++    C_GetFunctionList: Some(C_GetFunctionList),
++    C_GetSlotList: Some(C_GetSlotList),
++    C_GetSlotInfo: Some(C_GetSlotInfo),
++    C_GetTokenInfo: Some(C_GetTokenInfo),
++    C_GetMechanismList: Some(C_GetMechanismList),
++    C_GetMechanismInfo: Some(C_GetMechanismInfo),
++    C_InitToken: Some(C_InitToken),
++    C_InitPIN: Some(C_InitPIN),
++    C_SetPIN: Some(C_SetPIN),
++    C_OpenSession: Some(C_OpenSession),
++    C_CloseSession: Some(C_CloseSession),
++    C_CloseAllSessions: Some(C_CloseAllSessions),
++    C_GetSessionInfo: Some(C_GetSessionInfo),
++    C_GetOperationState: Some(C_GetOperationState),
++    C_SetOperationState: Some(C_SetOperationState),
++    C_Login: Some(C_Login),
++    C_Logout: Some(C_Logout),
++    C_CreateObject: Some(C_CreateObject),
++    C_CopyObject: Some(C_CopyObject),
++    C_DestroyObject: Some(C_DestroyObject),
++    C_GetObjectSize: Some(C_GetObjectSize),
++    C_GetAttributeValue: Some(C_GetAttributeValue),
++    C_SetAttributeValue: Some(C_SetAttributeValue),
++    C_FindObjectsInit: Some(C_FindObjectsInit),
++    C_FindObjects: Some(C_FindObjects),
++    C_FindObjectsFinal: Some(C_FindObjectsFinal),
++    C_EncryptInit: Some(C_EncryptInit),
++    C_Encrypt: Some(C_Encrypt),
++    C_EncryptUpdate: Some(C_EncryptUpdate),
++    C_EncryptFinal: Some(C_EncryptFinal),
++    C_DecryptInit: Some(C_DecryptInit),
++    C_Decrypt: Some(C_Decrypt),
++    C_DecryptUpdate: Some(C_DecryptUpdate),
++    C_DecryptFinal: Some(C_DecryptFinal),
++    C_DigestInit: Some(C_DigestInit),
++    C_Digest: Some(C_Digest),
++    C_DigestUpdate: Some(C_DigestUpdate),
++    C_DigestKey: Some(C_DigestKey),
++    C_DigestFinal: Some(C_DigestFinal),
++    C_SignInit: Some(C_SignInit),
++    C_Sign: Some(C_Sign),
++    C_SignUpdate: Some(C_SignUpdate),
++    C_SignFinal: Some(C_SignFinal),
++    C_SignRecoverInit: Some(C_SignRecoverInit),
++    C_SignRecover: Some(C_SignRecover),
++    C_VerifyInit: Some(C_VerifyInit),
++    C_Verify: Some(C_Verify),
++    C_VerifyUpdate: Some(C_VerifyUpdate),
++    C_VerifyFinal: Some(C_VerifyFinal),
++    C_VerifyRecoverInit: Some(C_VerifyRecoverInit),
++    C_VerifyRecover: Some(C_VerifyRecover),
++    C_DigestEncryptUpdate: Some(C_DigestEncryptUpdate),
++    C_DecryptDigestUpdate: Some(C_DecryptDigestUpdate),
++    C_SignEncryptUpdate: Some(C_SignEncryptUpdate),
++    C_DecryptVerifyUpdate: Some(C_DecryptVerifyUpdate),
++    C_GenerateKey: Some(C_GenerateKey),
++    C_GenerateKeyPair: Some(C_GenerateKeyPair),
++    C_WrapKey: Some(C_WrapKey),
++    C_UnwrapKey: Some(C_UnwrapKey),
++    C_DeriveKey: Some(C_DeriveKey),
++    C_SeedRandom: Some(C_SeedRandom),
++    C_GenerateRandom: Some(C_GenerateRandom),
++    C_GetFunctionStatus: Some(C_GetFunctionStatus),
++    C_CancelFunction: Some(C_CancelFunction),
++    C_WaitForSlotEvent: Some(C_WaitForSlotEvent),
++    C_GetInterfaceList: Some(C_GetInterfaceList),
++    C_GetInterface: Some(C_GetInterface),
++    C_LoginUser: Some(C_LoginUser),
++    C_SessionCancel: Some(C_SessionCancel),
++    C_MessageEncryptInit: Some(C_MessageEncryptInit),
++    C_EncryptMessage: Some(C_EncryptMessage),
++    C_EncryptMessageBegin: Some(C_EncryptMessageBegin),
++    C_EncryptMessageNext: Some(C_EncryptMessageNext),
++    C_MessageEncryptFinal: Some(C_MessageEncryptFinal),
++    C_MessageDecryptInit: Some(C_MessageDecryptInit),
++    C_DecryptMessage: Some(C_DecryptMessage),
++    C_DecryptMessageBegin: Some(C_DecryptMessageBegin),
++    C_DecryptMessageNext: Some(C_DecryptMessageNext),
++    C_MessageDecryptFinal: Some(C_MessageDecryptFinal),
++    C_MessageSignInit: Some(C_MessageSignInit),
++    C_SignMessage: Some(C_SignMessage),
++    C_SignMessageBegin: Some(C_SignMessageBegin),
++    C_SignMessageNext: Some(C_SignMessageNext),
++    C_MessageSignFinal: Some(C_MessageSignFinal),
++    C_MessageVerifyInit: Some(C_MessageVerifyInit),
++    C_VerifyMessage: Some(C_VerifyMessage),
++    C_VerifyMessageBegin: Some(C_VerifyMessageBegin),
++    C_VerifyMessageNext: Some(C_VerifyMessageNext),
++    C_MessageVerifyFinal: Some(C_MessageVerifyFinal),
++};
++pub static V3_2: CK_FUNCTION_LIST_3_2 = CK_FUNCTION_LIST_3_2 {
++    version: CK_VERSION { major: 3, minor: 2 },
++    C_Initialize: Some(C_Initialize),
++    C_Finalize: Some(C_Finalize),
++    C_GetInfo: Some(C_GetInfo),
++    C_GetFunctionList: Some(C_GetFunctionList),
++    C_GetSlotList: Some(C_GetSlotList),
++    C_GetSlotInfo: Some(C_GetSlotInfo),
++    C_GetTokenInfo: Some(C_GetTokenInfo),
++    C_GetMechanismList: Some(C_GetMechanismList),
++    C_GetMechanismInfo: Some(C_GetMechanismInfo),
++    C_InitToken: Some(C_InitToken),
++    C_InitPIN: Some(C_InitPIN),
++    C_SetPIN: Some(C_SetPIN),
++    C_OpenSession: Some(C_OpenSession),
++    C_CloseSession: Some(C_CloseSession),
++    C_CloseAllSessions: Some(C_CloseAllSessions),
++    C_GetSessionInfo: Some(C_GetSessionInfo),
++    C_GetOperationState: Some(C_GetOperationState),
++    C_SetOperationState: Some(C_SetOperationState),
++    C_Login: Some(C_Login),
++    C_Logout: Some(C_Logout),
++    C_CreateObject: Some(C_CreateObject),
++    C_CopyObject: Some(C_CopyObject),
++    C_DestroyObject: Some(C_DestroyObject),
++    C_GetObjectSize: Some(C_GetObjectSize),
++    C_GetAttributeValue: Some(C_GetAttributeValue),
++    C_SetAttributeValue: Some(C_SetAttributeValue),
++    C_FindObjectsInit: Some(C_FindObjectsInit),
++    C_FindObjects: Some(C_FindObjects),
++    C_FindObjectsFinal: Some(C_FindObjectsFinal),
++    C_EncryptInit: Some(C_EncryptInit),
++    C_Encrypt: Some(C_Encrypt),
++    C_EncryptUpdate: Some(C_EncryptUpdate),
++    C_EncryptFinal: Some(C_EncryptFinal),
++    C_DecryptInit: Some(C_DecryptInit),
++    C_Decrypt: Some(C_Decrypt),
++    C_DecryptUpdate: Some(C_DecryptUpdate),
++    C_DecryptFinal: Some(C_DecryptFinal),
++    C_DigestInit: Some(C_DigestInit),
++    C_Digest: Some(C_Digest),
++    C_DigestUpdate: Some(C_DigestUpdate),
++    C_DigestKey: Some(C_DigestKey),
++    C_DigestFinal: Some(C_DigestFinal),
++    C_SignInit: Some(C_SignInit),
++    C_Sign: Some(C_Sign),
++    C_SignUpdate: Some(C_SignUpdate),
++    C_SignFinal: Some(C_SignFinal),
++    C_SignRecoverInit: Some(C_SignRecoverInit),
++    C_SignRecover: Some(C_SignRecover),
++    C_VerifyInit: Some(C_VerifyInit),
++    C_Verify: Some(C_Verify),
++    C_VerifyUpdate: Some(C_VerifyUpdate),
++    C_VerifyFinal: Some(C_VerifyFinal),
++    C_VerifyRecoverInit: Some(C_VerifyRecoverInit),
++    C_VerifyRecover: Some(C_VerifyRecover),
++    C_DigestEncryptUpdate: Some(C_DigestEncryptUpdate),
++    C_DecryptDigestUpdate: Some(C_DecryptDigestUpdate),
++    C_SignEncryptUpdate: Some(C_SignEncryptUpdate),
++    C_DecryptVerifyUpdate: Some(C_DecryptVerifyUpdate),
++    C_GenerateKey: Some(C_GenerateKey),
++    C_GenerateKeyPair: Some(C_GenerateKeyPair),
++    C_WrapKey: Some(C_WrapKey),
++    C_UnwrapKey: Some(C_UnwrapKey),
++    C_DeriveKey: Some(C_DeriveKey),
++    C_SeedRandom: Some(C_SeedRandom),
++    C_GenerateRandom: Some(C_GenerateRandom),
++    C_GetFunctionStatus: Some(C_GetFunctionStatus),
++    C_CancelFunction: Some(C_CancelFunction),
++    C_WaitForSlotEvent: Some(C_WaitForSlotEvent),
++    C_GetInterfaceList: Some(C_GetInterfaceList),
++    C_GetInterface: Some(C_GetInterface),
++    C_LoginUser: Some(C_LoginUser),
++    C_SessionCancel: Some(C_SessionCancel),
++    C_MessageEncryptInit: Some(C_MessageEncryptInit),
++    C_EncryptMessage: Some(C_EncryptMessage),
++    C_EncryptMessageBegin: Some(C_EncryptMessageBegin),
++    C_EncryptMessageNext: Some(C_EncryptMessageNext),
++    C_MessageEncryptFinal: Some(C_MessageEncryptFinal),
++    C_MessageDecryptInit: Some(C_MessageDecryptInit),
++    C_DecryptMessage: Some(C_DecryptMessage),
++    C_DecryptMessageBegin: Some(C_DecryptMessageBegin),
++    C_DecryptMessageNext: Some(C_DecryptMessageNext),
++    C_MessageDecryptFinal: Some(C_MessageDecryptFinal),
++    C_MessageSignInit: Some(C_MessageSignInit),
++    C_SignMessage: Some(C_SignMessage),
++    C_SignMessageBegin: Some(C_SignMessageBegin),
++    C_SignMessageNext: Some(C_SignMessageNext),
++    C_MessageSignFinal: Some(C_MessageSignFinal),
++    C_MessageVerifyInit: Some(C_MessageVerifyInit),
++    C_VerifyMessage: Some(C_VerifyMessage),
++    C_VerifyMessageBegin: Some(C_VerifyMessageBegin),
++    C_VerifyMessageNext: Some(C_VerifyMessageNext),
++    C_MessageVerifyFinal: Some(C_MessageVerifyFinal),
++    C_EncapsulateKey: Some(C_EncapsulateKey),
++    C_DecapsulateKey: Some(C_DecapsulateKey),
++    C_VerifySignatureInit: Some(C_VerifySignatureInit),
++    C_VerifySignature: Some(C_VerifySignature),
++    C_VerifySignatureUpdate: Some(C_VerifySignatureUpdate),
++    C_VerifySignatureFinal: Some(C_VerifySignatureFinal),
++    C_GetSessionValidationFlags: Some(C_GetSessionValidationFlags),
++    C_AsyncComplete: Some(C_AsyncComplete),
++    C_AsyncGetID: Some(C_AsyncGetID),
++    C_AsyncJoin: Some(C_AsyncJoin),
++    C_WrapKeyAuthenticated: Some(C_WrapKeyAuthenticated),
++    C_UnwrapKeyAuthenticated: Some(C_UnwrapKeyAuthenticated),
++};
+diff --git a/pkcs11/tests/emulator_bridge.py b/pkcs11/tests/emulator_bridge.py
+new file mode 100755
+index 0000000..0667c37
+--- /dev/null
++++ b/pkcs11/tests/emulator_bridge.py
+@@ -0,0 +1,48 @@
++#!/usr/bin/env python3
++"""Show the emulated board as a smart card to pcscd.
++
++  emulator_bridge.py [--vpcd HOST:PORT] HSMSIM_COMMAND...
++
++Starts the emulator (`hsmsim`, pki-lab/mldsa-firmware/emulator), which takes
++`apdu HEX` lines and answers `ok CYCLES HEX`, and passes on what vsmartcard's
++vpcd driver sends.  Every button press is simulated.  For tests only.
++"""
++import socket
++import subprocess
++import sys
++import time
++
++ATR = bytes.fromhex("3BFE1800008131FE458031815448534D31738021408107FA")
++
++
++def main():
++    args, where = sys.argv[1:], "127.0.0.1:35963"
++    if args[:1] == ["--vpcd"]:
++        where, args = args[1], args[2:]
++    sim = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
++    print(sim.stdout.readline().strip(), flush=True)
++    host, port = where.rsplit(":", 1)
++    s = socket.create_connection((host, int(port)))
++    f = s.makefile("rb")
++    while head := f.read(2):
++        m = f.read(int.from_bytes(head, "big"))
++        if m == b"\4":
++            out = ATR
++        elif len(m) == 1:
++            continue  # power off, power on, reset: the emulated board stays on
++        else:
++            start = time.time()
++            sim.stdin.write(f"apdu {m.hex()}\n")
++            sim.stdin.flush()
++            line = sim.stdout.readline().split()
++            if line[:1] != ["ok"]:
++                raise SystemExit(f"emulator: {line}")
++            out = bytes.fromhex(line[2])
++            # Never the data: it can hold a PIN.
++            print(f"{m[:4].hex()} {len(m)} bytes: {out[-2:].hex()}, {len(out) - 2} bytes, "
++                  f"{time.time() - start:.1f} s", flush=True)
++        s.sendall(len(out).to_bytes(2, "big") + out)
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/pkcs11/tests/run.sh b/pkcs11/tests/run.sh
+new file mode 100755
+index 0000000..fd0a10c
+--- /dev/null
++++ b/pkcs11/tests/run.sh
+@@ -0,0 +1,69 @@
++#!/bin/bash
++# Keys, signatures, refusals and a small CA through the driver, on a FRESH
++# simulated board that pcscd shows as a card.  Wipes that board.
++#   MODULE=…/libpico2hsm_pkcs11.so PROVIDER=…/pkcs11.so [OPENSSL=openssl]
++#   [W72=1 also try the W72] [NOPRESS=file that stops the simulated presses] run.sh
++# Needs pkcs11-tool from OpenSC 0.27, OpenSSL 3.5, pkcs11-provider 1.3.
++set -u
++: "${MODULE:?}" "${PROVIDER:?}"; O=${OPENSSL:-openssl}; PIN=648219
++export PICO2HSM_PROMPT=0
++W=$(mktemp -d); cd "$W" || exit 1; bad=0
++ok()  { local n=$1; shift; if "$@" > log 2>&1; then echo "ok    $n"; else echo "FAIL  $n"; tail -3 log; bad=1; fi; }
++no()  { local n=$1 why=$2; shift 2; if ! "$@" > log 2>&1 && grep -q "$why" log; then echo "ok    $n"; else echo "FAIL  $n"; tail -3 log; bad=1; fi; }
++p11() { pkcs11-tool --module "$MODULE" --login --pin $PIN "$@"; }
++gen() { p11 --keypairgen --key-type ML-DSA-65 --id "$1" --label "$2"; }
++sign() { p11 --sign -m ML-DSA --id "$1" -i "$2" -o "$3"; }
++check() { p11 --verify -m ML-DSA --id "$1" -i "$2" --signature-file "$3"; }
++cat > p.cnf <<C
++openssl_conf = init
++[init]
++providers = prov
++[prov]
++default = d
++pkcs11 = p
++[d]
++activate = 1
++[p]
++module = $PROVIDER
++pkcs11-module-path = $MODULE
++activate = 1
++C
++hsm() { OPENSSL_CONF=$W/p.cnf $O "$@"; }
++
++ok "set up the board" sc-hsm-tool --initialize --so-pin 3537363231383830 --pin $PIN
++ok "make a key" gen 02 one
++PICO2HSM_ALLOW_HASH=1 ok "make a key that may sign a hash" gen 03 long
++echo hello > m; echo hellp > m2; head -c 9000 /dev/urandom > big
++ok "sign" sign 02 m m.sig
++ok "verify" check 02 m m.sig
++no "refuse a changed message" "nvalid signature" check 02 m2 m.sig
++no "refuse a long message" DATA_LEN_RANGE sign 02 big big.sig
++ok "sign a long message with the other key" sign 03 big big.sig
++ok "verify it" check 03 big big.sig
++no "refuse a wrong PIN" PIN_INCORRECT pkcs11-tool --module "$MODULE" --login --pin 648210 -O
++if [ -n "${NOPRESS:-}" ]; then
++    touch "$NOPRESS"; no "refuse without a press" 0x200 sign 02 m x.sig; rm "$NOPRESS"
++fi
++cas="one"
++if [ -n "${W72:-}" ]; then
++    PICO2HSM_NEW_KEYS=w72 ok "make a key in the W72" gen 04 chip; cas="one chip"
++fi
++
++printf 'basicConstraints=critical,CA:TRUE,pathlen:0\nkeyUsage=critical,keyCertSign,cRLSign\n' > ca.ext
++printf 'basicConstraints=critical,CA:FALSE\nextendedKeyUsage=serverAuth\n' > leaf.ext
++$O req -x509 -newkey ML-DSA-65 -nodes -keyout root.key -out root.pem -subj "/CN=Test Root" -days 30 2> log
++$O req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout leaf.key -out leaf.csr -subj "/CN=leaf.lab" 2> log
++for k in $cas; do
++    u="pkcs11:object=$k;type=private?pin-value=$PIN"
++    ok "$k: request" hsm req -new -key "$u" -subj "/CN=Test $k" -out $k.csr
++    ok "$k: root signs it" $O x509 -req -in $k.csr -CA root.pem -CAkey root.key -days 20 -extfile ca.ext -out $k.pem
++    ok "$k: issue" hsm x509 -req -in leaf.csr -CA $k.pem -CAkey "$u" -days 9 -extfile leaf.ext -out leaf-$k.pem
++    ok "$k: the chain verifies" $O verify -purpose sslserver -CAfile root.pem -untrusted $k.pem leaf-$k.pem
++    mkdir $k; touch $k/index; echo 01 > $k/number
++    { cat p.cnf; printf '[ca]\ndefault_ca=c\n[c]\ndatabase=%s/index\ncrlnumber=%s/number\ndefault_md=default\ndefault_crl_days=9\n' $k $k; } > $k.cnf
++    ok "$k: revoke" env OPENSSL_CONF=$W/$k.cnf $O ca -config $k.cnf -revoke leaf-$k.pem -cert $k.pem -keyfile "$u"
++    ok "$k: revocation list" env OPENSSL_CONF=$W/$k.cnf $O ca -config $k.cnf -gencrl -cert $k.pem -keyfile "$u" -out $k.crl
++    no "$k: the revoked one is refused" revoked $O verify -crl_check -CAfile root.pem -untrusted $k.pem -CRLfile $k.crl leaf-$k.pem
++done
++rm -r "$W"
++[ $bad = 0 ] && echo PASS || { echo FAILED; exit 1; }
 diff --git a/pqc/Cargo.toml b/pqc/Cargo.toml
 new file mode 100644
 index 0000000..06876e9
@@ -32177,18 +35297,21 @@ index 0000000..fa30344
 +};
 diff --git a/tools/python/mldsa-ca.py b/tools/python/mldsa-ca.py
 new file mode 100644
-index 0000000..a3baeed
+index 0000000..feea11a
 --- /dev/null
 +++ b/tools/python/mldsa-ca.py
-@@ -0,0 +1,752 @@
+@@ -0,0 +1,888 @@
 +#!/usr/bin/env python3
 +"""ML-DSA-65 certificates and DKEK shares with a pico2hsm (feature `mldsa`).
 +
 +  mldsa-ca.py keygen  --key 1 --pub ca.pub
 +  mldsa-ca.py root    --key 1 --cn "Lab Root" --days 3650 --out root.pem
++  mldsa-ca.py keygen  --key 3 --pub chip.pub --in-chip    (board version 4: made in the W72)
 +  mldsa-ca.py csr     --key 2 --cn "Lab Issuing CA" --out issuing.csr
-+  mldsa-ca.py intermediate --key 1 --ca root.pem --csr issuing.csr --out issuing.pem
-+  mldsa-ca.py issue   --key 2 --ca issuing.pem --csr leaf.csr --days 90 --out leaf.pem
++  mldsa-ca.py intermediate --key 1 --ca root.pem --csr issuing.csr --out issuing.pem \\
++              --crl-url http://pki.lab/root.crl --issuer-url http://pki.lab/root.cer
++  mldsa-ca.py issue   --key 2 --ca issuing.pem --csr leaf.csr --days 90 --out leaf.pem \\
++              --crl-url http://pki.lab/issuing.crl --issuer-url http://pki.lab/issuing.cer --purpose server
 +  mldsa-ca.py crl     --key 2 --ca issuing.pem --revoke leaf.pem --out issuing.crl
 +  mldsa-ca.py holder-key --name alice                      (each holder, on their own computer)
 +  mldsa-ca.py split   --threshold 2 --holder alice.pub --holder bob.pub --holder carol.pub
@@ -32200,10 +35323,15 @@ index 0000000..a3baeed
 +  mldsa-ca.py verify  share1.bin share3.bin --backup key1.wrapped
 +  mldsa-ca.py health  --check
 +  mldsa-ca.py status
++  mldsa-ca.py signing-chip
 +  mldsa-ca.py touch   --key 1 off
 +  mldsa-ca.py update-mode
 +  mldsa-ca.py boot-keys
 +  mldsa-ca.py retire-boot-key 0
++
++--crl-url and --issuer-url belong to the CA that signs: they are where a program
++finds that CA's revocation list and certificate.  They can't be added later, and
++this tool does not publish the files.
 +
 +PINs are asked for, never taken from the command line.
 +
@@ -32290,8 +35418,49 @@ index 0000000..a3baeed
 +        serialization.load_der_public_key(public_key_info)).digest
 +
 +
++PURPOSES = {"server": x509.ExtendedKeyUsageOID.SERVER_AUTH,
++            "client": x509.ExtendedKeyUsageOID.CLIENT_AUTH,
++            "code": x509.ExtendedKeyUsageOID.CODE_SIGNING,
++            "email": x509.ExtendedKeyUsageOID.EMAIL_PROTECTION,
++            "timestamp": x509.ExtendedKeyUsageOID.TIME_STAMPING,
++            "ocsp": x509.ExtendedKeyUsageOID.OCSP_SIGNING}
++
++
++def address(url):
++    """An address for a certificate.  Plain http: RFC 5280 section 8 warns that
++    https can need the very certificate that is being checked."""
++    if not (url.isascii() and url.startswith(("http://", "ldap://")) and url.isprintable()) \
++            or " " in url or not url.split("://", 1)[1].strip("/"):
++        raise SystemExit(f"{url!r}: give an http:// or ldap:// address")
++    return x509.UniformResourceIdentifier(url)
++
++
++def extras(crl_urls=(), issuer_urls=(), purposes=(), as_ca=False):
++    """Where to find the CA's CRL and certificate, and what the key is for.
++    In a CA's certificate the purposes are a limit on what is below it."""
++    out = []
++    if purposes:
++        # RFC 3161 2.3: critical, and alone, for a time-stamping key.
++        stamp = "timestamp" in purposes and not as_ca
++        if stamp and len(set(purposes)) > 1:
++            raise SystemExit("a time-stamping certificate can have no other purpose")
++        oids = [PURPOSES[p] for p in dict.fromkeys(purposes)]
++        out.append((x509.ExtendedKeyUsage(oids), stamp))
++    if "ocsp" in purposes and not as_ca:
++        # RFC 6960 4.2.2.2.1: without it, clients ask whether this one is revoked.
++        out.append((x509.OCSPNoCheck(), False))
++    if crl_urls:
++        # One point with several addresses: they are the same CRL.
++        out.append((x509.CRLDistributionPoints([x509.DistributionPoint(
++            [address(u) for u in crl_urls], None, None, None)]), False))
++    if issuer_urls:
++        out.append((x509.AuthorityInformationAccess([x509.AccessDescription(
++            x509.AuthorityInformationAccessOID.CA_ISSUERS, address(u)) for u in issuer_urls]), False))
++    return out
++
++
 +def certificate(sign, issuer, subject, public_key_info, days, issuer_key_id, ca, path_len=None,
-+                names=None):
++                names=None, more=()):
 +    """A v3 certificate; `sign(tbs)` returns the ML-DSA-65 signature."""
 +    now = now_utc()
 +    usage = dict.fromkeys(("digital_signature", "content_commitment", "key_encipherment",
@@ -32307,6 +35476,7 @@ index 0000000..a3baeed
 +    if names is not None:
 +        # RFC 5280 4.2.1.6: critical when there is no subject name.
 +        exts.append(extension(names, not list(subject)))
++    exts += [extension(value, critical) for value, critical in more]
 +    tbs = der(0x30,
 +              der(0xA0, integer(2)),
 +              integer(int.from_bytes(os.urandom(16), "big") >> 1 | 1),
@@ -32360,8 +35530,8 @@ index 0000000..a3baeed
 +    return pk, key_id(info)
 +
 +
-+def issue(hsm, key, ca, csr, days, as_ca=False, path_len=None):
-+    """A certificate for `csr`: a leaf, or an intermediate CA."""
++def issue(hsm, key, ca, csr, days, as_ca=False, path_len=None, more=()):
++    """A certificate for `csr`: a leaf, or an intermediate CA.  `more`: see `extras`."""
 +    if not csr.is_signature_valid:
 +        raise SystemExit("the CSR's signature is not valid")
 +    pk, issuer_id = signer(hsm, key, ca)
@@ -32370,6 +35540,15 @@ index 0000000..a3baeed
 +    limit = ca.extensions.get_extension_for_class(x509.BasicConstraints).value.path_length
 +    if as_ca and limit is not None and (path_len is None or path_len >= limit):
 +        raise SystemExit(f"this CA allows {limit} level(s) of CAs below it; use a smaller --path-len")
++    # Clients take a CA's own purposes as a limit on everything below it.
++    try:
++        allowed = set(ca.extensions.get_extension_for_class(x509.ExtendedKeyUsage).value)
++    except x509.ExtensionNotFound:
++        allowed = {x509.ExtendedKeyUsageOID.ANY_EXTENDED_KEY_USAGE}
++    if x509.ExtendedKeyUsageOID.ANY_EXTENDED_KEY_USAGE not in allowed:
++        wanted = {o for v, _ in more if isinstance(v, x509.ExtendedKeyUsage) for o in v}
++        if not wanted or not wanted <= allowed:
++            raise SystemExit("this CA is limited to some purposes; give --purpose with one of those")
 +    # Only the names are copied from the request; every other extension is ours.
 +    try:
 +        names = csr.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
@@ -32380,7 +35559,7 @@ index 0000000..a3baeed
 +    info = csr.public_key().public_bytes(serialization.Encoding.DER,
 +                                         serialization.PublicFormat.SubjectPublicKeyInfo)
 +    return certificate(lambda m: hsm.sign(key, pk, m), ca.subject, csr.subject, info, days,
-+                       issuer_id, as_ca, path_len, names)
++                       issuer_id, as_ca, path_len, names, more)
 +
 +
 +def revocation_list(hsm, key, ca, certs, days, previous=None):
@@ -32597,6 +35776,12 @@ index 0000000..a3baeed
 +            raise SystemExit("not approved: nobody pressed the button in time")
 +        if sw == 0x6F5F:
 +            raise SystemExit("the device failed its self-test and refuses everything; try `status`")
++        if sw == 0x6983:
++            raise SystemExit("this PIN is blocked: too many wrong attempts")
++        if sw & 0xFFF0 == 0x63C0:
++            raise SystemExit(f"wrong PIN, {sw & 15} attempts left")
++        if sw == 0x6F10:
++            raise SystemExit("no signing chip (W72) that works and is paired; try `signing-chip`")
 +        if sw == 0x6400:
 +            raise SystemExit("the secure chip did not answer; no PIN attempt was used up by this")
 +        if sw != 0x9000:
@@ -32609,9 +35794,11 @@ index 0000000..a3baeed
 +        pin = so_pin(pin) if security_officer else pin.encode()
 +        self.command(0x00, 0x20, 0x00, 0x88 if security_officer else 0x81, pin)
 +
-+    def generate(self, key, allow_hash=False):
++    def generate(self, key, allow_hash=False, chip=False):
++        """A new key; `chip`: made in the W72, which it never leaves."""
 +        policy = bytes.fromhex("9102D5D6") if allow_hash else b""
-+        r = self.command(0x00, 0x46, key, 0, bytes.fromhex("5F2901D5") + policy)
++        algorithm = bytes.fromhex("5F2901D7" if chip else "5F2901D5")
++        r = self.command(0x00, 0x46, key, 0, algorithm + policy)
 +        return r[-PK_LEN:]
 +
 +    def public_key(self, key):
@@ -32666,9 +35853,9 @@ index 0000000..a3baeed
 +
 +def secure_chip(answer):
 +    """SECURE CHIP STATUS: (report, all well)."""
-+    if len(answer) != 3:
++    if len(answer) not in (3, 9):   # 3: firmware before the chip's memory was reported
 +        raise SystemExit("unknown secure chip report")
-+    mode, kind, ours = answer
++    mode, kind, ours = answer[:3]
 +    text = ("NONE FOUND. PINs and keys rest on the main chip alone",
 +            "found, but not in use before the board is initialised again",
 +            "guards the PINs and keys",
@@ -32678,7 +35865,21 @@ index 0000000..a3baeed
 +        line += f" ({ {1: 'SE052F', 2: 'TPM 2.0', 3: 'MCX W72'}.get(kind, f'type {kind}')})"
 +    if mode == 2 and not ours:
 +        line += "\n  its link uses published keys: fine for a bench board only"
++    if kind and len(answer) == 9:
++        used, free = int.from_bytes(answer[3:5], "big"), int.from_bytes(answer[5:], "big")
++        if free != 0xFFFFFFFF:
++            line += f"\n  PINs set so far: {used}; the chip has {free} bytes left, and each new PIN uses some for good"
 +    return line, mode != 3
++
++
++def signing_chip(answer):
++    """W72 STATUS: (report, ready for keys)."""
++    if len(answer) < 2:
++        raise SystemExit("unknown signing chip report")
++    state = answer[0]
++    text = ("not paired yet", "paired", "its pairing can't be read", "its enclave does not work")
++    return ("signing chip (W72): " + (text[state] if state < len(text) else f"unknown state {state}")
++            + f"\n  life cycle: {answer[1:-2].hex()}, firmware {answer[-2]}.{answer[-1]}", state == 1)
 +
 +
 +def shared_test_key():
@@ -32704,13 +35905,28 @@ index 0000000..a3baeed
 +    return "\n".join(lines), prints
 +
 +
++def refusals(transmit):
++    """`transmit` that returns the status of a refused command, for `Hsm.command`
++    to explain, where the device library raises an error."""
++    from pico2hsm.errors import APDUError, PINError
++
++    def send(apdu):
++        try:
++            return transmit(apdu)
++        except PINError as e:
++            return b"", 0x63C0 | e.retries_remaining if e.retries_remaining else 0x6983
++        except APDUError as e:
++            return b"", e.sw
++    return send
++
++
 +def connect():
 +    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 +    from pico2hsm.device import Pico2HSM
 +    dev = Pico2HSM()
 +    dev.connect()
 +    dev.select_applet()
-+    return Hsm(dev.transmit)
++    return Hsm(refusals(dev.transmit))
 +
 +
 +def write(path, data, secret=False):
@@ -32738,11 +35954,18 @@ index 0000000..a3baeed
 +    ca, csr = ("--ca", {"required": True}), ("--csr", {"required": True})
 +    cmd("keygen", ("--pub", {"required": True}),
 +        ("--allow-hash", {"action": "store_true",
-+                          "help": "let the key sign a hash too, which the device can't check"}))
++                          "help": "let the key sign a hash too, which the device can't check"}),
++        ("--in-chip", {"action": "store_true",
++                       "help": "make the key in the W72 signing chip (board version 4): "
++                               "it can't be backed up"}))
++    many = lambda flag, **kw: (flag, {"action": "append", "default": [], **kw})
++    where = (many("--crl-url", metavar="URL", help="where the CA signing this publishes its CRL"),
++             many("--issuer-url", metavar="URL", help="where that CA's own certificate is (DER)"),
++             many("--purpose", choices=PURPOSES, help="what the certificate is for; can be repeated"))
 +    cmd("root", ("--cn", {"required": True}), days(3650), path_len, out)
 +    cmd("csr", ("--cn", {"required": True}), out)
-+    cmd("intermediate", ca, csr, days(1825), ("--path-len", {"type": int, "default": 0}), out)
-+    cmd("issue", ca, csr, days(90), out)
++    cmd("intermediate", ca, csr, days(1825), ("--path-len", {"type": int, "default": 0}), *where, out)
++    cmd("issue", ca, csr, days(90), *where, out)
 +    cmd("crl", ca, ("--revoke", {"action": "append", "default": [], "metavar": "CERT"}),
 +        ("--previous", {"help": "the CRL this one replaces: its entries are kept"}), days(30), out)
 +    cmd("backup", out)
@@ -32765,6 +35988,9 @@ index 0000000..a3baeed
 +        ("--backup", {"action": "append", "default": []}), key=False)
 +    cmd("touch", ("state", {"choices": ("on", "off"), "help": "whether signing needs a press"}))
 +    cmd("status", key=False)
++    cmd("signing-chip", ("--pair", {"action": "store_true",
++                                    "help": "tie this board and its W72 together, once and for good"}),
++        key=False)
 +    cmd("update-mode", key=False)
 +    cmd("boot-keys", key=False)
 +    cmd("retire-boot-key", ("slot", {"type": int, "choices": (0, 1)}), key=False)
@@ -32824,7 +36050,32 @@ index 0000000..a3baeed
 +            raise SystemExit("nothing done")
 +    if a.cmd == "restore" and bool(a.files) == bool(a.board_key):
 +        raise SystemExit("give --board-key FILE (or the files of shares in clear)")
++    if a.cmd in ("intermediate", "issue"):
++        more = extras(a.crl_url, a.issuer_url, a.purpose, a.cmd == "intermediate")   # before any PIN or press
++    if a.cmd == "keygen" and a.in_chip:
++        if a.allow_hash:
++            raise SystemExit("keys in the signing chip never sign a hash: leave out --allow-hash")
++        print("This key exists only in this board's signing chip.  There is no backup: if the board\n"
++              "or the chip breaks, the CA needs a new key and a new certificate.")
++        if input("Make it there? [yes/no] ") != "yes":
++            raise SystemExit("nothing done")
 +    hsm = connect()
++    if a.cmd == "signing-chip":
++        if a.pair:
++            if signing_chip(hsm.command(0x80, 0x54, 0x69, 0))[1]:
++                raise SystemExit("already paired")
++            print("Pairing sends the link's key across the board once, in clear, and lasts for good.\n"
++                  "Lock the W72 first: locking it later loses the pairing and every key in it.")
++            if input("Pair them now? [yes/no] ") != "yes":
++                raise SystemExit("not paired")
++            hsm.login(True)
++            print("press APPROVE on the device", file=sys.stderr)
++            hsm.command(0x80, 0x54, 0x69, 1)
++        text, ready = signing_chip(hsm.command(0x80, 0x54, 0x69, 0))
++        print(text)
++        if not ready:
++            raise SystemExit(1)
++        return
 +    if a.cmd == "status":
 +        text, good = self_test(hsm.command(0x80, 0x54, 0x64, 0))
 +        print(text)
@@ -32856,7 +36107,7 @@ index 0000000..a3baeed
 +        return
 +    hsm.login(a.cmd in ("split", "restore", "touch", "update-mode", "retire-boot-key"))
 +    if a.cmd == "keygen":
-+        key = serialization.load_der_public_key(spki(hsm.generate(a.key, a.allow_hash)))
++        key = serialization.load_der_public_key(spki(hsm.generate(a.key, a.allow_hash, a.in_chip)))
 +        write(a.pub, key.public_bytes(pem, serialization.PublicFormat.SubjectPublicKeyInfo))
 +    elif a.cmd == "root":
 +        write(a.out, root(hsm, a.key, a.cn, a.days, a.path_len).public_bytes(pem))
@@ -32866,7 +36117,8 @@ index 0000000..a3baeed
 +        ca = x509.load_pem_x509_certificate(read(a.ca))
 +        csr = x509.load_pem_x509_csr(read(a.csr))
 +        as_ca = a.cmd == "intermediate"
-+        cert = issue(hsm, a.key, ca, csr, a.days, as_ca, a.path_len if as_ca else None)
++        cert = issue(hsm, a.key, ca, csr, a.days, as_ca, a.path_len if as_ca else None,
++                     more)
 +        write(a.out, cert.public_bytes(pem))
 +        print(f"for {cert.subject.rfc4514_string() or 'no subject name'}")
 +        for e in cert.extensions:
@@ -32891,7 +36143,11 @@ index 0000000..a3baeed
 +        print("the device restarts as a USB boot device; load a signed image with picotool")
 +    elif a.cmd == "backup":
 +        print("press APPROVE on the device", file=sys.stderr)
-+        write(a.out, hsm.command(0x80, 0x72, a.key, 0x92))
++        try:
++            write(a.out, hsm.command(0x80, 0x72, a.key, 0x92))
++        except SystemExit as e:
++            raise SystemExit(f"{e}\n(a key made with --in-chip has no backup, and others need "
++                             "`split` or `restore` first)") from None
 +    elif a.cmd == "import":
 +        hsm.command(0x80, 0x74, a.key, 0x93, open(a.file, "rb").read())
 +        print("imported")
@@ -32935,10 +36191,10 @@ index 0000000..a3baeed
 +    main()
 diff --git a/tools/python/tests/test_mldsa_ca.py b/tools/python/tests/test_mldsa_ca.py
 new file mode 100644
-index 0000000..06bc8e3
+index 0000000..bc36154
 --- /dev/null
 +++ b/tools/python/tests/test_mldsa_ca.py
-@@ -0,0 +1,248 @@
+@@ -0,0 +1,362 @@
 +"""mldsa-ca.py against `softsign`, the device's ML-DSA code on the host.
 +
 +Set SOFTSIGN to the binary: `cargo build --release --example softsign` in
@@ -33187,6 +36443,120 @@ index 0000000..06bc8e3
 +    assert "published" in ca.secure_chip(b"\2\1\0")[0]
 +    assert "NONE" in ca.secure_chip(bytes(3))[0]
 +    assert not ca.secure_chip(b"\3\0\0")[1]
++    full = ca.secure_chip(b"\2\1\1\0\7" + (5000).to_bytes(4, "big"))[0]
++    assert "so far: 7" in full and "5000 bytes" in full
++    assert "bytes" not in ca.secure_chip(b"\2\3\1\0\0" + b"\xff" * 4)[0]
++    assert "bytes" not in ca.secure_chip(bytes(9))[0]
++
++
++def get(cert, kind):
++    return cert.extensions.get_extension_for_class(kind)
++
++
++def test_addresses_and_purposes():
++    root = ca.root(HSM, 1, "Lab Root", 3650, 1)
++    mid = ca.issue(HSM, 1, root, ca.request(HSM, 1, "Lab Issuing CA"), 1825, True, 0,
++                   ca.extras(["http://pki.lab/root.crl"], ["http://pki.lab/root.cer"], ["server", "client"], True))
++    urls = ["http://a.lab/i.crl", "http://b.lab/i.crl"]
++    leaf = ca.issue(HSM, 1, mid, ec_csr("www.lab", ["www.lab"]), 90,
++                    more=ca.extras(urls, ["http://a.lab/i.cer"], ["server"]))
++    leaf.verify_directly_issued_by(mid)
++    point, = get(leaf, x509.CRLDistributionPoints).value
++    assert [n.value for n in point.full_name] == urls
++    where, = get(leaf, x509.AuthorityInformationAccess).value
++    assert where.access_method == x509.AuthorityInformationAccessOID.CA_ISSUERS
++    assert where.access_location.value == "http://a.lab/i.cer"
++    purpose = get(leaf, x509.ExtendedKeyUsage)
++    assert list(purpose.value) == [x509.ExtendedKeyUsageOID.SERVER_AUTH] and not purpose.critical
++    # None of them unless asked for.
++    plain = {e.oid for e in ca.issue(HSM, 1, root, ec_csr("x"), 9).extensions}
++    assert not plain & {point.oid for point in (x509.CRLDistributionPoints, x509.AuthorityInformationAccess,
++                                                x509.ExtendedKeyUsage)}
++    # A CA with purposes limits what it issues.
++    for more in (ca.extras(purposes=["code"]), ()):
++        with pytest.raises(SystemExit):
++            ca.issue(HSM, 1, mid, ec_csr("x"), 9, more=more)
++
++
++def test_purposes_with_rules_of_their_own():
++    root = ca.root(HSM, 1, "Lab Root", 3650)
++    stamp = ca.issue(HSM, 1, root, ec_csr("tsa"), 9, more=ca.extras(purposes=["timestamp"]))
++    assert get(stamp, x509.ExtendedKeyUsage).critical
++    ocsp = ca.issue(HSM, 1, root, ec_csr("ocsp"), 9, more=ca.extras(purposes=["ocsp"]))
++    assert get(ocsp, x509.OCSPNoCheck)
++    with pytest.raises(SystemExit):
++        ca.extras(purposes=["timestamp", "server"])
++
++
++@pytest.mark.parametrize("url", ["https://pki.lab/x.crl", "pki.lab/x.crl", "http://", "http://a b", "http://ä.lab/x",
++                                 "file:///x", "http://a/\n"])
++def test_bad_addresses(url):
++    with pytest.raises(SystemExit):
++        ca.address(url)
++
++
++def run(monkeypatch, *args, answer="yes", pairing=1):
++    """The command line against a device that records what it is sent."""
++    sent = []
++
++    def device(apdu):
++        sent.append(bytes(apdu))
++        if apdu[1] == 0x46:
++            return soft("pub"), 0x9000
++        if apdu[1:3] == b"\x54\x69":
++            now = 1 if any(x[1:4] == b"\x54\x69\1" for x in sent) else pairing
++            return bytes([now, 0x1F, 1, 0]), 0x9000
++        return b"", 0x9000
++    monkeypatch.setattr(ca, "connect", lambda: ca.Hsm(device))
++    monkeypatch.setattr(ca.getpass, "getpass", lambda p: "3537363231383830" if "SO" in p else "648219")
++    monkeypatch.setattr(ca, "input", lambda p: answer, raising=False)
++    monkeypatch.setattr(ca.sys, "argv", ["mldsa-ca.py", *args])
++    try:
++        ca.main()
++        return sent, None
++    except SystemExit as e:
++        return sent, str(e.code)
++
++
++def test_keys_in_the_signing_chip(tmp_path, monkeypatch, capsys):
++    keygen = ("keygen", "--key", "3", "--pub", str(tmp_path / "chip.pub"), "--in-chip")
++    sent, refused = run(monkeypatch, *keygen, "--allow-hash")
++    assert refused and not sent
++    sent, refused = run(monkeypatch, *keygen, answer="no")
++    assert refused and not sent
++    sent, refused = run(monkeypatch, *keygen)
++    assert not refused and sent[-1][1:4] == b"\x46\x03\0" and sent[-1][7:-2] == bytes.fromhex("5F2901D7")
++    assert "no backup" in capsys.readouterr().out
++    sent, refused = run(monkeypatch, "keygen", "--key", "4", "--pub", str(tmp_path / "main.pub"))
++    assert not refused and sent[-1][7:-2] == bytes.fromhex("5F2901D5")
++
++
++def test_signing_chip_pairing(monkeypatch, capsys):
++    sent, refused = run(monkeypatch, "signing-chip")
++    assert not refused and [s[1:4] for s in sent] == [b"\x54\x69\0"]      # looks only, no PIN
++    assert "paired" in capsys.readouterr().out
++    assert run(monkeypatch, "signing-chip", pairing=0)[1]
++    sent, refused = run(monkeypatch, "signing-chip", "--pair")
++    assert refused == "already paired" and [s[1:4] for s in sent] == [b"\x54\x69\0"]
++    sent, refused = run(monkeypatch, "signing-chip", "--pair", answer="no", pairing=0)
++    assert refused and [s[1:4] for s in sent] == [b"\x54\x69\0"]
++    sent, refused = run(monkeypatch, "signing-chip", "--pair", pairing=0)
++    assert not refused
++    assert [s[1:4] for s in sent] == [b"\x54\x69\0", b"\x20\0\x88", b"\x54\x69\1", b"\x54\x69\0"]
++
++
++def test_a_refusal_is_explained():
++    """The device library raises; the tool says what happened."""
++    import sys
++    sys.path.insert(0, str(_path.parent))
++    from pico2hsm.errors import APDUError, PINError
++    for error, text in ((APDUError(0x6600), "nobody pressed"), (APDUError(0x6F10), "W72"),
++                        (APDUError(0x6A88), "6A88"), (PINError(retries_remaining=2), "2 attempts left"),
++                        (PINError(retries_remaining=0), "blocked")):
++        def fail(apdu):
++            raise error
++        with pytest.raises(SystemExit, match=text):
++            ca.Hsm(ca.refusals(fail)).command(0x80, 0x68, 1, 0xD5)
 diff --git a/tools/python/tests/test_sign_release.py b/tools/python/tests/test_sign_release.py
 new file mode 100644
 index 0000000..6a08f66
