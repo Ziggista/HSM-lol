@@ -3,9 +3,11 @@ members = [
     "pico2hsm-core",
     "layout",
     "firmware",
+    "pqc",
 
     "tests/integration",
 ]
+exclude = ["pqc/m33"]
 resolver = "2"
 
 [workspace.package]

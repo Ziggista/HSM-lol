@@ -21,6 +21,8 @@ pub enum Table {
 /// File name of the table under `boards/`.
 pub fn table_file_name(p: &Profile, t: Table) -> &'static str {
     match (p.name, t) {
+        ("2m", Table::Dev) => "pt_2m.json",
+        ("2m", Table::Prod) => "pt_2m_prod.json",
         ("4m", Table::Dev) => "pt_4m.json",
         ("4m", Table::Prod) => "pt_4m_prod.json",
         ("16m", Table::Dev) => "pt_16m.json",
@@ -132,7 +134,7 @@ pub fn partition_json(p: &Profile, t: Table) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{PROFILE_16M, PROFILE_4M};
+    use crate::{PROFILE_16M, PROFILE_2M, PROFILE_4M};
     use std::vec::Vec;
 
     fn regions(x: &str) -> Vec<(String, u64, u64)> {
@@ -189,6 +191,14 @@ mod tests {
 
     #[test]
     fn partition_json_is_byte_identical_to_the_committed_tables() {
+        assert_eq!(
+            partition_json(&PROFILE_2M, Table::Dev),
+            include_str!("../../boards/pt_2m.json")
+        );
+        assert_eq!(
+            partition_json(&PROFILE_2M, Table::Prod),
+            include_str!("../../boards/pt_2m_prod.json")
+        );
         assert_eq!(
             partition_json(&PROFILE_4M, Table::Dev),
             include_str!("../../boards/pt_4m.json")

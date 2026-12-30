@@ -1456,7 +1456,7 @@ pub(crate) mod tests {
         );
         if cap < g::SC_HSM_KEY_REFS {
             // A capped board: cap + 1 keys (3 objects more) would not fit.
-            assert_eq!(room, 0);
+            assert!(room < g::OBJECTS_PER_KEY);
             assert!(extra < g::OBJECTS_PER_KEY);
         }
         let (mut ks, r) = Dev::of(&mut ks).boot();

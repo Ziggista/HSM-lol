@@ -12,6 +12,8 @@
 //!     they name the curve, and must be exactly P-256, P-384, P-521 or
 //!     secp256k1 (anything else, e.g. brainpool, is refused with 6A80)
 //!   - Tag 5F20: CA reference (optional)
+//! - ML-DSA-65: 5F29 = `D5` and no domain parameters.  The response is
+//!   `7F49 { 06 OID, 86 public key }`, not a CVC (see `pqc`).
 //!
 //! # Response data
 //! A minimal Card Verifiable Certificate (CVC, ISO 7816-8 / BSI TR-03110):
@@ -234,6 +236,8 @@ fn algo_to_key_type(algo: u8) -> Option<CoreKeyType> {
         0x06 => Some(CoreKeyType::RsaPrivate3072), // RSA-3072
         #[cfg(feature = "rsa")]
         0x07 => Some(CoreKeyType::RsaPrivate4096), // RSA-4096
+        #[cfg(feature = "mldsa")]
+        0xD5 => Some(CoreKeyType::MlDsa65), // ML-DSA-65
         _ => None,
     }
 }
@@ -624,6 +628,7 @@ pub fn handle(
         None => return ApduResponse::err(SW_INS_NOT_SUPPORTED),
     };
     // An explicit algorithm must agree with the parameters sent with it.
+    // (ML-DSA has none: `template_agrees` refuses curve and RSA fields.)
     if let Some(t) = template {
         if !template_agrees(t, algo, key_type) {
             return ApduResponse::err(SW_WRONG_DATA);
@@ -645,6 +650,11 @@ pub fn handle(
         Ok(p) => p,
         Err(sw) => return ApduResponse::err(sw),
     };
+
+    #[cfg(feature = "mldsa")]
+    if key_type == CoreKeyType::MlDsa65 {
+        return super::pqc::generate(state, store, key_id_proto, key_flags, policy);
+    }
 
     // ---- RSA key generation (feature-gated) ---------------------------------
     #[cfg(feature = "rsa")]

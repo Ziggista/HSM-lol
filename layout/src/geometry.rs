@@ -160,12 +160,17 @@ pub const KEY_INDEX_FLOOR_4M: u32 = 400;
 /// The 2.0.x key index on the 16 MB boards (QMI and SD).
 pub const KEY_INDEX_FLOOR_16M: u32 = 768;
 
+/// The 2 MB boards have no 2.0.x index to keep.
+pub const KEY_INDEX_FLOOR_2M: u32 = 0;
+
 /// The key index a profile's firmware never goes below: its 2.0.x size.
 /// Boot skips SC-HSM objects past the index, so a smaller index would cut
 /// off objects a 2.0.x device may already hold.
 pub const fn key_index_floor(p: &crate::Profile) -> u32 {
     if p.flash_size >= 0x0100_0000 {
         KEY_INDEX_FLOOR_16M
+    } else if p.flash_size <= 0x0020_0000 {
+        KEY_INDEX_FLOOR_2M
     } else {
         KEY_INDEX_FLOOR_4M
     }
@@ -333,6 +338,8 @@ mod tests {
             std::println!("{}: SC-HSM key cap {cap}", b.feature);
             if b.media == Media::Sd || b.profile.name == "16m" {
                 assert_eq!(cap, 251, "{}", b.feature);
+            } else if b.profile.name == "2m" {
+                assert_eq!(cap, 24, "{}", b.feature);
             } else {
                 assert!((100..=251).contains(&cap), "{}: {cap}", b.feature);
             }
@@ -350,10 +357,14 @@ mod tests {
     fn the_index_never_shrinks_below_2_0() {
         for b in &BOARDS {
             let cap = max_sc_hsm_keys(b);
-            let want = if b.profile.name == "4m" { 400 } else { 768 };
+            let want = match b.profile.name {
+                "2m" => key_index_capacity(cap),
+                "4m" => 400,
+                _ => 768,
+            };
             assert_eq!(key_index_size(b.profile, cap), want, "{}", b.feature);
             for c in 1..=cap {
-                assert!(key_index_size(b.profile, c) >= want);
+                assert!(key_index_size(b.profile, c) >= key_index_floor(b.profile));
                 assert!(key_index_size(b.profile, c) >= c * OBJECTS_PER_KEY + 4);
             }
         }

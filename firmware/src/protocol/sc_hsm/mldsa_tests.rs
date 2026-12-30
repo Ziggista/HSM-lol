@@ -1,0 +1,247 @@
+//! Host tests: ML-DSA-65 keys and the T-of-N DKEK split, APDU in, encrypted
+//! object on "flash" out.
+
+use super::policy_tests::{logged_in, run, BlobStore};
+use super::*;
+use crate::security::key_policy::SW_KEY_EXHAUSTED;
+use pico2hsm_core::apdu::{
+    SW_CONDITIONS_NOT_SATISFIED, SW_SECURITY_STATUS, SW_WRONG_DATA, SW_WRONG_LENGTH,
+};
+use pico2hsm_pqc::mldsa::{self, verify, Message};
+
+/// Short APDU, or extended when `data` needs it.
+fn apdu(cla: u8, ins: u8, p1: u8, p2: u8, data: &[u8]) -> Vec<u8, 4096> {
+    let mut v = Vec::new();
+    v.extend_from_slice(&[cla, ins, p1, p2]).unwrap();
+    if data.len() > 255 {
+        let n = (data.len() as u16).to_be_bytes();
+        v.extend_from_slice(&[0, n[0], n[1]]).unwrap();
+    } else if !data.is_empty() {
+        v.push(data.len() as u8).unwrap();
+    }
+    v.extend_from_slice(data).unwrap();
+    v
+}
+
+fn generate(hsm: &mut ScHsm, store: &mut BlobStore, key_ref: u8, attrs: &[u8]) -> [u8; 1952] {
+    let mut data: Vec<u8, 64> = Vec::new();
+    data.extend_from_slice(&[0x5F, 0x29, 0x01, 0xD5]).unwrap();
+    data.extend_from_slice(attrs).unwrap();
+    let (sw, r) = run(hsm, store, &apdu(0x00, 0x46, key_ref, 0, &data));
+    assert_eq!(sw, SW_OK);
+    // 7F49 82 LLLL | 06 09 OID | 86 82 07A0 pk
+    assert_eq!(&r[..3], &[0x7F, 0x49, 0x82]);
+    assert_eq!(
+        usize::from(u16::from_be_bytes([r[3], r[4]])),
+        r.len() - 5,
+        "outer length"
+    );
+    assert_eq!(&r[7..16], mldsa::OID);
+    assert_eq!(&r[16..20], &[0x86, 0x82, 0x07, 0xA0]);
+    r[20..].try_into().unwrap()
+}
+
+fn sign(
+    hsm: &mut ScHsm,
+    store: &mut BlobStore,
+    key: u8,
+    algo: u8,
+    data: &[u8],
+) -> (u16, Vec<u8, 4098>) {
+    run(hsm, store, &apdu(0x80, 0x68, key, algo, data))
+}
+
+/// An SC-HSM session with both PINs and no DKEK.
+fn officer() -> ScHsm {
+    let mut hsm = logged_in();
+    hsm.state.so_pin_verified = true;
+    hsm
+}
+
+fn extras(
+    hsm: &mut ScHsm,
+    store: &mut BlobStore,
+    p1: u8,
+    p2: u8,
+    data: &[u8],
+) -> (u16, Vec<u8, 4098>) {
+    run(hsm, store, &apdu(0x80, 0x54, p1, p2, data))
+}
+
+#[test]
+fn only_the_seed_is_stored_and_signatures_verify() {
+    let (mut hsm, mut store) = (logged_in(), BlobStore::new());
+    let pk = generate(&mut hsm, &mut store, 1, &[]);
+    let obj = store.load(KeyId::sc_hsm(0, 1)).unwrap();
+    assert_eq!((obj.private_key.len(), obj.public_key.len()), (32, 0));
+
+    // A message longer than a short APDU, as a certificate is.
+    let msg = [0x42u8; 3000];
+    let (sw, sig) = sign(&mut hsm, &mut store, 1, 0xD5, &msg);
+    assert_eq!(sw, SW_OK);
+    let sig: [u8; 3309] = sig[..].try_into().unwrap();
+    assert!(verify(
+        &pk,
+        Message::Pure {
+            msg: &msg,
+            ctx: &[]
+        },
+        &sig
+    ));
+    // Hedged: the next signature differs.
+    assert_ne!(sign(&mut hsm, &mut store, 1, 0xD5, &msg).1[..], sig[..]);
+
+    let mu = [0x17u8; 64];
+    let (sw, sig) = sign(&mut hsm, &mut store, 1, 0xD6, &mu);
+    assert_eq!(sw, SW_OK);
+    assert!(verify(
+        &pk,
+        Message::ExternalMu(&mu),
+        sig[..].try_into().unwrap()
+    ));
+    assert_eq!(
+        sign(&mut hsm, &mut store, 1, 0xD6, &mu[1..]).0,
+        SW_WRONG_LENGTH
+    );
+
+    // The public key can be read again, with the PIN only.
+    let (sw, again) = extras(&mut hsm, &mut store, 0x60, 1, &[]);
+    assert_eq!((sw, &again[..]), (SW_OK, &pk[..]));
+    hsm.state.pin_verified = false;
+    assert_eq!(
+        extras(&mut hsm, &mut store, 0x60, 1, &[]).0,
+        SW_SECURITY_STATUS
+    );
+    assert_eq!(
+        sign(&mut hsm, &mut store, 1, 0xD5, &msg).0,
+        SW_SECURITY_STATUS
+    );
+}
+
+#[test]
+fn algorithms_and_keys_do_not_mix() {
+    let (mut hsm, mut store) = (logged_in(), BlobStore::new());
+    generate(&mut hsm, &mut store, 1, &[]);
+    // ECDSA with the ML-DSA key.
+    assert_eq!(
+        sign(&mut hsm, &mut store, 1, 0x70, &[1; 32]).0,
+        SW_CONDITIONS_NOT_SATISFIED
+    );
+    // ML-DSA with an EC key.
+    let (sw, _) = run(
+        &mut hsm,
+        &mut store,
+        &apdu(0x00, 0x46, 2, 0, &[0x5F, 0x29, 0x01, 0x13]),
+    );
+    assert_eq!(sw, SW_OK);
+    assert_eq!(
+        sign(&mut hsm, &mut store, 2, 0xD5, &[1; 32]).0,
+        SW_CONDITIONS_NOT_SATISFIED
+    );
+}
+
+#[test]
+fn usage_policy_applies() {
+    let (mut hsm, mut store) = (logged_in(), BlobStore::new());
+    // One use, pure ML-DSA only.
+    generate(
+        &mut hsm,
+        &mut store,
+        1,
+        &[0x90, 4, 0, 0, 0, 1, 0x91, 1, 0xD5],
+    );
+    assert_eq!(
+        sign(&mut hsm, &mut store, 1, 0xD6, &[1; 64]).0,
+        SW_CONDITIONS_NOT_SATISFIED
+    );
+    assert_eq!(sign(&mut hsm, &mut store, 1, 0xD5, b"one").0, SW_OK);
+    assert_eq!(
+        sign(&mut hsm, &mut store, 1, 0xD5, b"two").0,
+        SW_KEY_EXHAUSTED
+    );
+}
+
+/// The whole ceremony: split on device A, back up a key, restore device B
+/// from two of three shares, import the key, sign with it.
+#[test]
+fn two_of_three_restores_an_mldsa_key_on_another_device() {
+    let (mut a, mut flash_a) = (officer(), BlobStore::new());
+    assert_eq!(extras(&mut a, &mut flash_a, 0x61, 0, &[2, 3]).0, SW_OK);
+    let mut shares: Vec<Vec<u8, 4098>, 3> = Vec::new();
+    for x in 1..=3 {
+        assert!(!a.state.dkek.is_ready(), "no DKEK before the last share");
+        let (sw, s) = extras(&mut a, &mut flash_a, 0x62, x, &[]);
+        assert_eq!(sw, SW_OK);
+        shares.push(s).unwrap();
+    }
+    assert!(a.state.dkek.is_ready());
+    // The shares can't be read again, nor the DKEK replaced.
+    assert_eq!(
+        extras(&mut a, &mut flash_a, 0x62, 1, &[]).0,
+        SW_CONDITIONS_NOT_SATISFIED
+    );
+    assert_eq!(
+        extras(&mut a, &mut flash_a, 0x61, 0, &[2, 3]).0,
+        SW_CONDITIONS_NOT_SATISFIED
+    );
+
+    let pk = generate(&mut a, &mut flash_a, 1, &[]);
+    let (sw, blob) = run(&mut a, &mut flash_a, &apdu(0x80, 0x72, 1, 0x92, &[]));
+    assert_eq!(sw, SW_OK);
+    let seed = flash_a
+        .load(KeyId::sc_hsm(0, 1))
+        .unwrap()
+        .private_key
+        .clone();
+    assert!(!blob.windows(32).any(|w| w == &seed[..]), "encrypted");
+
+    let (mut b, mut flash_b) = (officer(), BlobStore::new());
+    assert_eq!(extras(&mut b, &mut flash_b, 0x63, 0, &shares[2]).1[..], [1]);
+    assert!(!b.state.dkek.is_ready());
+    assert_eq!(extras(&mut b, &mut flash_b, 0x63, 0, &shares[0]).1[..], [0]);
+    assert!(b.state.dkek.is_ready());
+    assert_eq!(
+        run(&mut b, &mut flash_b, &apdu(0x80, 0x74, 7, 0x93, &blob)).0,
+        SW_OK
+    );
+    let (sw, sig) = sign(&mut b, &mut flash_b, 7, 0xD5, b"restored");
+    assert_eq!(sw, SW_OK);
+    let m = Message::Pure {
+        msg: b"restored",
+        ctx: &[],
+    };
+    assert!(verify(&pk, m, sig[..].try_into().unwrap()));
+}
+
+#[test]
+fn split_refusals() {
+    let (mut hsm, mut store) = (officer(), BlobStore::new());
+    for bad in [&[1u8, 3][..], &[4, 3], &[2, 9]] {
+        assert_eq!(extras(&mut hsm, &mut store, 0x61, 0, bad).0, SW_WRONG_DATA);
+    }
+    assert_eq!(
+        extras(&mut hsm, &mut store, 0x62, 1, &[]).0,
+        SW_CONDITIONS_NOT_SATISFIED
+    );
+    assert_eq!(
+        extras(&mut hsm, &mut store, 0x63, 0, &[0; 56]).0,
+        SW_WRONG_DATA
+    );
+    // The SO-PIN is needed, not the user PIN.
+    hsm.state.so_pin_verified = false;
+    for p1 in 0x61..=0x63 {
+        assert_eq!(
+            extras(&mut hsm, &mut store, p1, 1, &[2, 3]).0,
+            SW_SECURITY_STATUS
+        );
+    }
+}
+
+#[test]
+fn a_no_export_key_stays() {
+    let (mut hsm, mut store) = (officer(), BlobStore::new());
+    hsm.state.dkek.set_dkek_direct(&[9; 32]);
+    generate(&mut hsm, &mut store, 1, &[0xD4, 1, 0x08]);
+    let (sw, _) = run(&mut hsm, &mut store, &apdu(0x80, 0x72, 1, 0x92, &[]));
+    assert_eq!(sw, SW_CONDITIONS_NOT_SATISFIED);
+}

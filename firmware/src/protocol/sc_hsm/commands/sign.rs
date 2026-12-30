@@ -10,6 +10,8 @@
 //! | `40`        | RSA-PSS, input is a SHA-256 digest (other hashes: no)    |
 //! | `70`        | ECDSA, input is the hash                                 |
 //! | `71`–`75`   | ECDSA, card hashes the input with SHA-1/224/256/384/512  |
+//! | `D5`        | pico2hsm extension: ML-DSA-65, input is the message      |
+//! | `D6`        | pico2hsm extension: ML-DSA-65, input is µ (64 bytes)     |
 //! | `13 15 17 19` | pico2hsm extension: ECDSA, input is the hash           |
 //!
 //! The key's usage policy (tag 91 algorithm list, tag 90 use counter) is
@@ -107,6 +109,11 @@ pub(crate) fn compute_signature(
     #[cfg(feature = "rsa")]
     if matches!(algo, 0x20 | 0x31..=0x35 | 0x40) {
         return rsa_sign(state, store, full_key_id, algo, data);
+    }
+
+    #[cfg(feature = "mldsa")]
+    if matches!(algo, 0xD5 | 0xD6) {
+        return super::pqc::sign(state, store, key_ref, algo, data);
     }
 
     // ---- ECDSA path ---------------------------------------------------------

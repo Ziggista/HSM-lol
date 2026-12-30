@@ -27,6 +27,8 @@
 //! - P1=0x4A: IMPORT_REVOCATION (no auth; the domain signature is checked)
 //! - P1=0x50: RSA_POOL_STATUS (no auth)
 //! - P1=0x51: RSA_POOL_CONFIG (SO-PIN; data = flags, max age, depths)
+//! - P1=0x60: MLDSA_PUBLIC_KEY (user PIN; P2 = key ref)
+//! - P1=0x61–0x63: T-of-N DKEK split: start, issue, restore (SO-PIN)
 
 use pico2hsm_core::apdu::{
     ApduCommand, ApduResponse, SW_CONDITIONS_NOT_SATISFIED, SW_SECURITY_STATUS, SW_WRONG_DATA,
@@ -76,6 +78,10 @@ pub fn handle(
                 handle_accept_store(state, store, cmd)
             }
         }
+
+        // ML-DSA public key (PIN), T-of-N DKEK split (SO-PIN).
+        #[cfg(feature = "mldsa")]
+        0x60..=0x63 => super::pqc::handle_extras(state, store, cmd),
 
         // RSA key pool settings: a device policy, SO-PIN only.
         0x51 => {
@@ -2691,7 +2697,11 @@ mod tests {
     fn manifest_pages_past_32_keys_with_object_ids() {
         let (mut st, mut store) = state_with_device_key();
         let mut rng = crate::protocol::sc_hsm::FwRng;
-        for r in 1..=100u8 {
+        // 100 keys, or as many as a small board's index takes.
+        let free = crate::protocol::sc_hsm::MAX_KEY_INDEX - st.key_index.len();
+        let keys = free.min(100);
+        assert!(keys > 32);
+        for r in 1..=keys as u8 {
             let pair = crate::crypto::asymmetric::generate_ec_keypair(
                 CoreKeyType::EcPrivateP256,
                 &mut rng,
@@ -2741,10 +2751,10 @@ mod tests {
             }
             p2 = r.data[r.data.len() - MANIFEST_V2_ENTRY] + 1;
         }
-        assert_eq!(seen, 100, "no 32-entry cap");
+        assert_eq!(seen, keys, "no 32-entry cap");
         // Legacy format: 44-byte entries, first page as large as fits.
         let r = handle(&mut st, &mut store, &cmd(0, &[]));
-        assert_eq!(r.data.len(), 92 * MANIFEST_V1_ENTRY);
+        assert_eq!(r.data.len(), keys.min(92) * MANIFEST_V1_ENTRY);
     }
 
     #[test]

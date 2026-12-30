@@ -23,7 +23,8 @@ path = "src/main.rs"
 test = false
 
 [features]
-default = ["rp2350_one_4m", "rsa", "applet-piv", "applet-openpgp-curve25519"]
+default = ["rp2350_one_4m", "rsa", "mldsa", "applet-piv", "applet-openpgp-curve25519"]
+mldsa = ["dep:pico2hsm-pqc"]  # ML-DSA-65 (FIPS 204) keys and T-of-N DKEK split; needs an ARM C compiler
 # Let a release build use the fixed (public) development storage key on an
 # unprovisioned device.  Debug builds always allow it.  NEVER for deployment.
 insecure-dev-keystore = []
@@ -34,6 +35,9 @@ rp2350_one_16m = ["rp2350_one_4m"]
 rp2350_geek_16m = ["uart-debug"]
 rp2350_geek_sdcard = ["uart-debug"]
 pico2_4m = []
+# Custom RP2354A board (2 MB in-package flash): the Pico 2 board code (it
+# turns on pico2_4m) with the 2 MB flash map.  Release builds only.
+rp2354a_2m = ["pico2_4m"]
 waveshare_rp2350_lcd_16m = ["uart-debug"]
 # Waveshare RP2350-LCD-1.47-B: single SD card keystore on SPI1 (CS=GPIO15)
 waveshare_rp2350_lcd_sdcard = ["uart-debug"]
@@ -50,6 +54,8 @@ applet-openpgp-curve25519 = ["applet-openpgp", "dep:ed25519-dalek", "dep:x25519-
 pico2hsm-core = { path = "../pico2hsm-core" }
 # The single definition of every board's flash map.
 pico2hsm-layout = { path = "../layout" }
+# ML-DSA-65 and the threshold DKEK split.
+pico2hsm-pqc = { path = "../pqc", optional = true }
 
 # Utilities (no_std compatible)
 heapless = { version = "0.9", features = ["zeroize"] }

@@ -12,7 +12,7 @@ jobs:
     env:
       # The shipped / hardware-tested configuration.  Without these the PIV and
       # OpenPGP applets (and RSA) are never compiled or tested in CI.
-      APPLETS: rsa,applet-piv,applet-openpgp-curve25519
+      APPLETS: rsa,mldsa,applet-piv,applet-openpgp-curve25519
       # The same applets in an EC-only build (no `rsa`, no heap allocator):
       # object size limits must not depend on `rsa` (audit R2-11).
       APPLETS_NO_RSA: applet-piv,applet-openpgp-curve25519

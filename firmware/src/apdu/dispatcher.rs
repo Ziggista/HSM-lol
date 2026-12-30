@@ -599,6 +599,8 @@ impl Dispatcher {
         sc.exchange_challenge = None;
         sc.exchange_peer_ephem_pub = None;
         sc.exchanged_peer = None;
+        #[cfg(feature = "mldsa")]
+        sc.clear_dkek_split();
         sc.op_buf.invalidate();
         #[cfg(feature = "applet-piv")]
         {
@@ -644,6 +646,8 @@ impl Dispatcher {
             // Nor the right to certify a peer served earlier (another
             // client of a shared reader may be the one selecting).
             self.sc_hsm.state.exchanged_peer = None;
+            #[cfg(feature = "mldsa")]
+            self.sc_hsm.state.clear_dkek_split();
             return build_sc_hsm_fci();
         }
 
@@ -694,6 +698,7 @@ fn display_algo_of_key_type(key_type: u8) -> u8 {
         9..=11 => algo::AES,
         13 => algo::ED25519,
         14 => algo::X25519,
+        17 => algo::MLDSA,
         _ => algo::NONE,
     }
 }
@@ -1138,6 +1143,7 @@ fn km_algo_to_core_key_type(
         }
         AlgorithmId::Ed25519 => CoreKeyType::Ed25519,
         AlgorithmId::X25519 => CoreKeyType::X25519,
+        AlgorithmId::MlDsa65 => CoreKeyType::MlDsa65,
     }
 }
 

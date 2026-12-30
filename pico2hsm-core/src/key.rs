@@ -165,6 +165,9 @@ pub enum KeyType {
     /// (e.g. EF.C.DevAut) alongside crypto keys in the unified `key_index`.
     /// Discriminant 16.
     EfFile,
+    /// ML-DSA-65 private key, stored as its 32-byte FIPS 204 seed.
+    /// Discriminant 17.
+    MlDsa65,
 }
 
 impl KeyType {
@@ -189,6 +192,7 @@ impl KeyType {
             KeyType::Bip32Master => 64, // 32-byte seed + 32-byte chain code
             KeyType::Ed25519 => 32,
             KeyType::X25519 => 32,
+            KeyType::MlDsa65 => 32, // the seed
         }
     }
 }

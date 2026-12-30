@@ -1,6 +1,6 @@
 //! The single definition of every board's internal (QMI) flash map.
 //!
-//! A [`Profile`] is one flash size's map (4 MB or 16 MB); a [`Board`] names
+//! A [`Profile`] is one flash size's map (2 MB, 4 MB or 16 MB); a [`Board`] names
 //! the profile and storage media it uses.  Linker scripts and partition
 //! tables are rendered from these values, and [`validate`] checks them at
 //! compile time.  Offsets are physical, from the start of flash.
@@ -51,7 +51,7 @@ pub struct Region {
 /// One flash size's map: table, firmware slot(s), store regions, keystore.
 #[derive(Clone, Copy, Debug)]
 pub struct Profile {
-    /// `"4m"` or `"16m"`.
+    /// `"2m"`, `"4m"` or `"16m"`.
     pub name: &'static str,
     /// Flash size in bytes.
     pub flash_size: u32,
@@ -151,6 +151,20 @@ const STORE_SIZE: u32 = {
 // The 2.0.x map: 40 sectors.
 const _: () = assert!(STORE_SIZE == 0x2_8000);
 
+/// The 2 MB in-package flash of the RP2354A: one slot, the store regions
+/// ending at the midpoint, the keystore a sector past it (MIDPOINT_RULE).
+/// No slot B.  Release images only: a debug image is larger than the slot.
+pub const PROFILE_2M: Profile = Profile {
+    name: "2m",
+    flash_size: 0x0020_0000,
+    slot_size: 0x0010_0000 - STORE_SIZE - SLOT_A,
+    slot_b: 0,
+    store_base: 0x0010_0000 - STORE_SIZE,
+    regions: &STORE_REGIONS,
+    keystore_start: 0x0010_1000,
+    keystore_end: 0x0020_0000,
+};
+
 /// The 4 MB boards: one slot, the store regions at 0x1D8000, the keystore a
 /// sector past the midpoint (MIDPOINT_RULE).  No slot B.
 pub const PROFILE_4M: Profile = Profile {
@@ -179,7 +193,7 @@ pub const PROFILE_16M: Profile = Profile {
 };
 
 /// Every profile.
-pub const PROFILES: [&Profile; 2] = [&PROFILE_4M, &PROFILE_16M];
+pub const PROFILES: [&Profile; 3] = [&PROFILE_2M, &PROFILE_4M, &PROFILE_16M];
 
 const fn closed_ok(start: u32, end: u32, mid: u32) -> bool {
     !(start <= mid && mid < end)
@@ -230,6 +244,7 @@ pub const fn validate(p: &Profile) {
 }
 
 const _: () = assert!(PT_SIZE % SECTOR == 0 && SLOT_A % SECTOR == 0);
+const _: () = validate(&PROFILE_2M);
 const _: () = validate(&PROFILE_4M);
 const _: () = validate(&PROFILE_16M);
 
@@ -270,7 +285,7 @@ const fn b(
 }
 
 /// Every board.
-pub const BOARDS: [Board; 7] = [
+pub const BOARDS: [Board; 8] = [
     b("pico2_4m", &PROFILE_4M, Media::Nor, 0),
     b("rp2350_one_4m", &PROFILE_4M, Media::Nor, 0),
     // The firmware feature `rp2350_one_16m` turns on `rp2350_one_4m`.
@@ -279,7 +294,22 @@ pub const BOARDS: [Board; 7] = [
     b("rp2350_geek_sdcard", &PROFILE_16M, Media::Sd, 0),
     b("waveshare_rp2350_lcd_16m", &PROFILE_16M, Media::Nor, 0),
     b("waveshare_rp2350_lcd_sdcard", &PROFILE_16M, Media::Sd, 0),
+    // The firmware feature `rp2354a_2m` turns on `pico2_4m`.
+    b("rp2354a_2m", &PROFILE_2M, Media::Nor, 1),
 ];
+
+/// `(board, implied)` indexes into [`BOARDS`]: the first board's feature
+/// turns on the second's, whose board code it uses, and outranks it.
+const IMPLIES: [(usize, usize); 2] = [(2, 1), (7, 0)];
+const _: () = {
+    let mut i = 0;
+    while i < IMPLIES.len() {
+        assert!(BOARDS[IMPLIES[i].0].precedence > BOARDS[IMPLIES[i].1].precedence);
+        i += 1;
+    }
+    assert!(str_eq(BOARDS[2].feature, "rp2350_one_16m") && str_eq(BOARDS[1].feature, "rp2350_one_4m"));
+    assert!(str_eq(BOARDS[7].feature, "rp2354a_2m") && str_eq(BOARDS[0].feature, "pico2_4m"));
+};
 
 /// The board with this feature name.
 pub fn board(feature: &str) -> Option<&'static Board> {
@@ -306,7 +336,7 @@ pub enum BoardError {
     None,
     /// Several unrelated board features are active (the names, in
     /// `BOARDS` order).
-    Several([Option<&'static str>; 7]),
+    Several([Option<&'static str>; 8]),
 }
 
 impl fmt::Display for BoardError {
@@ -331,10 +361,10 @@ impl fmt::Display for BoardError {
 }
 
 /// Pick the one board named by `active` (feature names; non-board names are
-/// ignored).  `rp2350_one_16m` outranks `rp2350_one_4m`; any other pair is
-/// an error.
+/// ignored).  `rp2350_one_16m` outranks `rp2350_one_4m` and `rp2354a_2m`
+/// outranks `pico2_4m`; any other pair is an error.
 pub fn resolve_board(active: &[&str]) -> Result<&'static Board, BoardError> {
-    let mut found = [None::<&'static Board>; 7];
+    let mut found = [None::<&'static Board>; 8];
     let mut n = 0;
     for (i, bd) in BOARDS.iter().enumerate() {
         if active.contains(&bd.feature) {
@@ -345,18 +375,17 @@ pub fn resolve_board(active: &[&str]) -> Result<&'static Board, BoardError> {
     if n == 0 {
         return Err(BoardError::None);
     }
-    // A board is shadowed by an active rp2350_one_16m only when it is the
-    // 4 MB RP2350-One it implies.
-    if let (Some(big), Some(_)) = (found[2], found[1]) {
-        if big.precedence > BOARDS[1].precedence {
-            found[1] = None;
+    // A board is shadowed only by an active board that implies it.
+    for (board, implied) in IMPLIES {
+        if found[board].is_some() && found[implied].is_some() {
+            found[implied] = None;
             n -= 1;
         }
     }
     if n == 1 {
         return Ok(found.iter().flatten().next().unwrap());
     }
-    let mut names = [None; 7];
+    let mut names = [None; 8];
     for (i, f) in found.iter().enumerate() {
         names[i] = f.map(|b| b.feature);
     }
@@ -370,6 +399,16 @@ mod tests {
     use super::*;
     use std::string::ToString;
 
+    #[test]
+    fn profile_2m_map() {
+        let p = &PROFILE_2M;
+        assert_eq!(
+            (p.flash_size, p.slot_size, p.slot_b, p.store_base),
+            (0x20_0000, 0xD_6000, 0, 0xD_8000)
+        );
+        assert_eq!((p.keystore_start, p.keystore_end), (0x10_1000, 0x20_0000));
+        assert_eq!(p.region_offset("spare") + 0x4000, p.flash_size / 2);
+    }
     #[test]
     fn profile_4m_matches_the_shipped_map() {
         let p = &PROFILE_4M;
@@ -427,6 +466,7 @@ mod tests {
             ("waveshare_rp2350_lcd_16m", "16m", Media::Nor),
             ("rp2350_geek_sdcard", "16m", Media::Sd),
             ("waveshare_rp2350_lcd_sdcard", "16m", Media::Sd),
+            ("rp2354a_2m", "2m", Media::Nor),
         ];
         assert_eq!(BOARDS.len(), want.len());
         for (f, prof, media) in want {
@@ -442,6 +482,15 @@ mod tests {
                 .feature,
             "rp2350_one_16m"
         );
+    }
+    #[test]
+    fn rp2354a_wins_over_the_pico2_it_implies_only() {
+        assert_eq!(
+            resolve_board(&["pico2_4m", "rp2354a_2m"]).unwrap().feature,
+            "rp2354a_2m"
+        );
+        assert!(resolve_board(&["rp2350_one_4m", "rp2354a_2m"]).is_err());
+        assert!(resolve_board(&["pico2_4m", "rp2350_one_16m"]).is_err());
     }
     #[test]
     fn no_board_is_an_error() {

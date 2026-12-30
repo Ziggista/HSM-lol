@@ -28,6 +28,8 @@ pub mod initialize;
 pub mod key_domain;
 pub mod list_keys;
 pub mod mse;
+#[cfg(feature = "mldsa")]
+pub mod pqc;
 pub mod provisioning;
 pub mod pso;
 pub mod puk_auth;

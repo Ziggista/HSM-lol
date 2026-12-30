@@ -99,7 +99,11 @@ fn apdu(cla: u8, ins: u8, p1: u8, p2: u8, data: &[u8]) -> heapless::Vec<u8, 300>
     v
 }
 
-fn run(hsm: &mut ScHsm, store: &mut BlobStore, a: &[u8]) -> (u16, heapless::Vec<u8, 4098>) {
+pub(crate) fn run(
+    hsm: &mut ScHsm,
+    store: &mut BlobStore,
+    a: &[u8],
+) -> (u16, heapless::Vec<u8, 4098>) {
     let mut r = hsm.process_apdu_with_store(a, store);
     let n = r.len();
     let sw = u16::from_be_bytes([r[n - 2], r[n - 1]]);
@@ -107,7 +111,7 @@ fn run(hsm: &mut ScHsm, store: &mut BlobStore, a: &[u8]) -> (u16, heapless::Vec<
     (sw, r)
 }
 
-fn logged_in() -> ScHsm {
+pub(crate) fn logged_in() -> ScHsm {
     let mut hsm = ScHsm::new();
     hsm.state.initialized = true;
     hsm.state.pin_verified = true;

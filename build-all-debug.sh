@@ -82,7 +82,7 @@ if [[ ! -f "$KEY_FILE" && -f ec_firmware_signing_key.pem ]]; then
 fi
 
 # ── Build (debug profile) ─────────────────────────────────────────────────────
-FEATURES="$FEAT,rsa,applet-piv,applet-openpgp-curve25519${EXTRA_FEATURES:+,$EXTRA_FEATURES}"
+FEATURES="$FEAT,rsa,mldsa,applet-piv,applet-openpgp-curve25519${EXTRA_FEATURES:+,$EXTRA_FEATURES}"
 section "Build ($PROFILE): $FEAT"
 info "cargo build --no-default-features --features $FEATURES"
 

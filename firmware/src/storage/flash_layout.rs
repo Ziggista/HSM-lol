@@ -20,6 +20,9 @@ pub use pico2hsm_layout::{MIDPOINT_RULE, PT_SIZE, SECTOR, SLOT_A};
 /// One flash size's map (a `pico2hsm-layout` profile).
 pub type Map = pico2hsm_layout::Profile;
 
+/// The 2 MB map (custom RP2354A board).
+pub const MAP_2M: Map = pico2hsm_layout::PROFILE_2M;
+
 /// The 4 MB map (Pico 2, RP2350-One).
 pub const MAP_4M: Map = pico2hsm_layout::PROFILE_4M;
 
@@ -114,7 +117,7 @@ mod tests {
     extern crate std;
     use super::*;
     use pico2hsm_layout::render::{partition_json, table_file_name, Table};
-    use pico2hsm_layout::{PROFILE_16M, PROFILE_4M};
+    use pico2hsm_layout::{PROFILE_16M, PROFILE_2M, PROFILE_4M};
 
     #[test]
     fn this_board_matches_its_profile() {
@@ -149,6 +152,7 @@ mod tests {
         assert_eq!(QMI_KEYSTORE_END, p.keystore_end);
         assert_eq!(QMI_FLASH_SIZE, p.flash_size);
         assert_eq!((SECTOR, PT_SIZE, SLOT_A), (4096, 0x2000, 0x2000));
+        assert_eq!(MAP_2M.flash_size, PROFILE_2M.flash_size);
         assert_eq!(MAP_4M.flash_size, PROFILE_4M.flash_size);
         assert_eq!(MAP_16M.flash_size, PROFILE_16M.flash_size);
     }
@@ -156,6 +160,11 @@ mod tests {
     #[test]
     fn committed_tables_match_the_generator() {
         let committed = [
+            ("pt_2m.json", include_str!("../../../boards/pt_2m.json")),
+            (
+                "pt_2m_prod.json",
+                include_str!("../../../boards/pt_2m_prod.json"),
+            ),
             ("pt_4m.json", include_str!("../../../boards/pt_4m.json")),
             ("pt_16m.json", include_str!("../../../boards/pt_16m.json")),
             (
@@ -167,7 +176,7 @@ mod tests {
                 include_str!("../../../boards/pt_16m_prod.json"),
             ),
         ];
-        for p in [&PROFILE_4M, &PROFILE_16M] {
+        for p in [&PROFILE_2M, &PROFILE_4M, &PROFILE_16M] {
             for t in [Table::Dev, Table::Prod] {
                 let name = table_file_name(p, t);
                 let (_, json) = committed

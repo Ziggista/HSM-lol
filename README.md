@@ -113,6 +113,7 @@ The default feature flag is `rp2350_one_4m` for historical reasons; the primary 
 ## Build Requirements
 
 - Rust stable (1.75+): `rustup target add thumbv8m.main-none-eabihf`
+- `arm-none-eabi-gcc` with newlib headers, for the ML-DSA C code (feature `mldsa`)
 - `picotool` ≥ 2.1 for UF2 generation, partition tables and firmware signing (CI uses 2.2.0; signing needs a build with `seal`, i.e. mbedtls)
 - `probe-rs` for SWD flashing: `cargo install probe-rs-tools`
 
@@ -166,6 +167,7 @@ See [BUILDING.md](BUILDING.md) for the full reference.
 - `waveshare_rp2350_lcd_16m` — Waveshare RP2350-LCD-1.47-B 16MB
 - `waveshare_rp2350_lcd_sdcard` — Waveshare RP2350-LCD-1.47-B with SDCard
 - `pico2_4m` — Raspberry Pi Pico 2 (stock RP2350A, GPIO 25 LED, 4MB flash)
+- `rp2354a_2m` — Custom RP2354A board, 2MB in-package flash (implies the Pico 2 board code; release builds only)
 
 ### Optional capabilities
 - `rsa` — Enable RSA-2048/3072/4096 support and the RSA key pool (adds ~115 KB flash, ~57 KB RAM)

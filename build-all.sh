@@ -107,12 +107,13 @@ fi
 # ── Capability features included in every build ──────────────────────────────
 # These are added to every board variant. --no-default-features strips them
 # from Cargo.toml defaults, so we re-add them explicitly here.
-COMMON_FEATURES="rsa,applet-piv,applet-openpgp-curve25519"
+COMMON_FEATURES="rsa,mldsa,applet-piv,applet-openpgp-curve25519"
 
 # ── Board variant table ───────────────────────────────────────────────────────
 # (feature flag, human name, probe-rs chip id)
 declare -a VARIANTS=(
     "pico2_4m                 | Raspberry Pi Pico 2 4MB                | RP2350"
+    "rp2354a_2m               | Custom RP2354A 2MB                     | RP2350"
     "rp2350_one_4m            | Waveshare RP2350-One  4MB              | RP2350"
     "rp2350_one_16m           | Waveshare RP2350-One 16MB (chip swap)  | RP2350"
     "rp2350_geek_16m          | Waveshare RP2350-Geek 16MB             | RP2350"

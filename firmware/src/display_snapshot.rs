@@ -215,6 +215,8 @@ pub mod algo {
     pub const ED25519: u8 = 8;
     /// X25519.
     pub const X25519: u8 = 9;
+    /// ML-DSA.
+    pub const MLDSA: u8 = 10;
 
     /// Display name.
     pub fn name(a: u8) -> &'static str {
@@ -228,6 +230,7 @@ pub mod algo {
             AES => "AES",
             ED25519 => "Ed25519",
             X25519 => "X25519",
+            MLDSA => "ML-DSA",
             _ => "",
         }
     }

@@ -436,7 +436,7 @@ fn test_key_type_roundtrip() {
 fn test_key_type_unknown_returns_none() {
     assert!(KeyType::from_u8(0x00).is_none());
     assert!(KeyType::from_u8(0xFF).is_none());
-    assert!(KeyType::from_u8(0x05).is_none());
+    assert!(KeyType::from_u8(0x06).is_none());
 }
 
 #[test]

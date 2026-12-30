@@ -15,7 +15,7 @@
 
 use heapless::Vec;
 use pico2hsm_core::apdu::{ApduCommand, ApduResponse, SW_FILE_NOT_FOUND, SW_OK, SW_WRONG_DATA};
-use pico2hsm_core::key::KeyId;
+use pico2hsm_core::key::{KeyId, KeyType};
 
 use crate::protocol::sc_hsm::{pkcs15_objects, ScHsmState};
 use crate::storage::KeyStore;
@@ -294,8 +294,9 @@ fn is_rsa_algo(algo: u8) -> bool {
 fn build_prkdf(state: &ScHsmState) -> Vec<u8, 256> {
     let mut out: Vec<u8, 256> = Vec::new();
     for meta in &state.key_index {
-        // Skip EfFile entries (key_type == 16).
-        if meta.key_type == 16 {
+        // Skip EfFile entries (key_type == 16), and ML-DSA keys: OpenSC
+        // has no descriptor for them and would take them for EC keys.
+        if meta.key_type == 16 || meta.key_type == KeyType::MlDsa65 as u8 {
             continue;
         }
         let proto_ref = (meta.key_id & 0xFF) as u8;
@@ -428,7 +429,9 @@ fn read_file(
             let meta = state
                 .key_index
                 .iter()
-                .find(|m| m.key_id == full_key_id && m.key_type != 16);
+                .find(|m| m.key_id == full_key_id && m.key_type != 16)
+                // No PRKD for ML-DSA (see build_prkdf).
+                .filter(|m| m.key_type != KeyType::MlDsa65 as u8);
             if let Some(meta) = meta {
                 let algo = meta.algo;
                 let (id, id_len) = prkd_id(store, key_id_proto);

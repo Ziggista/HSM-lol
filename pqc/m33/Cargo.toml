@@ -1,0 +1,18 @@
+[package]
+name = "m33"
+version = "0.1.0"
+edition = "2021"
+
+[workspace]
+
+[dependencies]
+pico2hsm-pqc = { path = ".." }
+cortex-m = "0.7"
+cortex-m-rt = "0.7"
+cortex-m-semihosting = "0.5"
+panic-semihosting = { version = "0.6", features = ["exit"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1

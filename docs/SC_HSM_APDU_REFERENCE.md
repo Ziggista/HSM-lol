@@ -1647,7 +1647,7 @@ K_mac = SHA-256(DKEK || 00 00 00 02)      AES-256 key
 | Offset | Length | Field |
 |---|---|---|
 | 0 | 8 | KCV — must match the importing device's |
-| 8 | 1 | key type: `5` RSA, `6` RSA-CRT, `12` EC, `15` AES |
+| 8 | 1 | key type: `5` RSA, `6` RSA-CRT, `12` EC, `15` AES, `0xD5` ML-DSA-65 (pico2hsm only) |
 | 9 | 2 + o | default algorithm OID (DER content octets) |
 | … | 2 + m | allowed algorithm IDs (tag `91` list; empty = all algorithms valid for the key type) |
 | … | 2 + a | access conditions (unused by CardContact: empty) |
@@ -1703,6 +1703,29 @@ every blob also decodes with pico-hsm's own `dkek_decode_key` built on the
 host) and `picohsm_wrap.txt` (written by pico-hsm's `dkek_encode_key`);
 `firmware/tests/cardcontact_wrap_vectors.rs` checks both, and that WRAP
 reproduces the reference blobs byte for byte.
+
+---
+
+### 3.33 ML-DSA-65 and the T-of-N DKEK split (feature `mldsa`)
+
+pico2hsm extensions; the algorithm bytes and commands are this project's own,
+so OpenSC does not know them. LIST KEYS reports an ML-DSA key (`CC xx`) but it
+has no private key descriptor (`C4xx` answers `6A82`).
+
+| Command | Data | Auth | Response |
+|---|---|---|---|
+| `00 46 <ref> 00` | `5F 29 01 D5`, then optional `D4` / `90` / `91` / `92` attributes | user PIN | `7F49 { 06 OID, 86 public key }` |
+| `80 68 <ref> D5` | the message, up to about 4,000 bytes | user PIN | signature, 3309 bytes |
+| `80 68 <ref> D6` | µ, 64 bytes: SHAKE256(SHAKE256(pk, 64) \|\| 00 00 \|\| message, 64) | user PIN | signature |
+| `80 54 60 <ref>` | — | user PIN | public key, 1952 bytes |
+| `80 54 61 00` | `T N`, 2 <= T <= N <= 8 | SO-PIN | — (starts a new random DKEK) |
+| `80 54 62 <x>` | — | SO-PIN | share x, 56 bytes; each once |
+| `80 54 63 00` | a share | SO-PIN | number of shares still missing |
+
+WRAP (§3.32) and UNWRAP carry the seed like any other key. The new DKEK takes
+effect when the last share has been issued; `61` and `63` never replace a DKEK
+(`6985`). A split in progress is dropped at a reset or a new SELECT. Share
+layout: `pqc/src/shamir.rs`.
 
 ---
 
@@ -1775,6 +1798,8 @@ SC-HSM AlgorithmId bytes used in MSE SET (tag `0x80`) and directly in INS=0x68 P
 | `0x80` | ECDH generic (ALGO_EC_DH) | Any EC | OpenSC generic; response has `0x04` prefix |
 | `0x10` / `0x11` | AES-CBC encrypt / decrypt | AES | Usage-policy IDs (CIPHER P2 is pico2hsm's own) |
 | `0x18` | AES-CMAC | AES | Usage-policy ID |
+| `0xD5` | ML-DSA-65, input is the message; also the keygen algorithm | `MlDsa65` | pico2hsm ID; empty context, hedged (§3.33) |
+| `0xD6` | ML-DSA-65, input is µ (64 bytes) | `MlDsa65` | pico2hsm ID (§3.33) |
 | `0x92` | WRAP | Any | Usage-policy ID for EXPORT KEY |
 | `0x82` | AES-128 keygen | Symmetric | GENERATE SYMMETRIC KEY only |
 | `0x83` | AES-192 keygen | Symmetric | |
@@ -1807,6 +1832,7 @@ SC-HSM key slot ID conventions and corresponding internal types.
 | `Aes` / `Aes128` | `0x82` | 16 bytes | — |
 | `Aes192` | `0x83` | 24 bytes | — |
 | `Aes256` | `0x84` | 32 bytes | — |
+| `MlDsa65` | `0xD5` | 32 bytes (FIPS 204 seed) | not stored; 1952 bytes, computed |
 
 ---
 

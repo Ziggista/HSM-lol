@@ -609,6 +609,14 @@ pub struct ScHsmState {
     /// end, by INITIALIZE, and by the certificate it allows (single use).
     pub exchanged_peer: Option<[u8; 65]>,
 
+    /// A T-of-N DKEK whose shares are being issued (EXTRAS 61 / 62).
+    /// Session state, as is the next field.
+    #[cfg(feature = "mldsa")]
+    pub dkek_ceremony: Option<pqc::Ceremony>,
+    /// Shares given to restore a T-of-N DKEK (EXTRAS 63).
+    #[cfg(feature = "mldsa")]
+    pub dkek_collector: pico2hsm_pqc::shamir::Collector,
+
     /// In-memory EF file data cache.
     ///
     /// Core1's `FlashQueueKeyStore::fetch_key()` always returns `Ok(None)` —
@@ -669,8 +677,19 @@ impl ScHsmState {
             domain: None,
             pinned_peer: None,
             exchanged_peer: None,
+            #[cfg(feature = "mldsa")]
+            dkek_ceremony: None,
+            #[cfg(feature = "mldsa")]
+            dkek_collector: pico2hsm_pqc::shamir::Collector::new(),
             ef_cache: Vec::new(),
         }
+    }
+
+    /// Drop a DKEK split in progress, on either side of it.
+    #[cfg(feature = "mldsa")]
+    pub fn clear_dkek_split(&mut self) {
+        self.dkek_ceremony = None;
+        self.dkek_collector.reset();
     }
 
     /// Initialise an `ScHsmState` directly into a destination pointer,
@@ -723,6 +742,11 @@ impl ScHsmState {
             addr_of_mut!((*dest).domain).write(None);
             addr_of_mut!((*dest).pinned_peer).write(None);
             addr_of_mut!((*dest).exchanged_peer).write(None);
+            #[cfg(feature = "mldsa")]
+            {
+                addr_of_mut!((*dest).dkek_ceremony).write(None);
+                addr_of_mut!((*dest).dkek_collector).write(pico2hsm_pqc::shamir::Collector::new());
+            }
             addr_of_mut!((*dest).ef_cache).write(Vec::new());
         }
     }
@@ -911,14 +935,15 @@ impl ScHsm {
         match change {
             Change::Key { key_ref: Some(r) } => {
                 let local = KeyId::sc_hsm(0, r);
-                let symmetric = self.state.key_index.iter().any(|m| {
+                let needs_id = self.state.key_index.iter().any(|m| {
                     m.key_id == local.0
                         && (m.key_type == CoreKeyType::Aes128 as u8
                             || m.key_type == CoreKeyType::Aes192 as u8
-                            || m.key_type == CoreKeyType::Aes256 as u8)
+                            || m.key_type == CoreKeyType::Aes256 as u8
+                            || m.key_type == CoreKeyType::MlDsa65 as u8)
                 });
-                // Asymmetric keys have an intrinsic ID and need no sidecar.
-                if symmetric && object_id::assign_random(store, local, object_id::KIND_KEY).is_err()
+                // EC and RSA keys have an intrinsic ID and need no sidecar.
+                if needs_id && object_id::assign_random(store, local, object_id::KIND_KEY).is_err()
                 {
                     self.undo_create(store, local);
                     return ApduResponse::err(SW_MEMORY_FAILURE);
@@ -2509,6 +2534,9 @@ pub(crate) mod policy_tests;
 
 #[cfg(test)]
 mod domain_tests;
+
+#[cfg(all(test, feature = "mldsa"))]
+mod mldsa_tests;
 
 #[cfg(test)]
 mod store_recovery_tests;
