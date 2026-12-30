@@ -28,6 +28,7 @@ A board with the test key in its fuses stays a test board for good. Boards for f
 | Secure chip (NXP SE052F): PIN checks, PIN attempt counts, and a secret that locks the keys | The whole firmware against a model of the chip, with power cuts and the chip missing. NXP's own host code accepts the model too |
 | 2-of-3 split, each share encrypted for its holder | Split and backed up on one emulated device, restored and used on another. A share meant for a different board is refused |
 | Certificates: root, intermediate, leaf with alternative names, revocation list | Every signature verified with OpenSSL |
+| CA keys aren't accepted as AES keys | Tests offer each kind of key to the AES command. pico2hsm used to accept a CA key there; this release refuses it |
 | Release you can rebuild | A build in a second folder gave the same bytes |
 | Signing for one board | A key that isn't the board's is refused; picotool accepts the result |
 | Retiring a leaked signing key | Works in the emulator, in a separate build. Left out of this release, because a test board's one key has no spare |
@@ -46,6 +47,9 @@ Setting up a board makes a random secret and seals it in the SE052F behind your 
 - **Set up with the chip, a board never falls back to working without it.** If the chip stops answering, the board refuses to open its keys and uses up no PIN attempts of its own.
 - **On a provisioned board, set-up ties the chip to that main chip for good.** Bench builds don't do this, so a bench board can still be provisioned later.
 - **There is no PUK.** The SO-PIN sets a new PIN instead.
+- **Each PIN change uses a little of the chip's memory for good.** `status` shows how many PINs were set and how much is left. How many fit isn't known until we measure a real chip.
+- **If the secure chip dies, the board can't be used again,** not even empty. Your backup and shares bring the keys back on another board.
+- **For boards you give away, build the release with `require-secure-chip`.** It refuses to set up a board whose chip doesn't answer. This release leaves it out, so you can still try a test board with a faulty chip. `docs/RELEASES_PER_BOARD.md` has the details.
 - **PIV and OpenPGP keys are not behind the chip.** They work as before.
 - **The chip can't do ML-DSA,** so signing still happens in the main chip while your PIN is verified.
 
@@ -86,7 +90,7 @@ One oddity: if only the internal checksums are lost, the report counts every blo
 ## Limits to know about
 
 - **Check key fingerprints with each holder by phone or in person.** Shares are encrypted, so the PC in the middle can't read them, but it could swap in its own key if nobody compares.
-- **OpenSC and `pkcs11-tool` can't use these keys.** Use `mldsa-ca.py`. The command numbers are this project's own, because no standard ones exist for this card type yet.
+- **OpenSC's own driver can't use the ML-DSA keys.** `mldsa-ca.py` can. For OpenSSL, `pkcs11-tool` or a CA server such as OpenBao, build this project's driver in `pkcs11/` of the source; `docs/ISSUING_CA.md` explains how to run an issuing CA. It was tested on a simulated board only.
 - **Real signing speed is unknown.** The emulator doesn't measure it.
 - **Side-channel leakage is untested,** and none of this has been audited. Use it for lab keys only.
 

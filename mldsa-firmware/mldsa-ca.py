@@ -3,9 +3,12 @@
 
   mldsa-ca.py keygen  --key 1 --pub ca.pub
   mldsa-ca.py root    --key 1 --cn "Lab Root" --days 3650 --out root.pem
+  mldsa-ca.py keygen  --key 3 --pub chip.pub --in-chip    (board version 4: made in the W72)
   mldsa-ca.py csr     --key 2 --cn "Lab Issuing CA" --out issuing.csr
-  mldsa-ca.py intermediate --key 1 --ca root.pem --csr issuing.csr --out issuing.pem
-  mldsa-ca.py issue   --key 2 --ca issuing.pem --csr leaf.csr --days 90 --out leaf.pem
+  mldsa-ca.py intermediate --key 1 --ca root.pem --csr issuing.csr --out issuing.pem \\
+              --crl-url http://pki.lab/root.crl --issuer-url http://pki.lab/root.cer
+  mldsa-ca.py issue   --key 2 --ca issuing.pem --csr leaf.csr --days 90 --out leaf.pem \\
+              --crl-url http://pki.lab/issuing.crl --issuer-url http://pki.lab/issuing.cer --purpose server
   mldsa-ca.py crl     --key 2 --ca issuing.pem --revoke leaf.pem --out issuing.crl
   mldsa-ca.py holder-key --name alice                      (each holder, on their own computer)
   mldsa-ca.py split   --threshold 2 --holder alice.pub --holder bob.pub --holder carol.pub
@@ -17,10 +20,15 @@
   mldsa-ca.py verify  share1.bin share3.bin --backup key1.wrapped
   mldsa-ca.py health  --check
   mldsa-ca.py status
+  mldsa-ca.py signing-chip
   mldsa-ca.py touch   --key 1 off
   mldsa-ca.py update-mode
   mldsa-ca.py boot-keys
   mldsa-ca.py retire-boot-key 0
+
+--crl-url and --issuer-url belong to the CA that signs: they are where a program
+finds that CA's revocation list and certificate.  They can't be added later, and
+this tool does not publish the files.
 
 PINs are asked for, never taken from the command line.
 
@@ -107,8 +115,49 @@ def key_id(public_key_info):
         serialization.load_der_public_key(public_key_info)).digest
 
 
+PURPOSES = {"server": x509.ExtendedKeyUsageOID.SERVER_AUTH,
+            "client": x509.ExtendedKeyUsageOID.CLIENT_AUTH,
+            "code": x509.ExtendedKeyUsageOID.CODE_SIGNING,
+            "email": x509.ExtendedKeyUsageOID.EMAIL_PROTECTION,
+            "timestamp": x509.ExtendedKeyUsageOID.TIME_STAMPING,
+            "ocsp": x509.ExtendedKeyUsageOID.OCSP_SIGNING}
+
+
+def address(url):
+    """An address for a certificate.  Plain http: RFC 5280 section 8 warns that
+    https can need the very certificate that is being checked."""
+    if not (url.isascii() and url.startswith(("http://", "ldap://")) and url.isprintable()) \
+            or " " in url or not url.split("://", 1)[1].strip("/"):
+        raise SystemExit(f"{url!r}: give an http:// or ldap:// address")
+    return x509.UniformResourceIdentifier(url)
+
+
+def extras(crl_urls=(), issuer_urls=(), purposes=(), as_ca=False):
+    """Where to find the CA's CRL and certificate, and what the key is for.
+    In a CA's certificate the purposes are a limit on what is below it."""
+    out = []
+    if purposes:
+        # RFC 3161 2.3: critical, and alone, for a time-stamping key.
+        stamp = "timestamp" in purposes and not as_ca
+        if stamp and len(set(purposes)) > 1:
+            raise SystemExit("a time-stamping certificate can have no other purpose")
+        oids = [PURPOSES[p] for p in dict.fromkeys(purposes)]
+        out.append((x509.ExtendedKeyUsage(oids), stamp))
+    if "ocsp" in purposes and not as_ca:
+        # RFC 6960 4.2.2.2.1: without it, clients ask whether this one is revoked.
+        out.append((x509.OCSPNoCheck(), False))
+    if crl_urls:
+        # One point with several addresses: they are the same CRL.
+        out.append((x509.CRLDistributionPoints([x509.DistributionPoint(
+            [address(u) for u in crl_urls], None, None, None)]), False))
+    if issuer_urls:
+        out.append((x509.AuthorityInformationAccess([x509.AccessDescription(
+            x509.AuthorityInformationAccessOID.CA_ISSUERS, address(u)) for u in issuer_urls]), False))
+    return out
+
+
 def certificate(sign, issuer, subject, public_key_info, days, issuer_key_id, ca, path_len=None,
-                names=None):
+                names=None, more=()):
     """A v3 certificate; `sign(tbs)` returns the ML-DSA-65 signature."""
     now = now_utc()
     usage = dict.fromkeys(("digital_signature", "content_commitment", "key_encipherment",
@@ -124,6 +173,7 @@ def certificate(sign, issuer, subject, public_key_info, days, issuer_key_id, ca,
     if names is not None:
         # RFC 5280 4.2.1.6: critical when there is no subject name.
         exts.append(extension(names, not list(subject)))
+    exts += [extension(value, critical) for value, critical in more]
     tbs = der(0x30,
               der(0xA0, integer(2)),
               integer(int.from_bytes(os.urandom(16), "big") >> 1 | 1),
@@ -177,8 +227,8 @@ def signer(hsm, key, ca, crl=False):
     return pk, key_id(info)
 
 
-def issue(hsm, key, ca, csr, days, as_ca=False, path_len=None):
-    """A certificate for `csr`: a leaf, or an intermediate CA."""
+def issue(hsm, key, ca, csr, days, as_ca=False, path_len=None, more=()):
+    """A certificate for `csr`: a leaf, or an intermediate CA.  `more`: see `extras`."""
     if not csr.is_signature_valid:
         raise SystemExit("the CSR's signature is not valid")
     pk, issuer_id = signer(hsm, key, ca)
@@ -187,6 +237,15 @@ def issue(hsm, key, ca, csr, days, as_ca=False, path_len=None):
     limit = ca.extensions.get_extension_for_class(x509.BasicConstraints).value.path_length
     if as_ca and limit is not None and (path_len is None or path_len >= limit):
         raise SystemExit(f"this CA allows {limit} level(s) of CAs below it; use a smaller --path-len")
+    # Clients take a CA's own purposes as a limit on everything below it.
+    try:
+        allowed = set(ca.extensions.get_extension_for_class(x509.ExtendedKeyUsage).value)
+    except x509.ExtensionNotFound:
+        allowed = {x509.ExtendedKeyUsageOID.ANY_EXTENDED_KEY_USAGE}
+    if x509.ExtendedKeyUsageOID.ANY_EXTENDED_KEY_USAGE not in allowed:
+        wanted = {o for v, _ in more if isinstance(v, x509.ExtendedKeyUsage) for o in v}
+        if not wanted or not wanted <= allowed:
+            raise SystemExit("this CA is limited to some purposes; give --purpose with one of those")
     # Only the names are copied from the request; every other extension is ours.
     try:
         names = csr.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
@@ -197,7 +256,7 @@ def issue(hsm, key, ca, csr, days, as_ca=False, path_len=None):
     info = csr.public_key().public_bytes(serialization.Encoding.DER,
                                          serialization.PublicFormat.SubjectPublicKeyInfo)
     return certificate(lambda m: hsm.sign(key, pk, m), ca.subject, csr.subject, info, days,
-                       issuer_id, as_ca, path_len, names)
+                       issuer_id, as_ca, path_len, names, more)
 
 
 def revocation_list(hsm, key, ca, certs, days, previous=None):
@@ -414,6 +473,12 @@ class Hsm:
             raise SystemExit("not approved: nobody pressed the button in time")
         if sw == 0x6F5F:
             raise SystemExit("the device failed its self-test and refuses everything; try `status`")
+        if sw == 0x6983:
+            raise SystemExit("this PIN is blocked: too many wrong attempts")
+        if sw & 0xFFF0 == 0x63C0:
+            raise SystemExit(f"wrong PIN, {sw & 15} attempts left")
+        if sw == 0x6F10:
+            raise SystemExit("no signing chip (W72) that works and is paired; try `signing-chip`")
         if sw == 0x6400:
             raise SystemExit("the secure chip did not answer; no PIN attempt was used up by this")
         if sw != 0x9000:
@@ -426,9 +491,11 @@ class Hsm:
         pin = so_pin(pin) if security_officer else pin.encode()
         self.command(0x00, 0x20, 0x00, 0x88 if security_officer else 0x81, pin)
 
-    def generate(self, key, allow_hash=False):
+    def generate(self, key, allow_hash=False, chip=False):
+        """A new key; `chip`: made in the W72, which it never leaves."""
         policy = bytes.fromhex("9102D5D6") if allow_hash else b""
-        r = self.command(0x00, 0x46, key, 0, bytes.fromhex("5F2901D5") + policy)
+        algorithm = bytes.fromhex("5F2901D7" if chip else "5F2901D5")
+        r = self.command(0x00, 0x46, key, 0, algorithm + policy)
         return r[-PK_LEN:]
 
     def public_key(self, key):
@@ -483,9 +550,9 @@ def self_test(answer):
 
 def secure_chip(answer):
     """SECURE CHIP STATUS: (report, all well)."""
-    if len(answer) != 3:
+    if len(answer) not in (3, 9):   # 3: firmware before the chip's memory was reported
         raise SystemExit("unknown secure chip report")
-    mode, kind, ours = answer
+    mode, kind, ours = answer[:3]
     text = ("NONE FOUND. PINs and keys rest on the main chip alone",
             "found, but not in use before the board is initialised again",
             "guards the PINs and keys",
@@ -495,7 +562,21 @@ def secure_chip(answer):
         line += f" ({ {1: 'SE052F', 2: 'TPM 2.0', 3: 'MCX W72'}.get(kind, f'type {kind}')})"
     if mode == 2 and not ours:
         line += "\n  its link uses published keys: fine for a bench board only"
+    if kind and len(answer) == 9:
+        used, free = int.from_bytes(answer[3:5], "big"), int.from_bytes(answer[5:], "big")
+        if free != 0xFFFFFFFF:
+            line += f"\n  PINs set so far: {used}; the chip has {free} bytes left, and each new PIN uses some for good"
     return line, mode != 3
+
+
+def signing_chip(answer):
+    """W72 STATUS: (report, ready for keys)."""
+    if len(answer) < 2:
+        raise SystemExit("unknown signing chip report")
+    state = answer[0]
+    text = ("not paired yet", "paired", "its pairing can't be read", "its enclave does not work")
+    return ("signing chip (W72): " + (text[state] if state < len(text) else f"unknown state {state}")
+            + f"\n  life cycle: {answer[1:-2].hex()}, firmware {answer[-2]}.{answer[-1]}", state == 1)
 
 
 def shared_test_key():
@@ -521,13 +602,28 @@ def boot_keys(answer):
     return "\n".join(lines), prints
 
 
+def refusals(transmit):
+    """`transmit` that returns the status of a refused command, for `Hsm.command`
+    to explain, where the device library raises an error."""
+    from pico2hsm.errors import APDUError, PINError
+
+    def send(apdu):
+        try:
+            return transmit(apdu)
+        except PINError as e:
+            return b"", 0x63C0 | e.retries_remaining if e.retries_remaining else 0x6983
+        except APDUError as e:
+            return b"", e.sw
+    return send
+
+
 def connect():
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from pico2hsm.device import Pico2HSM
     dev = Pico2HSM()
     dev.connect()
     dev.select_applet()
-    return Hsm(dev.transmit)
+    return Hsm(refusals(dev.transmit))
 
 
 def write(path, data, secret=False):
@@ -555,11 +651,18 @@ def main():
     ca, csr = ("--ca", {"required": True}), ("--csr", {"required": True})
     cmd("keygen", ("--pub", {"required": True}),
         ("--allow-hash", {"action": "store_true",
-                          "help": "let the key sign a hash too, which the device can't check"}))
+                          "help": "let the key sign a hash too, which the device can't check"}),
+        ("--in-chip", {"action": "store_true",
+                       "help": "make the key in the W72 signing chip (board version 4): "
+                               "it can't be backed up"}))
+    many = lambda flag, **kw: (flag, {"action": "append", "default": [], **kw})
+    where = (many("--crl-url", metavar="URL", help="where the CA signing this publishes its CRL"),
+             many("--issuer-url", metavar="URL", help="where that CA's own certificate is (DER)"),
+             many("--purpose", choices=PURPOSES, help="what the certificate is for; can be repeated"))
     cmd("root", ("--cn", {"required": True}), days(3650), path_len, out)
     cmd("csr", ("--cn", {"required": True}), out)
-    cmd("intermediate", ca, csr, days(1825), ("--path-len", {"type": int, "default": 0}), out)
-    cmd("issue", ca, csr, days(90), out)
+    cmd("intermediate", ca, csr, days(1825), ("--path-len", {"type": int, "default": 0}), *where, out)
+    cmd("issue", ca, csr, days(90), *where, out)
     cmd("crl", ca, ("--revoke", {"action": "append", "default": [], "metavar": "CERT"}),
         ("--previous", {"help": "the CRL this one replaces: its entries are kept"}), days(30), out)
     cmd("backup", out)
@@ -582,6 +685,9 @@ def main():
         ("--backup", {"action": "append", "default": []}), key=False)
     cmd("touch", ("state", {"choices": ("on", "off"), "help": "whether signing needs a press"}))
     cmd("status", key=False)
+    cmd("signing-chip", ("--pair", {"action": "store_true",
+                                    "help": "tie this board and its W72 together, once and for good"}),
+        key=False)
     cmd("update-mode", key=False)
     cmd("boot-keys", key=False)
     cmd("retire-boot-key", ("slot", {"type": int, "choices": (0, 1)}), key=False)
@@ -641,7 +747,32 @@ def main():
             raise SystemExit("nothing done")
     if a.cmd == "restore" and bool(a.files) == bool(a.board_key):
         raise SystemExit("give --board-key FILE (or the files of shares in clear)")
+    if a.cmd in ("intermediate", "issue"):
+        more = extras(a.crl_url, a.issuer_url, a.purpose, a.cmd == "intermediate")   # before any PIN or press
+    if a.cmd == "keygen" and a.in_chip:
+        if a.allow_hash:
+            raise SystemExit("keys in the signing chip never sign a hash: leave out --allow-hash")
+        print("This key exists only in this board's signing chip.  There is no backup: if the board\n"
+              "or the chip breaks, the CA needs a new key and a new certificate.")
+        if input("Make it there? [yes/no] ") != "yes":
+            raise SystemExit("nothing done")
     hsm = connect()
+    if a.cmd == "signing-chip":
+        if a.pair:
+            if signing_chip(hsm.command(0x80, 0x54, 0x69, 0))[1]:
+                raise SystemExit("already paired")
+            print("Pairing sends the link's key across the board once, in clear, and lasts for good.\n"
+                  "Lock the W72 first: locking it later loses the pairing and every key in it.")
+            if input("Pair them now? [yes/no] ") != "yes":
+                raise SystemExit("not paired")
+            hsm.login(True)
+            print("press APPROVE on the device", file=sys.stderr)
+            hsm.command(0x80, 0x54, 0x69, 1)
+        text, ready = signing_chip(hsm.command(0x80, 0x54, 0x69, 0))
+        print(text)
+        if not ready:
+            raise SystemExit(1)
+        return
     if a.cmd == "status":
         text, good = self_test(hsm.command(0x80, 0x54, 0x64, 0))
         print(text)
@@ -673,7 +804,7 @@ def main():
         return
     hsm.login(a.cmd in ("split", "restore", "touch", "update-mode", "retire-boot-key"))
     if a.cmd == "keygen":
-        key = serialization.load_der_public_key(spki(hsm.generate(a.key, a.allow_hash)))
+        key = serialization.load_der_public_key(spki(hsm.generate(a.key, a.allow_hash, a.in_chip)))
         write(a.pub, key.public_bytes(pem, serialization.PublicFormat.SubjectPublicKeyInfo))
     elif a.cmd == "root":
         write(a.out, root(hsm, a.key, a.cn, a.days, a.path_len).public_bytes(pem))
@@ -683,7 +814,8 @@ def main():
         ca = x509.load_pem_x509_certificate(read(a.ca))
         csr = x509.load_pem_x509_csr(read(a.csr))
         as_ca = a.cmd == "intermediate"
-        cert = issue(hsm, a.key, ca, csr, a.days, as_ca, a.path_len if as_ca else None)
+        cert = issue(hsm, a.key, ca, csr, a.days, as_ca, a.path_len if as_ca else None,
+                     more)
         write(a.out, cert.public_bytes(pem))
         print(f"for {cert.subject.rfc4514_string() or 'no subject name'}")
         for e in cert.extensions:
@@ -708,7 +840,11 @@ def main():
         print("the device restarts as a USB boot device; load a signed image with picotool")
     elif a.cmd == "backup":
         print("press APPROVE on the device", file=sys.stderr)
-        write(a.out, hsm.command(0x80, 0x72, a.key, 0x92))
+        try:
+            write(a.out, hsm.command(0x80, 0x72, a.key, 0x92))
+        except SystemExit as e:
+            raise SystemExit(f"{e}\n(a key made with --in-chip has no backup, and others need "
+                             "`split` or `restore` first)") from None
     elif a.cmd == "import":
         hsm.command(0x80, 0x74, a.key, 0x93, open(a.file, "rb").read())
         print("imported")
