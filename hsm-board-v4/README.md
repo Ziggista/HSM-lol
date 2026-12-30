@@ -12,7 +12,7 @@ Version 4 is [version 3](../hsm-board-v3/README.md) plus an NXP MCX W72. Its sec
 | --- | --- |
 | Which W72 | **MCXW727AMFTBT**. The A version has no CAN or radio-location engine, which we don't need. The T at the end means it's supplied in trays; MCXW727AMFTBR is the same chip on a reel |
 | Link to the main chip | SPI, on GPIO24 to 27 |
-| Loading its firmware | The main chip does it over the same SPI wires, using the W72's built-in boot loader. No extra connector |
+| Loading its firmware | **For now, a debug probe** on the holes in the next row. The wiring also lets the main chip load it over SPI through the W72's built-in boot loader, but that firmware [isn't written yet](../w72-firmware/README.md) |
 | Debugging it | Two labelled holes, `DIO` and `CLK`, plus header holes `29` (reset), `3.3` and `GND` |
 | USB on the W72 | None is used. NXP's pin table lists no USB pins |
 | Security chip (SE052F) | **Kept.** It's still the only certified chip here, and it does the PIN limit, random numbers and half of the storage key. The W72 replaces none of those with anything certified |
@@ -76,7 +76,7 @@ Checked against NXP's [data sheet](https://www.nxp.com/docs/en/data-sheet/MCXW72
 | 20 (DC-DC output) | Open. **Firmware must never start the DC-DC converter** |
 | 24 (NMI) | 10 kΩ to 3.3 V |
 | 25 (tamper input) | The `CASE` hole, for a future case-open switch |
-| 32, 33 (32 MHz crystal) | An empty crystal position, Y2. The firmware plans to use the internal clock |
+| 32, 33 (32 MHz crystal) | An empty crystal position, Y2. The firmware uses the internal clock. Only a real chip can confirm that the enclave runs without the crystal |
 | 35, 36 (radio) | Open. **Firmware must never start the radio** |
 
 The chip's pads, mask and solder paste follow NXP's [SOT619-17(D) drawing](https://www.nxp.com/docs/en/package-information/SOT619-17(D).pdf), pages 4 to 6.
@@ -128,6 +128,7 @@ Follow [version 3's steps](../hsm-board-v3/README.md#first-power-up-what-to-meas
 ## Before ordering
 
 - [ ] The W72 firmware runs on a real chip, on NXP's FRDM-MCXW72 board or on the first board of this version.
+- [ ] You have a debug probe for loading the W72.
 - [ ] A way to get enough W72 chips is settled.
 - [ ] The storage chips (C22396240) are in stock. JLCPCB had 95 on 30 December, too few for a 50 run.
 - [ ] **The W72's angle is checked in JLCPCB's preview.** Pin 1 is at the corner by the small triangle. JLCPCB has no published footprint for this chip, so I couldn't check its angle as was done for the version 3 parts. The file uses KiCad's angle, and the SE052F needed a quarter turn.
