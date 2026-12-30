@@ -808,6 +808,12 @@ fn complete_pair(out: &mut RsaKeyPair) -> bool {
     if !ok {
         return false;
     }
+    // Pair-wise consistency: one private operation, which checks its result
+    // with the public key.
+    if crate::crypto::asymmetric::rsa_private_raw(&out.private_key_der, &[0x5A; 32]).is_err() {
+        crate::crypto::selftest::fail(crate::crypto::selftest::Test::KeyPair);
+        return false;
+    }
     out.exponent.clear();
     out.public_key_der.clear();
     out.exponent

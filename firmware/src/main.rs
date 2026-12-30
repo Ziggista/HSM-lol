@@ -1056,6 +1056,10 @@ fn dispatcher_loop(ptr_wrapper: DispatcherPtr) -> ! {
     // Background RSA key generation starts only if this boot-time health
     // check of the TRNG (and the reseed) succeeded.
     let rng_ok = pico2hsm_firmware::crypto::rng::reseed().is_ok();
+    // On failure every command is refused (`selftest::failed`).
+    #[cfg(feature = "mldsa")]
+    let rng_ok = rng_ok & pico2hsm_firmware::crypto::selftest::firmware_intact();
+    let rng_ok = rng_ok & pico2hsm_firmware::crypto::selftest::late();
     #[cfg(feature = "rsa")]
     pico2hsm_firmware::rsa_pool::with_engine(|e| e.set_rng_ok(rng_ok));
     let _ = rng_ok;
@@ -1296,6 +1300,13 @@ async fn main(spawner: Spawner) {
     // task does it.  Paused while a debugger halts either core.
     let boot_report = pico2hsm_firmware::watchdog::boot_init();
     log_boot_report(&boot_report);
+    // The key store must not open with broken crypto: no USB, and a retry.
+    if !pico2hsm_firmware::crypto::selftest::early() {
+        defmt::error!("self-test failed");
+        pico2hsm_firmware::watchdog::reset_now(
+            pico2hsm_firmware::watchdog::ResetCause::BootCheck,
+        );
+    }
     match pico2hsm_firmware::boot_slot::init() {
         Some(b) => defmt::info!(
             "boot: partition={} type={} tbyb=0x{:02x}{}",

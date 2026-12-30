@@ -64,8 +64,13 @@ pub(crate) fn generate(
     let _ =
         resp.data
             .extend_from_slice(&[0x86, 0x82, (mldsa::PK_LEN >> 8) as u8, mldsa::PK_LEN as u8]);
+    let pk_at = resp.data.len();
     if !append_public_key(&seed, &mut resp) {
         return ApduResponse::err(SW_CONDITIONS_NOT_SATISFIED);
+    }
+    if !pair_works(&seed, &resp.data[pk_at..]) {
+        crate::crypto::selftest::fail(crate::crypto::selftest::Test::KeyPair);
+        return ApduResponse::err(crate::crypto::selftest::SW_ERROR_STATE);
     }
 
     let id = KeyId::sc_hsm(0, key_ref).0;
@@ -90,6 +95,23 @@ pub(crate) fn generate(
         return ApduResponse::err(SW_CONDITIONS_NOT_SATISFIED);
     }
     resp
+}
+
+/// Pair-wise consistency test of a new key: sign, then verify.
+#[inline(never)]
+fn pair_works(seed: &[u8; mldsa::SEED_LEN], pk: &[u8]) -> bool {
+    let message = mldsa::Message::Pure {
+        msg: b"pico2hsm pair-wise consistency test",
+        ctx: &[],
+    };
+    let mut rnd = Zeroizing::new([0u8; mldsa::RND_LEN]);
+    FwRng.fill_bytes(&mut rnd[..]);
+    let mut sig = [0u8; mldsa::SIG_LEN];
+    crate::WATCHDOG_HEARTBEAT.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+    let Ok(pk) = pk.try_into() else {
+        return false;
+    };
+    mldsa::sign(seed, message, &rnd, &mut sig).is_ok() && mldsa::verify(pk, message, &sig)
 }
 
 /// Append the public key of `seed`, computed in place.

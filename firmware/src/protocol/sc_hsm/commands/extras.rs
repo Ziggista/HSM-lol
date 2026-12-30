@@ -43,6 +43,8 @@ use crate::storage::KeyStore;
 
 /// INS byte for EXTRAS.
 pub const INS_EXTRAS: u8 = 0x54;
+/// SELF-TEST STATUS; also answered in the error state.
+pub const P1_SELF_TEST: u8 = 0x64;
 
 /// Handle an EXTRAS APDU command.
 pub fn handle(
@@ -70,6 +72,7 @@ pub fn handle(
         // STORE HEALTH: the copies of a redundant store, no PIN; P2=1
         // checks and repairs them first.
         0x48 => handle_store_health(store, cmd),
+        P1_SELF_TEST => ApduResponse::ok(&crate::crypto::selftest::status()),
         // OPEN DEGRADED (§9.3) and ACCEPT STORE (§16 OD-1): SO-PIN.
         0x4F | 0x53 => {
             if !state.so_pin_verified {

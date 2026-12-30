@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+"""Sign the firmware's own integrity check (ML-DSA-65) into a built ELF.
+
+    sign-firmware.py ELF [--key SEED_FILE] [--check]
+    sign-firmware.py ELF --flat OUT.bin      (only write the flash image)
+
+Run it after `cargo build` and before `picotool seal`, which signs the whole
+image for secure boot.  At every start the firmware checks this signature
+(crypto/selftest.rs) and refuses all commands if its flash is damaged.
+
+Without --key a new key signs this one build and is then thrown away.  That
+is enough: the public key is inside the image, so this check finds damage.
+Keeping out other people's firmware is the job of secure boot.
+
+SEED_FILE is 32 random bytes, or 64 hex digits.  Needs `cryptography` 46+
+with ML-DSA (OpenSSL 3.5+).
+"""
+import argparse
+import hashlib
+import os
+import struct
+import sys
+
+FLASH, BOOT_BLOCK = 0x10000000, 256
+MAGIC, CONTEXT = b"pico2hsm-imgsig1", b"pico2hsm firmware"
+PK, SIG = 1952, 3309
+
+
+def segments(elf):
+    """(file offset, flash offset, size) of everything loaded into flash."""
+    if elf[:6] != b"\x7fELF\x01\x01":
+        sys.exit("not a 32-bit little-endian ELF file")
+    table, count = struct.unpack_from("<I", elf, 28)[0], struct.unpack_from("<H", elf, 44)[0]
+    out = []
+    for i in range(count):
+        kind, off, _, paddr, size = struct.unpack_from("<5I", elf, table + 32 * i)
+        if kind == 1 and size:
+            out.append((off, paddr - FLASH, size))
+    if not out or min(s[1] for s in out) != 0:
+        sys.exit("the image does not start at the start of flash")
+    return out
+
+
+def flatten(elf):
+    segs = segments(elf)
+    flat = bytearray(b"\xff" * max(at + n for _, at, n in segs))
+    for off, at, n in segs:
+        flat[at : at + n] = elf[off : off + n]
+    return flat
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("elf")
+    p.add_argument("--key", help="file with the 32-byte ML-DSA seed to sign with")
+    p.add_argument("--check", action="store_true", help="only check the signature that is there")
+    p.add_argument("--flat", metavar="OUT", help="only write the flash image as a flat file")
+    a = p.parse_args()
+    elf = bytearray(open(a.elf, "rb").read())
+    if a.flat:
+        open(a.flat, "wb").write(flatten(elf))
+        return
+    if elf.count(MAGIC) != 1:
+        sys.exit("no signature block in this image (built without the mldsa feature?)")
+    from cryptography.exceptions import InvalidSignature
+    from cryptography.hazmat.primitives.asymmetric import mldsa
+
+    at = elf.index(MAGIC)
+    flash_at = next(f + at - o for o, f, n in segments(elf) if o <= at < o + n)
+    sig_at = 16 + 4 + PK
+
+    def digest():
+        flat = flatten(elf)
+        size = struct.unpack_from("<I", elf, at + 16)[0]
+        h = hashlib.sha384(flat[BOOT_BLOCK : flash_at + sig_at])
+        h.update(flat[flash_at + sig_at + SIG : size])
+        return h.digest()
+
+    if a.check:
+        pk = bytes(elf[at + 20 : at + sig_at])
+        try:
+            if not any(pk):
+                sys.exit("not signed")
+            mldsa.MLDSA65PublicKey.from_public_bytes(pk).verify(
+                bytes(elf[at + sig_at : at + sig_at + SIG]), digest(), CONTEXT
+            )
+        except InvalidSignature:
+            sys.exit("the signature does NOT match the image")
+        print("signature good, public key SHA-256", hashlib.sha256(pk).hexdigest())
+        return
+
+    seed = open(a.key, "rb").read() if a.key else os.urandom(32)
+    if len(seed) != 32:
+        seed = bytes.fromhex(seed.decode())
+    key = mldsa.MLDSA65PrivateKey.from_seed_bytes(seed)
+    pk = key.public_key().public_bytes_raw()
+    elf[at + 16 : at + 20] = struct.pack("<I", len(flatten(elf)))
+    elf[at + 20 : at + sig_at] = pk
+    elf[at + sig_at : at + sig_at + SIG] = key.sign(digest(), CONTEXT)
+    with open(a.elf + ".tmp", "wb") as f:
+        f.write(elf)
+    os.replace(a.elf + ".tmp", a.elf)
+    print("signed, public key SHA-256", hashlib.sha256(pk).hexdigest())
+
+
+if __name__ == "__main__":
+    main()

@@ -8,7 +8,8 @@
 //! - `asymmetric` — ECDSA, ECDH, RSA sign/verify/encrypt/decrypt
 //! - `symmetric`  — AES-CBC/CTR/GCM/CMAC, ChaCha20-Poly1305
 //! - `kdf`        — HKDF, PBKDF2, X9.63 KDF, BIP32/SLIP-0010
-//! - `rng`        — TRNG + ADC entropy mixing, seeded CSPRNG
+//! - `rng`        — TRNG and the HMAC_DRBG it seeds
+//! - `selftest`   — power-on self-tests and the error state
 //!
 //! # Design principles
 //! - All key material inputs and outputs are via `KeyMaterial` (which
@@ -21,6 +22,8 @@ pub mod asymmetric;
 /// Runtime-width big integers for the sliced RSA key generator.
 #[cfg(feature = "rsa")]
 pub mod bignum;
+/// HMAC_DRBG and the noise source health tests.
+pub mod drbg;
 pub mod ec_params;
 #[cfg(test)]
 mod ecc_kat;
@@ -30,6 +33,7 @@ pub mod rng_compat;
 /// Sliceable FIPS 186-5 RSA key generation (A.1.3 / B.3).
 #[cfg(feature = "rsa")]
 pub mod rsa_keygen;
+pub mod selftest;
 pub mod symmetric;
 
 // RNG module uses embassy_rp TRNG and ADC peripherals — ARM only.

@@ -171,7 +171,33 @@ macro_rules! ec_keygen_for_curve {
 /// Returns an [`EcKeyPair`] containing:
 /// - `private_key`: big-endian scalar (field element), length matches the curve.
 /// - `public_key`: uncompressed SEC1 point `0x04 || X || Y`.
+///
+/// The new pair signs and verifies once before it is returned (pair-wise
+/// consistency test); a pair that fails puts the device in the error state.
 pub fn generate_ec_keypair(
+    key_type: KeyType,
+    rng: &mut (impl RngCore + rand_core::CryptoRng),
+) -> Result<EcKeyPair, CryptoError> {
+    let pair = new_ec_keypair(key_type, rng)?;
+    if matches!(
+        key_type,
+        KeyType::EcPrivateP256
+            | KeyType::EcPrivateP384
+            | KeyType::EcPrivateP521
+            | KeyType::EcPrivateK256
+    ) {
+        let hash = [0x5A; 32];
+        let ok = ecdsa_sign(key_type, &pair.private_key, &hash, rng)
+            .and_then(|sig| ecdsa_verify(key_type, &pair.public_key, &hash, &sig));
+        if !matches!(ok, Ok(true)) {
+            super::selftest::fail(super::selftest::Test::KeyPair);
+            return Err(CryptoError::SignFailure);
+        }
+    }
+    Ok(pair)
+}
+
+fn new_ec_keypair(
     key_type: KeyType,
     rng: &mut (impl RngCore + rand_core::CryptoRng),
 ) -> Result<EcKeyPair, CryptoError> {
@@ -900,6 +926,7 @@ pub fn rsa_sign_pkcs1v15(
     use sha1::Sha1;
     use sha2::{Sha224, Sha256, Sha384, Sha512};
 
+    super::selftest::rsa_ready()?;
     let priv_key =
         RsaPrivateKey::from_pkcs1_der(private_key_der).map_err(|_| CryptoError::WrongKeyLength)?;
 
@@ -944,6 +971,7 @@ pub fn rsa_sign_pss(
     use ::rsa::RsaPrivateKey;
     use sha2::Sha256;
 
+    super::selftest::rsa_ready()?;
     let priv_key =
         RsaPrivateKey::from_pkcs1_der(private_key_der).map_err(|_| CryptoError::WrongKeyLength)?;
 
@@ -978,6 +1006,7 @@ pub fn rsa_decrypt_pkcs1v15(
     use ::rsa::Pkcs1v15Encrypt;
     use ::rsa::RsaPrivateKey;
 
+    super::selftest::rsa_ready()?;
     let priv_key =
         RsaPrivateKey::from_pkcs1_der(private_key_der).map_err(|_| CryptoError::WrongKeyLength)?;
 
@@ -1015,6 +1044,7 @@ pub fn rsa_decrypt_oaep(
     use ::rsa::RsaPrivateKey;
     use sha2::Sha256;
 
+    super::selftest::rsa_ready()?;
     let priv_key =
         RsaPrivateKey::from_pkcs1_der(private_key_der).map_err(|_| CryptoError::WrongKeyLength)?;
 
@@ -1043,6 +1073,7 @@ pub fn rsa_private_raw(private_key_der: &[u8], data: &[u8]) -> Result<Vec<u8, 51
     use ::rsa::traits::PublicKeyParts;
     use ::rsa::RsaPrivateKey;
 
+    super::selftest::rsa_ready()?;
     let priv_key =
         RsaPrivateKey::from_pkcs1_der(private_key_der).map_err(|_| CryptoError::WrongKeyLength)?;
 

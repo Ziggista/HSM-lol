@@ -41,6 +41,8 @@ rp2354a_2m = ["pico2_4m"]
 # The RP2354A board with two M95P08 memory chips: chip A on SPI1 (GPIO12..15),
 # chip B on SPI0 (GPIO4..7), LEDs on GPIO17 (green) and GPIO18 (red).  Three copies of the key store (storage/mirror.rs).
 rp2354a_raid = ["rp2354a_2m", "mirror"]
+# Leave out or refuse what is not NIST-approved (docs/APPROVED_MODE.md).
+approved-mode = []
 mirror = []        # turned on by rp2354a_raid; never on its own
 waveshare_rp2350_lcd_16m = ["uart-debug"]
 # Waveshare RP2350-LCD-1.47-B: single SD card keystore on SPI1 (CS=GPIO15)
@@ -77,6 +79,7 @@ sha1 = { version = "0.10", default-features = false, features = ["oid"] }
 # Symmetric ciphers — use stable RustCrypto 0.x (not RC versions)
 aes = { version = "0.8", default-features = false }
 ctr = { version = "0.9", default-features = false }
+aes-kw = { version = "0.2", default-features = false }
 aes-gcm = { version = "0.10", default-features = false, features = ["aes"] }
 cmac = { version = "0.7", default-features = false }
 cbc = { version = "0.1", default-features = false, features = ["block-padding"] }
@@ -151,8 +154,6 @@ defmt-rtt = { version = "0.4", features = ["disable-blocking-mode"] }
 cortex-m = { version = "0.7", features = ["critical-section-single-core"] }
 cortex-m-rt = { version = "0.7" }
 
-# ChaCha20 stream cipher — used as CSPRNG state in crypto::rng (reseed hook)
-chacha20 = { version = "0.9", default-features = false }
 
 # Noise Protocol Framework (DKEK exchange — not yet used on x86_64 tests)
 snow = { version = "0.10", default-features = false }

@@ -408,6 +408,11 @@ impl Dispatcher {
             Err(_) => return ApduResponse::err(SW_INS_NOT_SUPPORTED).serialize_into(out),
         };
 
+        if crate::crypto::selftest::failed() {
+            self.clear_session();
+            return error_state_response(&cmd).serialize_into(out);
+        }
+
         // Intercept SELECT by AID before forwarding.
         if cmd.ins == INS_SELECT && cmd.p1 == P1_SELECT_BY_AID {
             self.shared_buf.invalidate();
@@ -458,6 +463,11 @@ impl Dispatcher {
             Ok(c) => c,
             Err(_) => return ApduResponse::err(SW_INS_NOT_SUPPORTED).serialize(),
         };
+
+        if crate::crypto::selftest::failed() {
+            self.clear_session();
+            return error_state_response(&cmd).serialize();
+        }
 
         // Intercept SELECT by AID before forwarding to the active protocol.
         if cmd.ins == INS_SELECT && cmd.p1 == P1_SELECT_BY_AID {
@@ -1338,6 +1348,17 @@ fn build_openpgp_fci(openpgp: &mut OpenPgp) -> ApduResponse {
     let _ = fci.extend_from_slice(version);
 
     ApduResponse::ok(&fci)
+}
+
+/// The only answer in the error state: the self-test status (EXTRAS P1 = 64,
+/// whatever applet is selected) or `6F5F`.
+fn error_state_response(cmd: &ApduCommand<'_>) -> ApduResponse {
+    use crate::crypto::selftest;
+    if (cmd.ins, cmd.p1) == (0x54, crate::protocol::sc_hsm::commands::extras::P1_SELF_TEST) {
+        ApduResponse::ok(&selftest::status())
+    } else {
+        ApduResponse::err(selftest::SW_ERROR_STATE)
+    }
 }
 
 #[cfg(test)]
