@@ -55,6 +55,11 @@ pub fn handle(
         _ => return ApduResponse::err(SW_CONDITIONS_NOT_SATISFIED),
     };
 
+    // An ML-DSA key signs, and nothing else.
+    if key_obj.key_type == crate::security::key_management::KeyType::MlDsa {
+        return ApduResponse::err(SW_CONDITIONS_NOT_SATISFIED);
+    }
+
     // Use private_key bytes (works for both EC and symmetric keys)
     let mut key_bytes = crate::security::zeroize::WipeOnDrop::<66>::new();
     if key_bytes.extend_from_slice(&key_obj.private_key).is_err() {
@@ -227,6 +232,16 @@ mod tests {
         let cmd = pico2hsm_core::apdu::ApduCommand::parse(&raw).unwrap();
         let resp = handle(&mut state, &mut store, &cmd);
         assert_eq!(resp.sw, SW_SECURITY_STATUS);
+    }
+
+    #[test]
+    fn an_ml_dsa_key_only_signs() {
+        let (mut state, mut store) = make_state_and_store_with_sym_key(1);
+        store.obj.as_mut().unwrap().key_type = KmType::MlDsa;
+        let raw = derive_apdu(b"info");
+        let cmd = pico2hsm_core::apdu::ApduCommand::parse(&raw).unwrap();
+        let resp = handle(&mut state, &mut store, &cmd);
+        assert_eq!(resp.sw, SW_CONDITIONS_NOT_SATISFIED);
     }
 
     #[test]
