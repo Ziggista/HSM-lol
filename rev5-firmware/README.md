@@ -14,7 +14,7 @@ Code: branch [`claude/project-thread-2ddy5e`](https://github.com/ziggista/hsm-lo
 | What does internal flash protect? | Once the chip is locked, the debug port is closed, so by design nothing outside can read or change it. That assumes no costly lab attack. It holds copy C of the keys, the PIN counters and the version log |
 | What does the hidden key protect? | It makes the storage key, and no code can read it. **Until the chip is locked it is the same in every STM32U5**, so a release build refuses to store keys on an unlocked chip |
 | Rust and USB? | Both supported. `embassy-stm32` 0.6.0 knows this exact chip and its high-speed USB. Its TrustZone option doesn't compile for this chip, so I wrote the flash driver |
-| Does threshold signing fit? | In memory, yes for 2 of 3, and for 3 of 5 in its smaller mode. [Its code needs room made for it](#threshold-signing) |
+| Does threshold signing fit? | In memory, yes for 2 of 3, and for 3 of 5 in its smaller mode. [Its code fits too, with about 27 KB left](#threshold-signing) |
 
 ## What carried over
 
@@ -31,17 +31,19 @@ New for this chip: the loader, its signing tool, firmware updates over USB (secu
 
 ## Threshold signing
 
-I ran the threshold work's signer again, on the emulated processor, with only the 2,348 KB that this firmware leaves free. Every answer matched the PC's.
+**Corrected on 31 December 2026: its code fits without dropping anything.** An earlier version of this page said it didn't, from adding up two separate programs. Linked together as one signed image, they take 815,920 of the slot's 843,776 bytes.
 
-| Setting | Peak memory | Fits? |
-| --- | --- | --- |
-| 2 of 3 | 1,044 KB | Yes |
-| 3 of 5, `--small` | 1,244 KB | Yes |
-| 3 of 5, limited to 15 attempts | 1,141 KB | Yes. The library offers it, our tool doesn't yet |
-| 3 of 5, full | 2,703 KB | **No**, it ran out |
+I ran the threshold work's signer on the emulated processor, built small as it has to be here, with only the 2,348 KB that this firmware leaves free. Every answer matched the PC's.
 
-- **Code:** threshold signing adds about 220 KB, and the firmware has 180 KB to spare. Leaving out the OpenPGP applet saves 33 KB, which by adding up is just enough. Nothing has been built with both yet.
-- **Time:** the heaviest step takes 2 to 4 billion instructions, so at least 12 to 25 seconds at 160 MHz.
+| Setting | Peak memory | Heaviest step at 160 MHz | Fits? |
+| --- | --- | --- | --- |
+| 2 of 3 | 823 KB | At least 15 s | Yes |
+| 3 of 5, `--small` | 1,265 KB | At least 30 s | Yes |
+| 3 of 5, limited to 15 attempts | 1,007 KB | At least 16 s | Yes. The library offers it, our tool doesn't yet |
+| 3 of 5, full | 2,703 KB on the threshold branch | | **No**, it ran out |
+
+- **What is left is tight:** about 27 KB, and the commands, share storage and approval prompts for threshold signing still have to go in there.
+- **Repeat it:** `stm32u5/threshold/run.sh` on the branch does both measurements.
 
 ## What was tested
 
