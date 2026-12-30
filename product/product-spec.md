@@ -111,33 +111,34 @@ What it means: no single key opens every board. The owner trusts the provisioner
 
 ## Considered: signing key on a break-off tab
 
-Ziggista's idea, 30 December 2026: a snap-off piece of each board that holds that board's signing key and is stored apart from it. **Assessed, not adopted yet. Worth doing in stage 2 with a secure chip on the tab; not worth doing with a plain memory chip.**
+Ziggista's idea, 30 December 2026: a snap-off piece of each board that holds that board's signing key and is stored apart from it. **Assessed. Recommended form: a separate small "key card" with a secure chip, not a tab joined to the main board. Proposed for stage 2; no change to board version 3.**
 
 | Version of the idea | Verdict | Why |
 | --- | --- | --- |
-| Tab with a plain memory chip, or a printed key | No | Anyone holding the tab can copy the key, the same as a USB stick or a sheet of paper, and it needs a reader to use. No gain |
-| **Tab with a secure chip that makes and keeps the key** | **Good, for stage 2** | The key is created inside the chip and never comes out. The provisioner only reads the public half to burn its fingerprint. That removes the one day on which the owner has to trust the provisioner |
+| Plain memory chip or printed key | No | Anyone holding it can copy the key, the same as a USB stick or paper. No gain |
+| Snap-off tab with a secure chip | Works, but awkward | JLCPCB counts a separable piece as a second design, so the fees are the same as a separate board. The wires across the break need a solid bridge, and snapping it can leave torn power and ground copper touching |
+| **Separate key card with a secure chip** | **Recommended** | Same security, no change to the main board, no torn copper, and more cards can be made at any time |
 
-How the secure-chip version would work:
+How the key card works:
 
-- **Chip.** The main chip's secure boot only accepts secp256k1 keys. The SE052F isn't listed with that curve. NXP's SE050E is the candidate, and it is sold by distributors. **(check)** its curve list and its price before committing.
-- **At provisioning,** the tab is still attached, wired to the main chip across the break line. The bench firmware tells the tab's chip to make a key and reads back the public half. Then the tab is snapped off, which cuts the wires.
-- **To sign an update later,** the tab plugs into a small reader. The cheapest reader is a ready-made Pico board with a short program, about A$9, shared by any number of tabs. The tab's chip should ask for a PIN before signing.
-- **Working or spare?** The tab holds the working key. The spare must be somewhere else, or losing the tab loses everything: either a second tab, or an ordinary offline key file. A second tab keeps the "nobody ever saw it" property.
-- **If the tab is lost or dies,** the owner signs with the spare. If both are gone the board can never be updated, as today.
-- **Sealed case.** No conflict. The tab is outside the case by design. The cut wire ends on the main board must sit inside the case and be switched off in firmware.
-- **Pipeline.** A good fit: every board makes its own key on its own tab, with nothing for the provisioner to delete.
+- **Chip.** NXP SE050E2. Its application note lists secp256k1, the curve the main chip's secure boot requires. About US$3 each at 25 from distributors. (The SE052F also has the curve, as a non-approved but allowed function, so it could be used if one chip type is preferred.)
+- **Making the key.** The card sits in a reader, and its chip makes the key. The key never comes out. The provisioning script takes only the public half, to burn its fingerprint into the board. The provisioner never sees a private key, so the owner no longer has to trust them on provisioning day.
+- **The reader.** A ready-made Pico board with a short program, about A$9, shared by any number of cards.
+- **Signing an update.** Card in reader, PIN, and the signing tool sends the firmware's hash to the card.
+- **Working and spare.** Two cards per board is the clean answer: one working, one spare, kept apart. One card plus an ordinary offline key file is cheaper, but that file is a key the provisioner has seen.
+- **If a card is lost or dies,** use the other. If both are gone the board can never be updated, as today.
+- **Sealed case and pipeline.** No conflict. Cards are separate from the board, and each board's keys are made by its own cards.
 
-What it costs:
+What it costs (board thread's estimates, A$ per HSM board, parts at distributor prices):
 
-| Item | Estimate |
-| --- | --- |
-| Parts per board, one tab | Roughly US$4 to US$6 (my estimate; the board thread is checking) |
-| Parts per board, two tabs | About double |
-| A reader | About A$9, once |
-| New software | A signing tool that sends the firmware's hash to the tab and builds the signature the chip expects. `picotool` only signs from a key file, so this is new work, and it can't be tested until the update path works on real boards |
+| | 5 boards | 20 boards | 50 boards |
+| --- | --- | --- | --- |
+| One card each | 17 | 8 | 6 |
+| Two cards each | 23 | 13 | 11 |
 
-**Recommendation:** keep the board as it is for stage 1, which uses one test key anyway. Add the tab in the board revision that follows the first five boards, once the signing tool has been proven with a secure chip on a breadboard. Until then, per-board keys are files handed to the owner.
+Plus one reader at about A$9, and new software: a signing tool that builds the signature from the card's answer, since `picotool` only signs from a key file. That tool can't be tested until the update path works on real boards.
+
+**Recommendation:** nothing changes for stage 1, which uses one test key. For stage 2, design the key card and its signing tool once the first five boards update correctly, and prove it with a secure chip on a breadboard first. Until then, per-board keys are files handed to the owner.
 
 ## Paper set
 
