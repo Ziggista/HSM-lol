@@ -1,0 +1,13 @@
+[package]
+name = "pico2hsm-wallet"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+license = "MIT"
+description = "Bitcoin multisig for pico2hsm: reads and checks a PSBT before anything is signed. Test networks only"
+
+[dependencies]
+hmac = { version = "0.12", default-features = false }
+k256 = { version = "0.14", default-features = false, features = ["arithmetic"] }
+ripemd = { version = "0.1", default-features = false }
+sha2 = { version = "0.10", default-features = false }

@@ -1,0 +1,17 @@
+[package]
+name = "wallet-check"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "Tests pico2hsm-wallet against rust-bitcoin and Bitcoin Core's script checker. PC only"
+
+[dev-dependencies]
+pico2hsm-wallet = { path = ".." }
+bitcoin = { version = "0.32", features = ["bitcoinconsensus", "base64"] }
+
+[profile.dev]
+opt-level = 2
+overflow-checks = true
+
+[workspace]

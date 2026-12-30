@@ -4,10 +4,11 @@ members = [
     "layout",
     "firmware",
     "pqc",
+    "wallet",
 
     "tests/integration",
 ]
-exclude = ["pqc/m33"]
+exclude = ["pqc/m33", "wallet/check"]
 resolver = "2"
 
 [workspace.package]
