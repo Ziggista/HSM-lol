@@ -42,6 +42,6 @@ A USB-C device that holds signing keys, including post-quantum ML-DSA-65 keys, a
 - Updates are optional. To install one, check the published firmware's checksum, sign it with your working key, and load it with the update command (SO-PIN and a button press).
 - **If you lose the working key,** use the spare. **If you lose both,** the board keeps working but can never be updated, and nobody, including me, can fix that. Make sure your key backup is current and plan to replace the board.
 
-This note is a draft for board version 3. Step 3 and sealed shares apply once that firmware is released; until then shares come out unencrypted, so make the split only on a computer you trust and keep offline.
+This note is a draft for board version 3. Change your PINs only when you need to: the secure element allows a limited number of PIN changes in its life, and the number hasn't been measured yet.
 
 Built by [name], [date]. Board number [n]. Firmware [version], source and checksums at [link].

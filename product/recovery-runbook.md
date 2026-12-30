@@ -28,7 +28,7 @@ Version 0.2, 30 December 2026 (evening). What to do when something goes wrong. W
 | **A share may have been copied** | One share alone reveals nothing | Re-split as for a lost share |
 | **Red light at start** | Unknown | A self-test failed. Unplug, try another port once. If it repeats, retire the board and restore onto another |
 | **Storage warning in status** | Yes | One copy was damaged and repaired, or can't be. Export wrapped copies now. If warnings repeat, replace the board |
-| **Secure element not answering** | Only in your backup | `mldsa-ca.py status` shows state 3. A board set up with the chip can't open its keys without it and never falls back. Unplug and try once more, then restore onto another board |
+| **Secure element not answering** | Only in your backup | `mldsa-ca.py status` shows state 3. A board set up with the chip can't open its keys without it and never falls back. Unplug and try once more, then restore onto another board. The old board can't be set up again, even empty |
 | **A PIN command answers `6400`** | Yes | The secure chip gave no usable answer; it says nothing about the PIN. Unplug and retry. After a PIN change that ended this way, either the old or the new PIN is valid: try both |
 | **Power cut during INITIALIZE** | Old keys may be gone already | Run INITIALIZE again with the same SO-PIN, then restore from backup |
 | **A key made inside the W72 (board version 4) and that chip or board dies** | **No. It has no backup** | Issue a replacement from the root. Never make a root key inside the W72 |
