@@ -572,6 +572,14 @@ The SO-PIN may also **accept the current head and re-anchor**
 *As built* (APDUs in SC_HSM_APDU_REFERENCE §3.29; operator steps in
 [KEYSTORE_RECOVERY.md](KEYSTORE_RECOVERY.md)):
 
+- **Deleting with a failing memory chip** (`rp2354a_raid`): a delete is final in
+  the internal flash, and the key can't come back. If a chip refuses the erase,
+  the sealed old block stays on that chip until the next check repairs it. The
+  delete still answers `9000`; the red light comes on and STORE HEALTH counts
+  the failed write.
+- **Old chip contents and the SO-PIN**: the sealed block with the SO-PIN check
+  is also on the chips. If the internal copy is damaged while somebody has put
+  old chip contents back, an older SO-PIN could be valid again.
 - **STORE STATUS** (no PIN) reports the state, the refusal reason and
   the records the anchor counts that the store lacks.  The display shows
   E11 for a refused store and a "Keystore READ-ONLY" note when degraded;

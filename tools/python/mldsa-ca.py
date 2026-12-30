@@ -453,8 +453,8 @@ def main():
     cmd("update-mode", key=False)
     cmd("boot-keys", key=False)
     cmd("retire-boot-key", ("slot", {"type": int, "choices": (0, 1)}), key=False)
-    p = sub.add_parser("health", help="state of the three key store copies (no PIN)")
-    p.add_argument("--check", action="store_true", help="check and repair every copy first")
+    p = sub.add_parser("health", help="state of the three key store copies")
+    p.add_argument("--check", action="store_true", help="check and repair every copy first (user PIN)")
     a = ap.parse_args()
 
     pem = serialization.Encoding.PEM
@@ -484,6 +484,8 @@ def main():
         if input("Type the first 8 characters of that key's fingerprint: ") != prints[a.slot][:8]:
             raise SystemExit("not retired")
     if a.cmd == "health":
+        if a.check:
+            hsm.login(False)
         text, good = health(hsm.command(0x80, 0x54, 0x48, int(a.check)))
         print(text)
         if not good:

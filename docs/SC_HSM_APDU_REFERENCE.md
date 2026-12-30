@@ -1718,10 +1718,12 @@ has no private key descriptor (`C4xx` answers `6A82`).
 | `80 68 <ref> D5` | the message, up to about 4,000 bytes | user PIN | signature, 3309 bytes |
 | `80 68 <ref> D6` | µ, 64 bytes: SHAKE256(SHAKE256(pk, 64) \|\| 00 00 \|\| message, 64) | user PIN | signature |
 | `80 54 60 <ref>` | — | user PIN | public key, 1952 bytes |
-| `80 54 48 <check>` | — | none | state of the three storage copies; check 1 repairs first |
-| `80 54 64 00` | — | none | self-test status (`APPROVED_MODE.md`) |
+| `80 54 48 <check>` | — | none; PIN or SO-PIN for check 1 | state of the three storage copies; check 1 repairs first |
+| `80 54 64 00` | — | none | self-test status (`APPROVED_MODE.md`), then the SHA-256 of the release key |
 | `80 54 65 <ref>` | none, or `01` = no press needed, `00` = needed | SO-PIN | the setting; a change needs a press |
 | `80 54 66 00` | — | SO-PIN and a press | — (restarts into BOOTSEL) |
+| `80 54 67 00` | — | none | boot keys: version `01`, flags (bit 0 secure boot, bit 1 layout must be signed), valid slots, invalid slots, slot that signed the running image or `FF`, rollback version, fingerprint 0, fingerprint 1 |
+| `80 54 67 <80+slot>` | that key's fingerprint, 32 bytes | SO-PIN and a press | the same, after retiring the key for good; `6985` unless the other key signed the running image, `6D00` without `retire-boot-key` |
 | `80 54 61 00` | `T N`, 2 <= T <= N <= 8 | SO-PIN | — (starts a new random DKEK) |
 | `80 54 62 <x>` | — | SO-PIN | share x, 56 bytes; each once |
 | `80 54 63 00` | a share | SO-PIN | number of shares still missing |

@@ -44,7 +44,7 @@ Respond at once:
 
 1. **If key 0 leaked:**
    - Sign new firmware with key 1, install it on every device, and confirm it boots.
-   - Then set `BOOT_FLAGS1.KEY_INVALID` bit 0 on each device. This revokes slot 0.
+   - Then retire slot 0 on each device: `mldsa-ca.py retire-boot-key 0` ([RELEASES_PER_BOARD.md](RELEASES_PER_BOARD.md)), or set `BOOT_FLAGS1.KEY_INVALID` bit 0 through BOOTSEL.
    - Key 1 is now your only key, so guard it as if it were both.
 2. **If key 1 (or both) leaked:** there is no slot left to move to. Retire those devices.
 
@@ -124,6 +124,8 @@ Neither file can enable secure boot. That is a separate, explicit stage.
 ---
 
 ## 4. Per release: signed firmware and the signed table
+
+For the RP2354A board, use the unsigned release and `tools/sign-release.py`, with keys made for that one board: [RELEASES_PER_BOARD.md](RELEASES_PER_BOARD.md). It gives the two UF2 files that stage 5 needs. Make the unsigned image for stage 5's negative test with `picotool uf2 convert <release>.elf unsigned.uf2 --family rp2350-arm-s`. The commands below are for one key across all your boards.
 
 ```sh
 # Release firmware for every board, signed with key 0 (picotool seal):
@@ -263,7 +265,8 @@ The firmware never writes the CRIT1 debug bits; that is stage 9.
 **Stage 10, final locks.**
 
 - Make pages 1 and 2 read-only to the bootloader, so no one can add flags or keys through BOOTSEL.
-  - This also stops *you* from revoking key 0 through BOOTSEL (§1). After this lock, only firmware can set `KEY_INVALID`, so ship that ability in the firmware before you lock.
+  - This also stops *you* from revoking key 0 through BOOTSEL (§1). After this lock, only firmware can set `KEY_INVALID`: EXTRAS 67 does (`mldsa-ca.py retire-boot-key`). Try it on a test board before you lock.
+  - **Keep page 1 writable to Secure code** (LOCK_S = 0): read-only is for the bootloader and Non-secure fields only. Both the bootrom's rollback version and `retire-boot-key` write there. The cost: a bug in the firmware could write those fuses too. `BOOTKEY` rows are on page 2, which can be read-only to everyone.
 - Optionally, lock page 63 against the RMA flag.
 - Read the factory lock bits first and merge your changes with them.
 
@@ -271,6 +274,7 @@ The firmware never writes the CRIT1 debug bits; that is stage 9.
 
 - `BOOT_FLAGS0.DISABLE_WATCHDOG_SCRATCH`: breaks update boots and try-before-you-buy.
 - `DISABLE_FLASH_BOOT`.
+- `SECURE_PARTITION_TABLE`, unless the spare key signed the flash layout too: retiring the working key would then stop the board. (`retire-boot-key` checks this and refuses.)
 - `DISABLE_SRAM_WINDOW_BOOT`.
 - `FLASH_PARTITION_SLOT_SIZE`: erratum E18.
 - `LOCK_S = 3` on page 4 or page 5.
@@ -283,10 +287,11 @@ The firmware never writes the CRIT1 debug bits; that is stage 9.
 | Rows | Field | Written by | Value |
 |---|---|---|---|
 | 0x040–0x047 | CRIT1 (8 copies, 3-of-8 vote) | stages 5, 7 | bit 0 SECURE_BOOT_ENABLE; bit 4 GLITCH_DETECTOR_ENABLE |
-| 0x048–0x04A | BOOT_FLAGS0 (3 copies) | stage 6 | bit 13 DISABLE_OTP_BOOT; bit 19 DISABLE_BOOTSEL_UART_BOOT |
+| 0x048–0x04A | BOOT_FLAGS0 (3 copies) | stage 6 | bit 11 ROLLBACK_REQUIRED (set by the bootrom); bit 13 DISABLE_OTP_BOOT; bit 19 DISABLE_BOOTSEL_UART_BOOT |
 | 0x04B–0x04D | BOOT_FLAGS1 (3 copies) | stage 3 | KEY_VALID 0b0011; KEY_INVALID 0b1100 |
 | 0x080–0x08F | BOOTKEY0 (ECC) | stage 1 | SHA-256 of key 0's public point X‖Y |
 | 0x090–0x09F | BOOTKEY1 (ECC) | stage 1 | SHA-256 of key 1's public point |
+| 0x04E–0x050, 0x051–0x053 | DEFAULT_BOOT_VERSION0 and 1, the rollback version (3 copies each) | the bootrom, at the first start of a higher version | one bit per version, builds with `rollback` only |
 | 0x100–0x11F | pico2hsm storage IKM (ECC) | stage 2 | 64 random bytes; never leaves the device |
 | 0x120–0x13F | chaff (raw) | stage 2 | 24-bit complement of each IKM row (datasheet §13.8.2) |
 | 0x140 | pico2hsm boot flags (raw) | stage 8 | bit 1 PRODUCTION_MODE; bit 2 PROVISIONED |

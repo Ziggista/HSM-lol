@@ -22,8 +22,9 @@ pub(crate) const fn parse_u16(s: &str) -> u16 {
 /// Raise it only in a release that closes a security hole; at most
 /// [`ROLLBACK_MAX`], for the life of a board.
 pub const ROLLBACK: u16 = if cfg!(feature = "rollback") { 1 } else { 0 };
-/// Fuses that hold it: two groups of three rows (majority), 24 bits each.
-pub const ROLLBACK_ROWS: [u16; 2] = [0x0C0, 0x0C4];
+/// Fuses that hold it: DEFAULT_BOOT_VERSION0 and 1, the rows the RP2350 sets
+/// aside for this; three copies each (majority), 24 bits.
+pub const ROLLBACK_ROWS: [u16; 2] = [0x04E, 0x051];
 pub const ROLLBACK_MAX: u16 = 24 * ROLLBACK_ROWS.len() as u16 - 1;
 const _: () = assert!(ROLLBACK <= ROLLBACK_MAX);
 

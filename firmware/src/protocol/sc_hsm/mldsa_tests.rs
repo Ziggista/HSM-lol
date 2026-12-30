@@ -309,3 +309,17 @@ fn signing_and_export_wait_for_a_press() {
         assert_eq!(sign(&mut hsm, &mut store, 2, 0xD5, b"x").0, SW_NOT_APPROVED);
     });
 }
+
+#[test]
+fn repairs_need_a_login() {
+    let (mut hsm, mut store) = (officer(), BlobStore::new());
+    // This store has no copies: past the check it says so.
+    assert_eq!(extras(&mut hsm, &mut store, 0x48, 1, &[]).0, 0x6D00);
+    hsm.state.so_pin_verified = false;
+    hsm.state.pin_verified = false;
+    assert_eq!(
+        extras(&mut hsm, &mut store, 0x48, 1, &[]).0,
+        SW_SECURITY_STATUS
+    );
+    assert_eq!(extras(&mut hsm, &mut store, 0x48, 0, &[]).0, 0x6D00);
+}

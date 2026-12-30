@@ -7,6 +7,10 @@
 //! ways to do that need BOOTSEL's fuse access, which a finished board has
 //! closed.
 //!
+//! Retiring needs the `retire-boot-key` feature; builds for test boards, whose
+//! one key has no spare, leave it out.  It writes BOOT_FLAGS1 on fuse page 1,
+//! which must stay writable to Secure code (docs/PROVISIONING.md, stage 10).
+//!
 //! Retiring cannot be undone, and retiring the wrong key would leave a board
 //! that never starts again, so [`may_retire`] wants proof that the other key
 //! works: the firmware running now, under secure boot, was signed with it.

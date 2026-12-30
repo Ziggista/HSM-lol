@@ -1303,6 +1303,18 @@ async fn main(spawner: Spawner) {
     // The key store must not open with broken crypto: no USB, and a retry.
     if !pico2hsm_firmware::crypto::selftest::early() {
         defmt::error!("self-test failed");
+        // The board never gets as far as USB: ten red blinks say why.
+        #[cfg(feature = "rp2354a_raid")]
+        {
+            // SAFETY: the board code that owns this pin has not run, and this
+            // branch ends in a reset.
+            let pin = unsafe { embassy_rp::peripherals::PIN_18::steal() };
+            let mut red = embassy_rp::gpio::Output::new(pin, embassy_rp::gpio::Level::Low);
+            for _ in 0..20 {
+                red.toggle();
+                embassy_time::block_for(embassy_time::Duration::from_millis(100));
+            }
+        }
         pico2hsm_firmware::watchdog::reset_now(pico2hsm_firmware::watchdog::ResetCause::BootCheck);
     }
     match pico2hsm_firmware::boot_slot::init() {

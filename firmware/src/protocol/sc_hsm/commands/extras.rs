@@ -79,7 +79,10 @@ pub fn handle(
         // STORE STATUS (§9.3): what recovery needs to know, no PIN.
         0x52 => handle_store_status(store),
         // STORE HEALTH: the copies of a redundant store, no PIN; P2=1
-        // checks and repairs them first.
+        // checks and repairs them first, which writes flash: PIN or SO-PIN.
+        0x48 if cmd.p2 != 0 && !state.pin_verified && !state.so_pin_verified => {
+            ApduResponse::err(SW_SECURITY_STATUS)
+        }
         0x48 => handle_store_health(store, cmd),
         P1_SELF_TEST => ApduResponse::ok(&crate::crypto::selftest::status()),
         P1_BOOT_KEYS => boot_keys(state, cmd).unwrap_or_else(ApduResponse::err),
@@ -188,6 +191,8 @@ fn boot_keys(state: &ScHsmState, cmd: &ApduCommand<'_>) -> Result<ApduResponse, 
     let now = fuses().ok_or(SW_CONDITIONS_NOT_SATISFIED)?;
     let after = if cmd.p2 == 0 {
         now
+    } else if !cfg!(feature = "retire-boot-key") {
+        return Err(pico2hsm_core::apdu::SW_INS_NOT_SUPPORTED);
     } else {
         if !state.so_pin_verified {
             return Err(SW_SECURITY_STATUS);

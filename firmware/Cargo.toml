@@ -46,6 +46,9 @@ approve-button = []
 # Older firmware can't be installed once a newer rollback version has run
 # with secure boot on: burns fuses (src/image_version.rs).  Release builds.
 rollback = []
+# EXTRAS 67 may burn KEY_INVALID for a leaked boot key.  For boards with two
+# keys of their own; leave it out for test boards.
+retire-boot-key = []
 # Leave out or refuse what is not NIST-approved (docs/APPROVED_MODE.md).
 approved-mode = []
 mirror = []        # turned on by rp2354a_raid; never on its own

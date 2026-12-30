@@ -14,10 +14,11 @@ This page says what follows the standards and what doesn't.
 | Firmware self-check | ML-DSA-65 signature over the image, at every start | `tools/sign-firmware.py` |
 | Error state | Any failure refuses every command with `6F5F` until a restart passes | `80 54 64 00 00` reports it |
 
-The status answer is 5 bytes: version (1), 1 = passed, the failed test
+The status answer is 37 bytes: version (1), 1 = passed, the failed test
 (`selftest::Test`), firmware signature (1 good, 2 absent or bad), 1 = approved
 mode. An image without a signature runs only in development builds. If a test
-fails before the key store opens, the board restarts and does not appear on USB.
+fails before the key store opens, the board blinks red for two seconds, restarts
+and does not appear on USB.
 
 The firmware self-check finds damage. It does not keep out other people's
 firmware, because its public key is inside the image. That is the job of secure
@@ -50,7 +51,13 @@ Still not approved in this mode:
   backups use HKDF and AES-256 KWP.
 - SmartCard-HSM XOR shares (KEY DOMAIN) enter the device unencrypted.
 - For a PSS block padded by the host, the device can't see which hash was used.
-- The TRNG has no SP 800-90B entropy assessment.
+- The TRNG has no SP 800-90B entropy assessment. Its raw samples can't be read
+  continuously, so the health tests in `drbg.rs` see the output after the
+  block's own decorrelation. They catch a stuck or strongly biased source, not
+  a slow loss of entropy.
+- The TRNG is the only noise source. Upstream also hashed in low ADC bits, with
+  no estimate of what they were worth; this version doesn't. A second source is
+  planned from the secure chip.
 
 ## The APPROVE button (`approve-button`, part of `rp2354a_raid`)
 
