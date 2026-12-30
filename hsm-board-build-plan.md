@@ -119,13 +119,24 @@ PCBWay costs more at every size, so it's the fallback. Board and assembly prices
 
 ### Parts to check on the day
 
-| Part | JLCPCB number | What I found |
-| --- | --- | --- |
-| **Security chip U6** | [C22461249](https://jlcpcb.com/partdetail/C22461249) | **None in stock; pre-order offered.** See below |
-| **Inductor L1** | [C42411119](https://jlcpcb.com/partdetail/C42411119) | **Risky.** Another project saw it [run out on 12 December](https://github.com/passcod/crustose/blob/HEAD/docs/parts.md); an undated listing shows 6,121. Don't swap it for a similar part |
-| **Storage chips U3, U4** | [C22396240](https://jlcpcb.com/partdetail/C22396240) | Listings showed 141 and 165. A 50 run needs 100 plus spares |
-| RP2354A | [C41378174](https://jlcpcb.com/partdetail/C41378174) | About 850 to 900 in stock in December |
-| Green light D1 | [C72043](https://jlcpcb.com/partdetail/C72043) | [Out of stock in one November quote](https://shenzhenaihardware.com/pcbway-vs-jlcpcb). Any green 0603 LED will do |
+I read the live stock of every part on JLCPCB's public pages on 30 December 2026. **Only the security chip is missing.** Everything else is in stock for 5 or 20 boards. Stock changes daily, so check these again when you order:
+
+| Part | JLCPCB number | In stock | What it means |
+| --- | --- | --- | --- |
+| **Security chip U6** | [C22461249](https://jlcpcb.com/partdetail/C22461249) | **None; pre-order offered** | See below |
+| **Storage chips U3, U4** | [C22396240](https://jlcpcb.com/partdetail/C22396240) | **95, of which 82 can be ordered** | Enough for 5 or 20 boards. A 50 run needs 100 plus spares |
+| Buttons | [C221682](https://jlcpcb.com/partdetail/C221682) | 1,833 | Enough. Three per board |
+| Crystal Y1 | [C7294549](https://jlcpcb.com/partdetail/C7294549) | 1,914 | Replacement, see below |
+| Inductor L1 | [C42411119](https://jlcpcb.com/partdetail/C42411119) | 4,862, of which 1,318 can be ordered | Enough, but it [ran out on 12 December](https://github.com/passcod/crustose/blob/HEAD/docs/parts.md). Don't swap it for a similar part |
+| RP2354A | [C41378174](https://jlcpcb.com/partdetail/C41378174) | 10,991 | Enough |
+| Green light D1 | [C12624](https://jlcpcb.com/partdetail/C12624) | 252,036 | Replacement, see below |
+
+The other parts each had more than 20,000 in stock.
+
+**Two parts were sold out, so I replaced them in the files:**
+
+- **Crystal.** Raspberry Pi's approved crystal, Abracon ABM8-272-T3 (C20625731), had no stock. The replacement, CF4012M00010001, has the same frequency, load rating (10 pF), size and pin layout. Its listed resistance is 40 Ω, against the original's limit of 50 Ω. I took those figures from JLCPCB's and LCSC's listings, because I couldn't open its datasheet. **If C20625731 is back when you order, use it instead**: change that one number in `bom-jlcpcb.csv`.
+- **Green light.** The original (C72043) had no stock. The replacement, KT-0603G, comes from the same maker as the red light and has the same size and polarity.
 
 ### Getting the security chip fitted
 
@@ -139,7 +150,7 @@ The board is designed to start without the chip, so a missing one doesn't stop y
 
 ### Other stock
 
-I couldn't get live counts. **If the inductor is out, wait for stock.** Its contacts are underneath, so fitting it by hand needs hot air or a hot plate.
+**If the inductor is out, wait for stock.** Its contacts are underneath, so fitting it by hand needs hot air or a hot plate.
 
 If JLCPCB runs short of storage chips, order the boards without them and solder them yourself. [Mouser listed over 23,000](https://www.mouser.com/en/c/semiconductors/memory-ics/eeprom?pg=2&supply+voltage+-+max=3.6%20V), and their legs are widely spaced. The larger M95P16 and M95P32 come in the same package.
 
@@ -173,7 +184,7 @@ Useful extras: [flux gel](https://core-electronics.com.au/solder-flux-gel-paste-
 - [ ] Upload `gerbers.zip`. Choose 2 layers, 1.6 mm, green, ENIG.
 - [ ] Choose **Economic** assembly, top side. Upload `bom-jlcpcb.csv` and `cpl-jlcpcb.csv`.
 - [ ] Check that every part is in stock, including the security chip.
-- [ ] In the preview, check each chip, light and socket against `board-top.png`. **L1's dot goes to the end with the small printed circle.**
+- [ ] In the preview, check each chip, light and socket against `board-top.png`. U2 to U6 should sit with pin 1 at the printed triangle. **L1's dot goes to the end with the small printed circle: look at this one first.**
 - [ ] Turn on "Confirm Parts Placement".
 - [ ] Ask for the RP2354A in revision **A4**.
 - [ ] Send no firmware or keys to the factory.
@@ -215,6 +226,6 @@ Print the [tamper-evident case](hsm-case/README.md) and close it only after test
 
 ## What I checked, and what I couldn't
 
-- **Checked:** KiCad's design-rule and electrical checks, with no errors, nothing unconnected and the schematic matching the board; the storage chips' ratings and the TPM pinouts in published documents; the security chip's and inductor's pads against their makers' drawings; the case against a simplified model of the board.
+- **Checked:** KiCad's design-rule and electrical checks, with no errors, nothing unconnected and the schematic matching the board; the storage chips' ratings and the TPM pinouts in published documents; the security chip's and inductor's pads against their makers' drawings; every part's angle and position against JLCPCB's own part library; the factory files in a second program; live stock on 30 December 2026; the case against a simplified model of the board.
 - **Reviewed separately:** another pass over version 1 found the LED fault and asked for the fuse, surge protection and approve button. Its [full review](review/hsm-design-review.md) also covers security.
-- **Not checked:** a real board, JLCPCB's own file review, live stock and prices, a printed case, or how the repair firmware behaves on real hardware.
+- **Not checked:** a real board, JLCPCB's own file review, a signed-in price, the replacement crystal's datasheet, a printed case, or how the repair firmware behaves on real hardware.

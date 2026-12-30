@@ -121,6 +121,21 @@ None of these changes the board:
 - **Security chip (U6) and inductor (L1) pads follow the makers' drawings.** Both drawings were read in a browser on 30 December 2026: [NXP SOT917-7](https://www.nxp.com/docs/en/package-information/SOT917-7.pdf), pages 4 to 6, and Abracon AOTA-B201610S3R3-101-T revision A. U6 has a 2.5 mm square centre pad and 0.27 × 0.9 mm contacts. L1 has two 1.0 × 1.6 mm pads with a 1.0 mm gap.
 - **L1's dot goes on the 1.1 V side**, next to the small printed circle. The "+" by the dot in the inductor drawings only shows the current direction used for that picture. Figure 26 on page 412 of [Raspberry Pi's datasheet](https://pip-assets.raspberrypi.com/categories/1214-rp2350/documents/RP-008373-DS-4-rp2350-datasheet.pdf#page=412), viewed in a browser on 30 December 2026, shows the mark at the output (1.1 V) end.
 - The storage chips' signals pass under the crystal on the back of the board. The firmware runs them at 10 MHz, in short bursts. I haven't simulated the effect, so check that the clock and USB stay steady on the first boards while the storage chips are busy.
-- In `schematic.pdf`, one row of small capacitors is cut off at the top of the page. The KiCad file shows them all.
 - Pin headers J2 to J4 and the whole TPM group are left out of both CSV files. Leave the debug header J2 unfitted on boards you give away.
-- Part rotations come straight from KiCad. Check them in JLCPCB's preview, especially U3 to U6, U14, D1, D2, J1, L1 and Y1.
+- **Part angles are set for JLCPCB, so `cpl-jlcpcb.csv` differs from KiCad.** I compared JLCPCB's own library footprints with the board, pad by pad. U2 to U6 needed a quarter turn, and the USB socket's position moved 1.57 mm because JLCPCB measures from a different point. With those changes, every polarised part's pads line up within 0.21 mm. Another factory may need KiCad's own angles.
+- **The crystal isn't Raspberry Pi's approved one.** That part, Abracon ABM8-272-T3, was sold out at JLCPCB on 30 December 2026, so the parts list uses CF4012M00010001. Its listed ratings fit, but I couldn't open its datasheet. The [build plan](../hsm-board-build-plan.md#parts-to-check-on-the-day) says how to switch back.
+- **Check L1 yourself in JLCPCB's preview.** Its library marks two different ends of this part. I turned it so the printed dot in that library lands on the 1.1 V end, but only the preview or a factory photo can confirm it.
+
+## What only an order or a real board can settle
+
+Everything that could be checked from files has been. These are left:
+
+| Open item | Settled by |
+| --- | --- |
+| Stock on the day, final price and the security chip's lead time | A signed-in JLCPCB quote |
+| JLCPCB's own file review, and part placement | Its preview and "Confirm Parts Placement". Look at L1 first |
+| Whether the board starts with the replacement crystal, and its 3.3 V and 1.1 V supplies | The first power-up readings above |
+| USB and clock staying steady while the storage chips are busy | A long storage check on a real board |
+| The security chip answering and its bus keys being changed | A real board with U6 fitted |
+| The APPROVE button, lights and USB plug fitting the case | One printed case |
+| Locking, and updates on a locked board | Board 3, last of all |
