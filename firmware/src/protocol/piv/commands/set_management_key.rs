@@ -24,9 +24,9 @@ pub fn handle(state: &mut PivState, cmd: &ApduCommand<'_>) -> ApduResponse {
     if !state.mgmt_key_authenticated {
         return ApduResponse::err(SW_SECURITY_STATUS);
     }
-    // 03 (3DES) || 9B (key reference) || 18 (length 24) || key
+    // Algorithm (03 = 3DES; 0A = AES-192 in approved mode) || 9B (key reference) || 18 (length 24) || key
     let key = match cmd.data {
-        [0x03, 0x9B, 0x18, key @ ..] if key.len() == 24 => key,
+        [super::general_authenticate::ALG_MGMT, 0x9B, 0x18, key @ ..] if key.len() == 24 => key,
         _ => return ApduResponse::err(SW_WRONG_DATA),
     };
     state.mgmt_key.copy_from_slice(key);

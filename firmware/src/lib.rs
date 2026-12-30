@@ -35,6 +35,8 @@ pub mod mailbox;
 pub static RELOAD_AFTER_APDU: core::sync::atomic::AtomicBool =
     core::sync::atomic::AtomicBool::new(false);
 pub mod presence;
+#[cfg(all(feature = "approved-mode", feature = "applet-openpgp-curve25519"))]
+compile_error!("approved-mode excludes applet-openpgp-curve25519: use applet-openpgp");
 pub mod protocol;
 /// RSA key pool: idle-time pre-generation, rotation and issue (`rsa`).
 #[cfg(feature = "rsa")]

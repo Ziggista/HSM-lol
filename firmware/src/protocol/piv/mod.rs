@@ -12,7 +12,7 @@
 //! - VERIFY (0x20) — PIV PIN verification (P2=0x80)
 //! - GENERATE KEY PAIR (0x47) — ECC P-256 / P-384
 //! - PUT DATA (0xDB) — store certificates and data objects
-//! - GENERAL AUTHENTICATE (0x87) — ECDSA sign, 3DES mutual auth (9B)
+//! - GENERAL AUTHENTICATE (0x87) — ECDSA sign, mutual auth (9B; 3DES, AES-192 in approved mode)
 //! - CHANGE REFERENCE DATA (0x24) — change PIN or PUK
 //! - RESET RETRY COUNTER (0x2C) — PUK-based PIN unblock
 
@@ -51,7 +51,7 @@ const DEFAULT_PIV_PIN: &[u8] = b"123456";
 /// Default PIV PUK: "12345678" (ASCII).
 const DEFAULT_PIV_PUK: &[u8] = b"12345678";
 
-/// Default 3DES management key (24 bytes, three identical 8-byte DES keys).
+/// Default management key (24 bytes; the same for 3DES and AES-192).
 /// PIV reset (Yubico extension; `ykman piv reset`).
 pub const INS_PIV_RESET: u8 = 0xFB;
 
@@ -134,12 +134,12 @@ pub struct PivState {
     /// The PIN was verified by the immediately preceding command: slot 9C
     /// is "PIN always" (SP 800-73-4), one signature per VERIFY.
     pub pin_always_ok: bool,
-    /// Management key (3DES, 24 bytes).
+    /// Management key (24 bytes; 3DES, or AES-192 in approved mode).
     pub mgmt_key: [u8; 24],
-    /// True after successful 3DES mutual auth with management key.
+    /// True after successful mutual auth with management key.
     pub mgmt_key_authenticated: bool,
     /// Pending management key challenge (for mutual auth round 1).
-    pub mgmt_challenge: Option<[u8; 8]>,
+    pub mgmt_challenge: Option<[u8; commands::general_authenticate::MGMT_BLOCK]>,
     /// Device ID (16 bytes, used as CHUID GUID and PBKDF2 salt).
     pub device_id: [u8; 16],
     /// Lightweight metadata index for PIV key slots (mirrors SC-HSM key_index).
@@ -1173,7 +1173,8 @@ mod retry_persistence_tests {
         };
         let new_key = [0x42u8; 24];
         let mut apdu: heapless::Vec<u8, 40> = heapless::Vec::new();
-        apdu.extend_from_slice(&[0x00, 0xFF, 0xFF, 0xFF, 27, 0x03, 0x9B, 0x18])
+        let algorithm = super::commands::general_authenticate::ALG_MGMT;
+        apdu.extend_from_slice(&[0x00, 0xFF, 0xFF, 0xFF, 27, algorithm, 0x9B, 0x18])
             .unwrap();
         apdu.extend_from_slice(&new_key).unwrap();
 

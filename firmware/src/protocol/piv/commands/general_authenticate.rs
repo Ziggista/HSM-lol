@@ -17,7 +17,19 @@ use crate::protocol::sc_hsm::FwRng;
 pub const INS_GENERAL_AUTHENTICATE: u8 = 0x87;
 
 /// PIV algorithm IDs.
-const ALG_3DES: u8 = 0x03;
+/// The management key's: triple DES, or AES-192 (Yubico's 5.7 default) in
+/// approved mode.  Both take 24 bytes.
+pub const ALG_MGMT: u8 = if cfg!(feature = "approved-mode") {
+    0x0A
+} else {
+    0x03
+};
+/// Its block size.
+pub const MGMT_BLOCK: usize = if cfg!(feature = "approved-mode") {
+    16
+} else {
+    8
+};
 const ALG_ECC_P256: u8 = 0x11;
 const ALG_ECC_P384: u8 = 0x14;
 
@@ -59,15 +71,15 @@ pub fn handle_with_store(
     }
 }
 
-/// Handle management key mutual authentication (3DES, slot 0x9B).
+/// Handle management key mutual authentication (slot 0x9B).
 ///
 /// Two-round protocol:
 /// 1. Host requests witness: inner = `80 00` -> card returns `7C { 80 <enc_nonce> }`
 /// 2. Host responds: inner = `80 <decrypted_witness> 81 <host_challenge>`
 ///    -> card returns `7C { 82 <enc_host_challenge> }`
 fn handle_mgmt_auth(state: &mut PivState, alg_id: u8, inner: &[u8]) -> ApduResponse {
-    if alg_id != ALG_3DES {
-        return ApduResponse::err(0x6A86); // only 3DES supported for 9B
+    if alg_id != ALG_MGMT {
+        return ApduResponse::err(0x6A86);
     }
 
     // Parse inner tags
@@ -76,25 +88,25 @@ fn handle_mgmt_auth(state: &mut PivState, alg_id: u8, inner: &[u8]) -> ApduRespo
     // Case 1: Request witness — inner contains tag 0x80 with empty value
     if let Some(witness_val) = tags.tag_80 {
         if witness_val.is_empty() && tags.tag_81.is_none() {
-            // Generate 8-byte random nonce
-            let mut nonce = [0u8; 8];
+            // Generate a one-block random nonce
+            let mut nonce = [0u8; MGMT_BLOCK];
             fill_random_bytes(&mut nonce);
 
             // Store the plaintext nonce for later verification
             state.mgmt_challenge = Some(nonce);
 
-            // Encrypt the nonce with the management key using 3DES-ECB
-            let encrypted = match tdes_encrypt_ecb(&state.mgmt_key, &nonce) {
+            // Encrypt the nonce with the management key (ECB)
+            let encrypted = match mgmt_encrypt(&state.mgmt_key, &nonce) {
                 Some(e) => e,
                 None => return ApduResponse::err(0x6985),
             };
 
-            // Build response: 7C { 80 08 <encrypted> }
+            // Build response: 7C { 80 <encrypted> }
             let mut resp = heapless::Vec::<u8, 32>::new();
             let _ = resp.push(0x7C);
-            let _ = resp.push(10); // 80 + 08 + 8 bytes
+            let _ = resp.push(2 + MGMT_BLOCK as u8);
             let _ = resp.push(0x80);
-            let _ = resp.push(8);
+            let _ = resp.push(MGMT_BLOCK as u8);
             let _ = resp.extend_from_slice(&encrypted);
 
             return ApduResponse::ok(&resp);
@@ -102,7 +114,7 @@ fn handle_mgmt_auth(state: &mut PivState, alg_id: u8, inner: &[u8]) -> ApduRespo
 
         // Case 2: Host returns decrypted witness + host challenge
         if let (Some(witness), Some(challenge)) = (tags.tag_80, tags.tag_81) {
-            if witness.len() != 8 || challenge.len() != 8 {
+            if witness.len() != MGMT_BLOCK || challenge.len() != MGMT_BLOCK {
                 return ApduResponse::err(0x6A80);
             }
 
@@ -120,19 +132,19 @@ fn handle_mgmt_auth(state: &mut PivState, alg_id: u8, inner: &[u8]) -> ApduRespo
             }
 
             // Host witness verified. Now encrypt the host's challenge.
-            let enc_response = match tdes_encrypt_ecb(&state.mgmt_key, challenge) {
+            let enc_response = match mgmt_encrypt(&state.mgmt_key, challenge) {
                 Some(e) => e,
                 None => return ApduResponse::err(0x6985),
             };
 
             state.mgmt_key_authenticated = true;
 
-            // Build response: 7C { 82 08 <enc_host_challenge> }
+            // Build response: 7C { 82 <enc_host_challenge> }
             let mut resp = heapless::Vec::<u8, 32>::new();
             let _ = resp.push(0x7C);
-            let _ = resp.push(10);
+            let _ = resp.push(2 + MGMT_BLOCK as u8);
             let _ = resp.push(0x82);
-            let _ = resp.push(8);
+            let _ = resp.push(MGMT_BLOCK as u8);
             let _ = resp.extend_from_slice(&enc_response);
 
             return ApduResponse::ok(&resp);
@@ -143,14 +155,14 @@ fn handle_mgmt_auth(state: &mut PivState, alg_id: u8, inner: &[u8]) -> ApduRespo
     if let Some(challenge_val) = tags.tag_81 {
         if challenge_val.is_empty() && tags.tag_80.is_none() {
             // Generate random bytes
-            let mut random = [0u8; 8];
+            let mut random = [0u8; MGMT_BLOCK];
             fill_random_bytes(&mut random);
 
             let mut resp = heapless::Vec::<u8, 32>::new();
             let _ = resp.push(0x7C);
-            let _ = resp.push(10);
+            let _ = resp.push(2 + MGMT_BLOCK as u8);
             let _ = resp.push(0x81);
-            let _ = resp.push(8);
+            let _ = resp.push(MGMT_BLOCK as u8);
             let _ = resp.extend_from_slice(&random);
 
             return ApduResponse::ok(&resp);
@@ -354,6 +366,20 @@ fn parse_dat_tags(data: &[u8]) -> DatTags<'_> {
 // ---------------------------------------------------------------------------
 // 3DES helpers
 // ---------------------------------------------------------------------------
+
+/// One block under the management key.
+fn mgmt_encrypt(key: &[u8; 24], block: &[u8]) -> Option<[u8; MGMT_BLOCK]> {
+    let mut out = [0u8; MGMT_BLOCK];
+    #[cfg(feature = "approved-mode")]
+    {
+        use cipher::{BlockEncrypt, KeyInit};
+        out.copy_from_slice(block);
+        aes::Aes192::new(key.into()).encrypt_block((&mut out).into());
+    }
+    #[cfg(not(feature = "approved-mode"))]
+    out.copy_from_slice(&tdes_encrypt_ecb(key, block)?);
+    Some(out)
+}
 
 /// Encrypt an 8-byte block with 3DES-ECB (three-key, 24-byte key).
 #[cfg(feature = "applet-piv")]

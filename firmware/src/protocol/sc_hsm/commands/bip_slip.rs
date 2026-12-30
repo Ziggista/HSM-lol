@@ -50,6 +50,10 @@ pub fn handle(
     store: &mut dyn KeyStore,
     cmd: &ApduCommand<'_>,
 ) -> ApduResponse {
+    // BIP32 / SLIP-0010 derivation is not approved.
+    if cfg!(feature = "approved-mode") {
+        return ApduResponse::err(pico2hsm_core::apdu::SW_INS_NOT_SUPPORTED);
+    }
     // Require PIN authentication
     if !state.pin_verified {
         return ApduResponse::err(SW_SECURITY_STATUS);
@@ -156,7 +160,7 @@ pub fn handle(
 // Tests
 // ---------------------------------------------------------------------------
 
-#[cfg(test)]
+#[cfg(all(test, not(feature = "approved-mode")))]
 mod tests {
     use super::*;
     use pico2hsm_core::{

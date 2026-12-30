@@ -253,6 +253,7 @@ fn failed_counter_write_refuses_the_operation() {
     assert_eq!(sign(&mut hsm, &mut store, 5, ALGO_EC_RAW), SW_OK);
 }
 
+#[cfg(not(feature = "approved-mode"))]
 #[test]
 fn legacy_key_without_policy_is_unrestricted() {
     let (mut hsm, mut store) = (logged_in(), BlobStore::new());
@@ -540,6 +541,7 @@ fn rsa_card_hash_ids_follow_the_spec() {
 }
 
 #[cfg(feature = "rsa")]
+#[cfg(not(feature = "approved-mode"))]
 #[test]
 fn rsa_decipher_has_no_padding_oracle() {
     // Regression (review): DECIPHER 22 first ran the raw operation of 21

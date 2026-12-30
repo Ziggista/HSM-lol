@@ -238,7 +238,8 @@ fn get_metadata_reports_policy_and_credentials() {
         &[0x01, 0x01, 0xFF, 0x05, 0x01, 0x01, 0x06, 0x02, 0x03, 0x03]
     );
     let (_, m) = send(&mut piv, &mut store, &apdu(0xF7, 0x00, 0x9B, &[]));
-    assert_eq!(&m[..3], &[0x01, 0x01, 0x03]);
+    let algorithm = crate::protocol::piv::commands::general_authenticate::ALG_MGMT;
+    assert_eq!(&m[..3], &[0x01, 0x01, algorithm]);
     assert!(m.ends_with(&[0x05, 0x01, 0x01]));
 }
 
@@ -258,4 +259,40 @@ fn a_key_needs_a_press_unless_made_without() {
         assert_eq!(sign(&mut piv, &mut store, 0x9A), 0x6600);
         assert_eq!(sign(&mut piv, &mut store, 0x9E), SW_OK);
     });
+}
+
+#[cfg(feature = "approved-mode")]
+#[test]
+fn management_key_authentication_uses_aes192() {
+    use cipher::{BlockDecrypt, KeyInit};
+    let (mut piv, mut store) = fresh();
+    let host = aes::Aes192::new((&crate::protocol::piv::DEFAULT_MGMT_KEY).into());
+    let open = |c: &[u8]| {
+        let mut b: [u8; 16] = c.try_into().unwrap();
+        host.decrypt_block((&mut b).into());
+        b
+    };
+    let start = [0x7C, 0x02, 0x80, 0x00];
+    // Triple DES is refused.
+    assert_eq!(
+        send(&mut piv, &mut store, &apdu(0x87, 0x03, 0x9B, &start)).0,
+        0x6A86
+    );
+    let mut answer = |wrong: u8| {
+        let (_, r) = send(&mut piv, &mut store, &apdu(0x87, 0x0A, 0x9B, &start));
+        assert_eq!(r[..4], [0x7C, 18, 0x80, 16]);
+        let mut d: heapless::Vec<u8, 64> = heapless::Vec::new();
+        d.extend_from_slice(&[0x7C, 36, 0x80, 16]).unwrap();
+        d.extend_from_slice(&open(&r[4..])).unwrap();
+        d[4] ^= wrong;
+        d.extend_from_slice(&[0x81, 16]).unwrap();
+        d.extend_from_slice(&[7; 16]).unwrap();
+        let r = send(&mut piv, &mut store, &apdu(0x87, 0x0A, 0x9B, &d));
+        (r, piv.state.mgmt_key_authenticated)
+    };
+    let ((sw, _), yes) = answer(1);
+    assert_eq!((sw, yes), (0x6982, false));
+    let ((sw, r), yes) = answer(0);
+    assert_eq!((sw, yes), (SW_OK, true));
+    assert_eq!(open(&r[4..]), [7; 16]);
 }

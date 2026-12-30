@@ -824,3 +824,7 @@ section wins.
   state blocks every keystore commit; an anchor write failure sets a RAM
   commit-blocked flag, cleared only by a successful anchor write.
 
+## Leftovers of a power cut
+
+A replaced or deleted object is erased right after the commit. If the power is
+cut between the two, the next mount erases it (`Store::sweep`), in all copies.

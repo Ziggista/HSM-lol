@@ -804,6 +804,20 @@ impl<F: StoreFlash> Store<F> {
         Err(StorageError::KeystoreFull)
     }
 
+    /// Erase what a power cut left between a commit and its erase, so a
+    /// replaced or deleted object does not stay in flash until its sector is
+    /// needed again.  Call after [`Self::mount`].
+    pub fn sweep(&mut self) -> Result<(), StorageError> {
+        for s in self.data_range() {
+            let free = self.m.as_ref().is_some_and(|m| !Self::is_used(m, s));
+            if free && !self.sector_blank(s)? {
+                self.flash.get_mut().erase_sector(s)?;
+            }
+            crate::watchdog::progress();
+        }
+        Ok(())
+    }
+
     fn sector_blank(&mut self, s: u32) -> Result<bool, StorageError> {
         let mut buf = self.buf.borrow_mut();
         self.flash.get_mut().read(s * SECTOR, &mut buf[..])?;

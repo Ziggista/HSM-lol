@@ -682,3 +682,52 @@ fn random_damage_between_boots_never_loses_a_key() {
         }
     }
 }
+
+/// A replaced or deleted key is gone from all three copies once the change
+/// has taken effect, also when the power was cut before the erase.
+#[test]
+fn old_ciphertext_does_not_outlive_its_key() {
+    let good = used_device();
+    let found = |m: &Mem, what: &[u8]| m.0.borrow().windows(what.len()).any(|w| w == what);
+    for delete in [false, true] {
+        let change = |ks: &mut Ks| match delete {
+            true => ks.erase_key(KeyId(2)),
+            false => ks.save_key(&key(2, 0xAA)),
+        };
+        // Which sector held the old key: the one a complete change empties.
+        let d = good.copy();
+        change(&mut d.up()).unwrap();
+        let after = d.store.used();
+        let gone: Vec<_> = good
+            .store
+            .used()
+            .into_iter()
+            .filter(|s| *s >= 16 && !after.contains(s))
+            .collect();
+        assert_eq!(gone.len(), 1);
+        let sector = good.store.0.borrow()[gone[0] * SS..][..SS].to_vec();
+        let len = sector.iter().rposition(|&b| b != 0xFF).unwrap() + 1;
+        let old: Vec<_> = sector[..len].chunks_exact(16).collect();
+        assert!(old.len() > 4);
+        let mut seen_new = 0;
+        for n in 0..60 {
+            let d = good.copy();
+            let mut ks = d.up();
+            cut_after(n);
+            let _ = change(&mut ks);
+            cut_after(usize::MAX);
+            drop(ks);
+            if tag(&mut d.up(), 2) == Some(2) {
+                continue; // the change did not happen
+            }
+            seen_new += 1;
+            for m in [&d.store, &d.a, &d.b] {
+                // The record's end: ciphertext and tag.
+                for piece in &old[old.len() - 3..] {
+                    assert!(!found(m, piece), "delete {delete} cut {n}");
+                }
+            }
+        }
+        assert!(seen_new > 5);
+    }
+}

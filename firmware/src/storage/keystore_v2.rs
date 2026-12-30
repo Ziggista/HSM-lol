@@ -412,6 +412,9 @@ impl<F: StoreFlash, B: CounterFlash, L: RetryCounterBackend> FlashKeyStoreV2<F, 
             match self.store.mount(info, &mut env) {
                 Ok(()) => {
                     self.status = StoreStatus::Up;
+                    // A failure is not one of the store: `allocate` erases
+                    // before use as well.
+                    let _ = self.store.sweep();
                     return Ok(());
                 }
                 Err(Refusal::PendingRotation { group, gen }) => {

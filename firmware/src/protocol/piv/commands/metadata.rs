@@ -63,10 +63,10 @@ pub fn handle_with_store(
             tlv(&mut out, 0x05, &[u8::from(is_default)]);
             tlv(&mut out, 0x06, &[total, left]);
         }
-        // Management key: 3DES, no PIN, no touch.
+        // Management key: no PIN, no touch.
         0x9B => {
             let is_default: bool = state.mgmt_key.ct_eq(&super::super::DEFAULT_MGMT_KEY).into();
-            tlv(&mut out, 0x01, &[0x03]);
+            tlv(&mut out, 0x01, &[super::general_authenticate::ALG_MGMT]);
             tlv(&mut out, 0x02, &[pin_policy::NEVER, touch_policy::NEVER]);
             tlv(&mut out, 0x05, &[u8::from(is_default)]);
         }

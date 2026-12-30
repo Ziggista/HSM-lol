@@ -114,6 +114,8 @@ pub(crate) fn decipher(
     //        code, handled below.)
     #[cfg(feature = "rsa")]
     match algo {
+        // Raw decryption can't tell PKCS#1 v1.5, which is not approved.
+        0x21 if cfg!(feature = "approved-mode") => return ApduResponse::err(SW_INS_NOT_SUPPORTED),
         0x22 => return ApduResponse::err(SW_INS_NOT_SUPPORTED),
         0x21 => {
             use crate::crypto::asymmetric::rsa_private_raw;

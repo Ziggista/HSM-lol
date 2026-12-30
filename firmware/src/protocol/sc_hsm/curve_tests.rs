@@ -180,6 +180,7 @@ fn brainpool_requests_are_refused() {
     );
 }
 
+#[cfg(not(feature = "approved-mode"))]
 #[test]
 fn supported_curves_generate_on_the_named_curve() {
     for algo in [0x13u8, 0x15, 0x17, 0x19] {
@@ -284,6 +285,7 @@ fn a_repeated_domain_parameter_is_refused() {
     refused_without_a_key(&mut hsm, &mut store, &gakp_raw(0x00, &pk));
 }
 
+#[cfg(not(feature = "approved-mode"))]
 #[test]
 fn order_only_and_explicit_algorithm_requests_still_work() {
     // The shape tests/hw and older host tests send: 7F49 [85 n].

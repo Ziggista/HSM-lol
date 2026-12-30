@@ -26,6 +26,8 @@ pub mod bignum;
 pub mod drbg;
 pub mod ec_params;
 #[cfg(test)]
+// Its vectors include secp256k1 and short hashes, which approved mode refuses.
+#[cfg(not(feature = "approved-mode"))]
 mod ecc_kat;
 pub mod kdf;
 /// `rand_core` 0.6 RNGs presented to the RustCrypto 0.14 ECC crates.

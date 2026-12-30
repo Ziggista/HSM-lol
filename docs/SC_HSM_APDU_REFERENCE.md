@@ -1647,7 +1647,7 @@ K_mac = SHA-256(DKEK || 00 00 00 02)      AES-256 key
 | Offset | Length | Field |
 |---|---|---|
 | 0 | 8 | KCV — must match the importing device's |
-| 8 | 1 | key type: `5` RSA, `6` RSA-CRT, `12` EC, `15` AES, `0xD5` ML-DSA-65 (pico2hsm only) |
+| 8 | 1 | key type: `5` RSA, `6` RSA-CRT, `12` EC, `15` AES (`0xD5` ML-DSA-65 has its own layout, §3.33) |
 | 9 | 2 + o | default algorithm OID (DER content octets) |
 | … | 2 + m | allowed algorithm IDs (tag `91` list; empty = all algorithms valid for the key type) |
 | … | 2 + a | access conditions (unused by CardContact: empty) |
@@ -1718,11 +1718,26 @@ has no private key descriptor (`C4xx` answers `6A82`).
 | `80 68 <ref> D5` | the message, up to about 4,000 bytes | user PIN | signature, 3309 bytes |
 | `80 68 <ref> D6` | µ, 64 bytes: SHAKE256(SHAKE256(pk, 64) \|\| 00 00 \|\| message, 64) | user PIN | signature |
 | `80 54 60 <ref>` | — | user PIN | public key, 1952 bytes |
+| `80 54 48 <check>` | — | none | state of the three storage copies; check 1 repairs first |
+| `80 54 64 00` | — | none | self-test status (`APPROVED_MODE.md`) |
+| `80 54 65 <ref>` | none, or `01` = no press needed, `00` = needed | SO-PIN | the setting; a change needs a press |
+| `80 54 66 00` | — | SO-PIN and a press | — (restarts into BOOTSEL) |
 | `80 54 61 00` | `T N`, 2 <= T <= N <= 8 | SO-PIN | — (starts a new random DKEK) |
 | `80 54 62 <x>` | — | SO-PIN | share x, 56 bytes; each once |
 | `80 54 63 00` | a share | SO-PIN | number of shares still missing |
 
-WRAP (§3.32) and UNWRAP carry the seed like any other key. The new DKEK takes
+`D6` signs a hash the device can't check, so it works only with a key made with
+`D6` in its algorithm list (`91 02 D5 D6`); otherwise the answer is `6985`.
+
+WRAP and UNWRAP (`80 72`, `80 74`) carry an ML-DSA key as
+
+`KCV(8) | D5 | 02 | salt(32) | KWP(K, seed(32) | key flags(1) | policy)`
+
+where KWP is AES-256 key wrap with padding (SP 800-38F), K = HKDF-SHA256(salt,
+DKEK, "pico2hsm ML-DSA-65 key wrap") and policy is the key's `A5` template or
+nothing. A SmartCard-HSM can't read it.
+
+The new DKEK takes
 effect when the last share has been issued; `61` and `63` never replace a DKEK
 (`6985`). A split in progress is dropped at a reset or a new SELECT. Share
 layout: `pqc/src/shamir.rs`.

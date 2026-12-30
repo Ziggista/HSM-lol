@@ -115,6 +115,22 @@ pub struct RsaKeyPair {
 /// Maximum size: P-521 DER signature ≤ 139 bytes (2 + 2*(2+1+66)).
 pub type EcdsaSignature = Vec<u8, 139>;
 
+/// In approved mode, refuse secp256k1 (docs/APPROVED_MODE.md).
+fn approved_curve(key_type: KeyType) -> Result<(), CryptoError> {
+    if cfg!(feature = "approved-mode") && key_type == KeyType::EcPrivateK256 {
+        return Err(CryptoError::UnsupportedAlgorithm);
+    }
+    Ok(())
+}
+
+/// In approved mode, refuse digests under 112 bits of strength.
+fn approved_digest(len: usize) -> Result<(), CryptoError> {
+    if cfg!(feature = "approved-mode") && len < 28 {
+        return Err(CryptoError::UnsupportedAlgorithm);
+    }
+    Ok(())
+}
+
 // ---------------------------------------------------------------------------
 // Internal macro: dispatch over supported curve types
 // ---------------------------------------------------------------------------
@@ -201,6 +217,7 @@ fn new_ec_keypair(
     key_type: KeyType,
     rng: &mut (impl RngCore + rand_core::CryptoRng),
 ) -> Result<EcKeyPair, CryptoError> {
+    approved_curve(key_type)?;
     match key_type {
         KeyType::EcPrivateP256 => {
             ec_keygen_for_curve!(p256::NistP256, key_type, rng, 32, 65)
@@ -503,6 +520,8 @@ pub fn ecdsa_sign(
     hash_data: &[u8],
     rng: &mut (impl rand_core::CryptoRng + RngCore),
 ) -> Result<EcdsaSignature, CryptoError> {
+    approved_curve(key_type)?;
+    approved_digest(hash_data.len())?;
     // Left-pad hash to full field size. On P-521 this keeps p521_bits2field
     // (which rejects inputs shorter than FieldBytesSize/2) from refusing short
     // hashes (MD5=16 B, SHA-1=20 B, SHA-256=32 B); on the other curves it does
@@ -799,6 +818,7 @@ pub fn ecdh_agree(
     private_key_raw: &[u8],
     peer_public_key_raw: &[u8],
 ) -> Result<Vec<u8, 66>, CryptoError> {
+    approved_curve(key_type)?;
     match key_type {
         KeyType::EcPrivateP256 => {
             ecdh_agree_curve::<p256::NistP256>(private_key_raw, peer_public_key_raw)
@@ -921,6 +941,7 @@ pub fn rsa_sign_pkcs1v15(
     hash_algo: HashAlgorithm,
     _rng: &mut impl RngCore,
 ) -> Result<Vec<u8, 512>, CryptoError> {
+    approved_digest(hash_data.len())?;
     use ::rsa::pkcs1::DecodeRsaPrivateKey;
     use ::rsa::{Pkcs1v15Sign, RsaPrivateKey};
     use sha1::Sha1;
@@ -1244,6 +1265,7 @@ mod tests {
         assert!(ok);
     }
 
+    #[cfg(not(feature = "approved-mode"))]
     #[test]
     fn k256_keygen_sign_verify_roundtrip() {
         let mut rng = CounterRng(0xaabb);
@@ -1287,6 +1309,7 @@ mod tests {
         assert_eq!(alice_shared.len(), 48);
     }
 
+    #[cfg(not(feature = "approved-mode"))]
     #[test]
     fn k256_ecdh_roundtrip() {
         let mut rng = CounterRng(0x7777);
