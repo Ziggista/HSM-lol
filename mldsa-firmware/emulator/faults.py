@@ -5,7 +5,7 @@ case,D=sys.argv[1:3]; sys.argv=['e2e','raid']
 import e2e; from e2e import *
 KS,BIND,LOG,TAGS=0x101000,0xD8000,0xE0000,0xFC000; S=4096
 class Dut(Dev):
-    def __init__(s,f): s.name,s.f,s.seed,s.chips=case,f,7,['a','b']
+    def __init__(s,f): s.name,s.f,s.seed,s.chips,s.chip=case,f,7,['a','b'],False
 def files(f): return [f,f+'.a',f+'.b']+([f+'.fuses'] if REL else [])
 def edit(p,at,data):
     with open(p,'r+b') as h: h.seek(at); h.write(data)

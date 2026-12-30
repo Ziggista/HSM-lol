@@ -7,8 +7,11 @@
   mldsa-ca.py intermediate --key 1 --ca root.pem --csr issuing.csr --out issuing.pem
   mldsa-ca.py issue   --key 2 --ca issuing.pem --csr leaf.csr --days 90 --out leaf.pem
   mldsa-ca.py crl     --key 2 --ca issuing.pem --revoke leaf.pem --out issuing.crl
-  mldsa-ca.py split   --threshold 2 --shares 3 --out-prefix share
-  mldsa-ca.py restore share1.bin share3.bin
+  mldsa-ca.py holder-key --name alice                      (each holder, on their own computer)
+  mldsa-ca.py split   --threshold 2 --holder alice.pub --holder bob.pub --holder carol.pub
+  mldsa-ca.py check   --key alice.key --share share-alice.sealed --backup key1.wrapped
+  mldsa-ca.py restore --board-key board.pub
+  mldsa-ca.py reseal  --key alice.key --share share-alice.sealed --to board.pub --out for-board.sealed
   mldsa-ca.py backup  --key 1 --out key1.wrapped
   mldsa-ca.py import  --key 1 key1.wrapped
   mldsa-ca.py verify  share1.bin share3.bin --backup key1.wrapped
@@ -19,11 +22,18 @@
   mldsa-ca.py boot-keys
   mldsa-ca.py retire-boot-key 0
 
-PINs are asked for, never taken from the command line.  `split` writes each
-share to its own file: whoever holds T of them can open every backup, so
-run it on a clean offline computer and move each file to its keeper.  The
-same goes for `verify`, which puts shares together on the computer, without a
-device, to show that they still open a backup.
+PINs are asked for, never taken from the command line.
+
+Shares.  The device encrypts each share for its holder, so the computer that
+runs `split` never sees one it can use.  To restore, the new board makes a key
+of its own (`restore` writes it to a file and waits); each holder encrypts
+their share for that key with `reseal`.  What this rests on is that every key
+is the right person's, or the right board's: compare its fingerprint by phone
+or in person, not through the computer or mail that carried the file.
+
+`split --shares 3` without holders, `restore FILE...` and `verify` use shares
+in clear, for tests: whoever has T of the files can open every backup.  The
+approved-only firmware refuses to give out or take such shares.
 
 A board with an APPROVE button waits for one press for every signature,
 backup and split.
@@ -270,6 +280,97 @@ def combine(shares):
     return dkek
 
 
+# --- Shares encrypted for a holder or a board (security/share_box.rs) -------
+
+SHARE_KEY_LEN, SEALED_LEN = 65 + 1184, 5 + 65 + 1088 + 64
+KEY_FILE = b"P2HK\x01"
+ROUNDS = 600_000
+
+
+def fingerprint(public):
+    h = hashlib.sha256(public).hexdigest()[:32]
+    return " ".join(h[i:i + 4] for i in range(0, 32, 4))
+
+
+def read_public(data):
+    from cryptography.hazmat.primitives.asymmetric import ec, mlkem
+    try:
+        if len(data) != SHARE_KEY_LEN:
+            raise ValueError
+        return (ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), data[:65]),
+                mlkem.MLKEM768PublicKey.from_public_bytes(data[65:]))
+    except ValueError:
+        raise SystemExit("not a key for shares, or a damaged one") from None
+
+
+class ShareKey:
+    """A holder's private key: P-256 scalar (32) and ML-KEM-768 seed (64)."""
+
+    def __init__(self, raw=None):
+        from cryptography.hazmat.primitives.asymmetric import ec, mlkem
+        point = (serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+        self.ec = (ec.derive_private_key(int.from_bytes(raw[:32], "big"), ec.SECP256R1()) if raw
+                   else ec.generate_private_key(ec.SECP256R1()))
+        self.kem = mlkem.MLKEM768PrivateKey.from_seed_bytes(raw[32:] if raw else os.urandom(64))
+        self.public = (self.ec.public_key().public_bytes(*point)
+                       + self.kem.public_key().public_bytes_raw())
+
+    def raw(self):
+        return (self.ec.private_numbers().private_value.to_bytes(32, "big")
+                + self.kem.private_bytes_raw())
+
+    def open(self, sealed):
+        from cryptography.hazmat.primitives import keywrap
+        from cryptography.hazmat.primitives.asymmetric import ec
+        if len(sealed) != SEALED_LEN or sealed[:5] != b"P2KE\x01":
+            raise SystemExit("not an encrypted share")
+        clear, wrapped = sealed[:-64], sealed[-64:]
+        try:
+            once = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), clear[5:70])
+            z = self.ec.exchange(ec.ECDH(), once) + self.kem.decapsulate(clear[70:])
+            return keywrap.aes_key_unwrap_with_padding(share_wrap_key(z, self.public, clear), wrapped)
+        except (ValueError, keywrap.InvalidUnwrap):
+            raise SystemExit("this share is for another key, or damaged") from None
+
+
+def share_wrap_key(z, recipient, clear):
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+    return HKDF(hashes.SHA256(), 32, hashlib.sha256(recipient + clear).digest(),
+                b"pico2hsm share").derive(z)
+
+
+def seal(share, recipient):
+    from cryptography.hazmat.primitives import keywrap
+    from cryptography.hazmat.primitives.asymmetric import ec
+    point = (serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+    to_ec, to_kem = read_public(recipient)
+    once = ec.generate_private_key(ec.SECP256R1())
+    kem, ct = to_kem.encapsulate()
+    clear = b"P2KE\x01" + once.public_key().public_bytes(*point) + ct
+    key = share_wrap_key(once.exchange(ec.ECDH(), to_ec) + kem, recipient, clear)
+    return clear + keywrap.aes_key_wrap_with_padding(key, share)
+
+
+def lock_key(key, passphrase):
+    """The key file: magic, salt (16), and the key under the passphrase."""
+    from cryptography.hazmat.primitives import keywrap
+    salt = os.urandom(16)
+    k = hashlib.pbkdf2_hmac("sha256", passphrase.encode(), salt, ROUNDS)
+    return KEY_FILE + salt + keywrap.aes_key_wrap_with_padding(k, key.raw())
+
+
+def unlock_key(data, passphrase):
+    from cryptography.hazmat.primitives import keywrap
+    if len(data) != 5 + 16 + 104 or data[:5] != KEY_FILE:
+        raise SystemExit("not a holder's key file")
+    k = hashlib.pbkdf2_hmac("sha256", passphrase.encode(), data[5:21], ROUNDS)
+    try:
+        return ShareKey(keywrap.aes_key_unwrap_with_padding(k, data[21:]))
+    except keywrap.InvalidUnwrap:
+        raise SystemExit("wrong passphrase, or a damaged key file") from None
+
+
 def open_backup(dkek, blob):
     """The public key of an ML-DSA backup (layout: security/mldsa_blob.rs)."""
     from cryptography.hazmat.primitives import hashes, keywrap
@@ -313,6 +414,8 @@ class Hsm:
             raise SystemExit("not approved: nobody pressed the button in time")
         if sw == 0x6F5F:
             raise SystemExit("the device failed its self-test and refuses everything; try `status`")
+        if sw == 0x6400:
+            raise SystemExit("the secure chip did not answer; no PIN attempt was used up by this")
         if sw != 0x9000:
             raise SystemExit(f"device refused INS {ins:02X} P1 {p1:02X}: {sw:04X}")
         return out
@@ -360,7 +463,8 @@ def health(answer):
 
 
 TESTS = ("none", "SHA-2", "HMAC", "key derivation", "AES-GCM", "AES-CBC", "AES-CMAC", "AES-KWP",
-         "random generator", "ECDSA", "ECDH", "ML-DSA", "RSA", "firmware image", "new key pair")
+         "random generator", "ECDSA", "ECDH", "ML-DSA", "RSA", "firmware image", "new key pair",
+         "ML-KEM")
 
 
 def self_test(answer):
@@ -375,6 +479,23 @@ def self_test(answer):
     if len(answer) == 37:
         lines.append(f"firmware release key: {answer[5:].hex()}")
     return "\n".join(lines), passed == 1
+
+
+def secure_chip(answer):
+    """SECURE CHIP STATUS: (report, all well)."""
+    if len(answer) != 3:
+        raise SystemExit("unknown secure chip report")
+    mode, kind, ours = answer
+    text = ("NONE FOUND. PINs and keys rest on the main chip alone",
+            "found, but not in use before the board is initialised again",
+            "guards the PINs and keys",
+            "NOT ANSWERING. This board's keys can't be opened without it")
+    line = "secure chip: " + (text[mode] if mode < len(text) else f"unknown state {mode}")
+    if kind:
+        line += f" ({ {1: 'SE052F', 2: 'TPM 2.0', 3: 'MCX W72'}.get(kind, f'type {kind}')})"
+    if mode == 2 and not ours:
+        line += "\n  its link uses published keys: fine for a bench board only"
+    return line, mode != 3
 
 
 def shared_test_key():
@@ -443,9 +564,20 @@ def main():
         ("--previous", {"help": "the CRL this one replaces: its entries are kept"}), days(30), out)
     cmd("backup", out)
     cmd("import", ("file", {}))
+    holder_key = ("--key", {"required": True, "help": "the holder's .key file"})
+    share = ("--share", {"required": True})
+    cmd("holder-key", ("--name", {"required": True, "help": "writes NAME.key and NAME.pub"}),
+        key=False)
     cmd("split", ("--threshold", {"type": int, "default": 2}),
-        ("--shares", {"type": int, "default": 3}), ("--out-prefix", {"default": "share"}), key=False)
-    cmd("restore", ("files", {"nargs": "+"}), key=False)
+        ("--holder", {"action": "append", "default": [], "metavar": "PUB",
+                      "help": "a holder's .pub file; once for each share"}),
+        ("--shares", {"type": int, "help": "instead of --holder: this many shares in clear"}),
+        ("--out-prefix", {"default": "share"}), key=False)
+    cmd("check", holder_key, share, ("--backup", {"action": "append", "default": []}), key=False)
+    cmd("reseal", holder_key, share, ("--to", {"required": True, "help": "the board's key"}), out,
+        key=False)
+    cmd("restore", ("files", {"nargs": "*", "help": "shares in clear"}),
+        ("--board-key", {"help": "write the board's key here, then ask for the shares"}), key=False)
     cmd("verify", ("files", {"nargs": "+"}),
         ("--backup", {"action": "append", "default": []}), key=False)
     cmd("touch", ("state", {"choices": ("on", "off"), "help": "whether signing needs a press"}))
@@ -466,11 +598,59 @@ def main():
             pub = open_backup(dkek, read(f)).public_bytes_raw()
             print(f"{f}: opens; public key SHA-256 {hashlib.sha256(pub).hexdigest()}")
         return
+    if a.cmd == "holder-key":
+        phrase = getpass.getpass("New passphrase: ")
+        if len(phrase) < 12:
+            raise SystemExit("at least 12 characters")
+        if phrase != getpass.getpass("New passphrase again: "):
+            raise SystemExit("they differ")
+        key = ShareKey()
+        write(f"{a.name}.key", lock_key(key, phrase), secret=True)
+        write(f"{a.name}.pub", key.public)
+        print(f"fingerprint: {fingerprint(key.public)}\n"
+              "Hand over the .pub file, and read out the fingerprint yourself.\n"
+              "Without the .key file and its passphrase, the share is lost.")
+        return
+    if a.cmd in ("check", "reseal"):
+        key = unlock_key(read(a.key), getpass.getpass("Passphrase: "))
+        plain = key.open(read(a.share))
+        split_id, threshold, count, x, _, kcv = read_share(plain)
+        print(f"share {x} of {count} from split {split_id.hex()}; any {threshold} restore")
+        if a.cmd == "reseal":
+            board = read(a.to)
+            read_public(board)
+            print(f"fingerprint of the key it goes to: {fingerprint(board)}")
+            if input("Does the board's operator read out the same? [yes/no] ") != "yes":
+                raise SystemExit("not encrypted for it")
+            write(a.out, seal(plain, board))
+        for f in getattr(a, "backup", []):
+            if read(f)[:8] != kcv:
+                raise SystemExit(f"{f}: needs the shares of another split")
+            print(f"{f}: made under this split's key")
+        return
+    if a.cmd == "split":
+        if bool(a.holder) == bool(a.shares):
+            raise SystemExit("give --holder for each share (or --shares N for shares in clear)")
+        holders = [read(f) for f in a.holder]
+        for f, h in zip(a.holder, holders):
+            read_public(h)
+            print(f"{f}: {fingerprint(h)}")
+        if len(set(holders)) != len(holders):
+            raise SystemExit("two of these keys are the same")
+        if holders and input("Did each holder read out the same? [yes/no] ") != "yes":
+            raise SystemExit("nothing done")
+    if a.cmd == "restore" and bool(a.files) == bool(a.board_key):
+        raise SystemExit("give --board-key FILE (or the files of shares in clear)")
     hsm = connect()
     if a.cmd == "status":
         text, good = self_test(hsm.command(0x80, 0x54, 0x64, 0))
         print(text)
-        if not good:
+        try:
+            text, chip_good = secure_chip(hsm.command(0x80, 0x54, 0x6A, 0))
+        except SystemExit:
+            text, chip_good = "secure chip: this firmware can't tell", True
+        print(text)
+        if not (good and chip_good):
             raise SystemExit(1)
         return
     if a.cmd in ("boot-keys", "retire-boot-key"):
@@ -533,19 +713,39 @@ def main():
         hsm.command(0x80, 0x74, a.key, 0x93, open(a.file, "rb").read())
         print("imported")
     elif a.cmd == "split":
-        paths = [f"{a.out_prefix}{x}.bin" for x in range(1, a.shares + 1)]
+        paths = ([f"{a.out_prefix}-{pathlib.Path(f).stem}.sealed" for f in a.holder]
+                 or [f"{a.out_prefix}{x}.bin" for x in range(1, a.shares + 1)])
+        if len(set(paths)) != len(paths):
+            raise SystemExit("two of the holders' files have the same name")
         if any(os.path.exists(p) for p in paths):
             raise SystemExit("share files with these names exist already")
         print("press APPROVE on the device", file=sys.stderr)
-        hsm.command(0x80, 0x54, 0x61, 0, bytes([a.threshold, a.shares]))
+        hsm.command(0x80, 0x54, 0x61, 0, bytes([a.threshold, len(paths)]))
         for x, p in enumerate(paths, 1):
-            write(p, hsm.command(0x80, 0x54, 0x62, x), secret=True)
-        print(f"DKEK set; any {a.threshold} of the {a.shares} files restore it")
+            write(p, hsm.command(0x80, 0x54, 0x62, x, holders[x - 1] if holders else b""), secret=True)
+        print(f"DKEK set; any {a.threshold} of the {len(paths)} files restore it")
     elif a.cmd == "restore":
         missing = None
+        if a.board_key:
+            board = hsm.command(0x80, 0x54, 0x68, 0)
+            write(a.board_key, board)
+            print(f"fingerprint: {fingerprint(board)}\n"
+                  "Send this file to the holders, and read out the fingerprint yourself.  It is\n"
+                  "good only until this command ends, so leave it running.")
+            while missing != 0:
+                f = input("file with a share for this board (empty to stop): ").strip()
+                if not f:
+                    break
+                try:
+                    missing = hsm.command(0x80, 0x54, 0x63, 1, read(f))[0]
+                    print("accepted" + (f", {missing} more needed" if missing else ""))
+                except (OSError, SystemExit) as e:
+                    print(e)
         for f in a.files:
-            missing = hsm.command(0x80, 0x54, 0x63, 0, open(f, "rb").read())[0]
-        print("DKEK restored" if missing == 0 else f"{missing} more share(s) needed")
+            missing = hsm.command(0x80, 0x54, 0x63, 0, read(f))[0]
+        if missing != 0:
+            raise SystemExit("not restored: more shares are needed")
+        print("DKEK restored")
 
 
 if __name__ == "__main__":

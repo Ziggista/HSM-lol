@@ -1,30 +1,70 @@
-Release image 2ce9568cf5a99385a9e4c11ba1d348c8d621990c988872e8e492f25abe51761d (built from 105a093), in the emulator, 30 December 2026.
-The published image differs from it only in the start-up block and the self-check signature; it was rerun for: make, internal.
-prod used the separate build with rollback and retire-boot-key.
+Release image 7f7b03df4c82d9f2d1625c696ed1e2b41a8811c530c4cf120e5ec7a263d08c91 (built from 3705ac5), in the emulator, 30 December 2026.
+e2e, chip: with a software model of the SE052F. All other cases ran with its place empty.
+prod used the separate build with rollback and retire-boot-key. Its first run stopped at a mistake in prod.py (wrong typed answer); this is the run after the fix.
+chip-bench: chip.py on the bench image.
 
-approve: PASS approve
-binding: PASS binding
-bits: PASS bits
-counters: PASS counters
-cut130000: PASS cut130000
-cut140000: PASS cut140000
-cut141000: PASS cut141000
-cut143000: PASS cut143000
-cut144000: PASS cut144000
-cut145000: PASS cut145000
-cut147000: PASS cut147000
-cut150000: PASS cut150000
-cut20000: PASS cut20000
-e2e: PASS 
-firmware: PASS firmware
-held: PASS held
-internal: PASS internal
-live: PASS live
-lost: PASS lost
-new-chips: PASS new-chips
-no-chip-a: PASS no-chip-a
-prod: PASS production image
-tags: PASS tags
-timeout: PASS timeout
-two-copies: PASS two-copies
-update: PASS update
+approve: PASS
+binding: PASS
+bits: PASS
+chip: PASS
+counters: PASS
+cut130000: PASS
+cut140000: PASS
+cut141000: PASS
+cut143000: PASS
+cut144000: PASS
+cut145000: PASS
+cut147000: PASS
+cut150000: PASS
+cut20000: PASS
+e2e: PASS
+e2e-nochip: PASS
+firmware: PASS
+held: PASS
+internal: PASS
+live: PASS
+lost: PASS
+new-chips: PASS
+no-chip-a: PASS
+tags: PASS
+timeout: PASS
+two-copies: PASS
+update: PASS
+prod: PASS
+chip-bench: PASS
+
+chip.py
+(power on)
+new board (1, 1, 0)
+  [C] initialise 9000
+set up (2, 1, 1)
+login, key and signature ok; last command 51.434 M cycles
+(power on)
+login 0.68646 s
+PIN change 1.3721333333333334 s
+(power on)
+changed PIN holds after power off
+(power on)
+(power on)
+blocked, unblocked by the officer
+(power on)
+chip gone (3, 0, 0)
+(power on)
+chip back: no attempt was lost
+(power on)
+set up again
+(power on)
+cut at 250000 us: the old PIN holds
+(power on)
+cut at 700000 us: the old PIN holds
+(power on)
+cut at 1000000 us: the old PIN holds
+CHIP PASS
+
+chip.py on the bench image, power cuts
+cut at 250000 us: the old PIN holds
+cut at 1000000 us: the old PIN holds
+cut at 1200000 us: the old PIN holds
+cut at 1300000 us: the old PIN holds
+cut at 1360000 us: the new PIN holds
+CHIP PASS

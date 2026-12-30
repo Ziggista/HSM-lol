@@ -18,6 +18,12 @@ def storage_secret():
     return rows
 def write_fuses(f,rows): open(f,'w').write('\n'.join(f'{r:x} {v:x}' for r,v in rows.items()))
 def image(): import glob; return glob.glob(REL+'/*-unsigned.bin')[0] if REL else os.path.expanduser(f'~/w/out/{img}.bin')
+CHIP=os.environ.get('CHIP')!='none'   # the version 3 board has an SE052F; CHIP=none leaves its place empty
+def model(sock):   # the firmware's own model of the chip, MODEL=its test binary; it outlives the board's power
+    p=subprocess.Popen([os.environ['MODEL'],'--ignored','--exact','secure_chip::se05x::model::serve'],env={**os.environ,'SE05X_SOCKET':sock},stdout=subprocess.DEVNULL)
+    import atexit; atexit.register(p.kill)
+    while not os.path.exists(sock): assert p.poll() is None; time.sleep(.05)
+    return p
 class Dev:
     def __init__(s,name,seed):
         s.name=name; s.f=f'{W}/{name}.flash'; s.seed=seed; s.chips=['a','b'] if board=='raid' else []
@@ -25,9 +31,11 @@ class Dev:
         s.boots=[]
         subprocess.run([sys.executable,'-I',f'{EMU}/mkflash.py',f'{SRC}/boards/{pt}.json',image(),s.f,str(size)],check=True)
         if REL: write_fuses(s.f+'.fuses',storage_secret())
+        s.chip=board=='raid' and CHIP
+        if s.chip: s.model=model(s.f+'.sock')
         s.start()
     def start(s):
-        s.p=subprocess.Popen([f'{EMU}/hsmsim','-flash',s.f,'-seed',str(s.seed)]+[x for c in s.chips for x in (f'-chip-{c}',f'{s.f}.{c}')]+(['-otp',s.f+'.fuses'] if REL else [])+['-uart',s.f+'.uart'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True); print(s.name,s.read(),flush=True)
+        s.p=subprocess.Popen([f'{EMU}/hsmsim','-flash',s.f,'-seed',str(s.seed)]+[x for c in s.chips for x in (f'-chip-{c}',f'{s.f}.{c}')]+(['-otp',s.f+'.fuses'] if REL else [])+(['-se05x',s.f+'.sock'] if s.chip else [])+['-uart',s.f+'.uart'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True); print(s.name,s.read(),flush=True)
     def read(s):
         l=s.p.stdout.readline().strip()
         if not l or l.startswith('fail'): raise SystemExit(f'{s.name}: {l}')
@@ -41,12 +49,20 @@ class Dev:
 ca_aid=bytes.fromhex('E82B0601040181C31F0201')
 cur=None
 def connect(): cur.select(); return ca.Hsm(cur.tx)
-ca.connect=connect; ca.getpass.getpass=lambda p: SO if 'SO' in p else PIN
+ca.connect=connect; ca.getpass.getpass=lambda p: 'a holder passphrase' if 'assphrase' in p else SO if 'SO' in p else PIN
+send=[]   # holders who answer when a board asks for shares
+def answer(p):   # what people type at the tool's questions
+    if 'file with a share' not in p: return 'yes'
+    if not send: return ''
+    n=send.pop(0); argv=sys.argv
+    if '.' in n: return n
+    sys.argv=['x','reseal','--key',n+'.key','--share',f'share-{n}.sealed','--to','board.pub','--out',n+'.for-board']; ca.main(); sys.argv=argv; return n+'.for-board'
+ca.input=answer
 def tool(d,*a,refused=False):
     global cur; cur=d; sys.argv=['mldsa-ca.py',*a]; t=time.time()
     try: ca.main(); bad=None
     except SystemExit as e: bad=str(e)
-    print(f'  [{d.name}] {" ".join(a)}: {"REFUSED "+bad if bad else "ok"}  last command {d.last/1000:.1f}M cycles, {time.time()-t:.1f}s wall',flush=True)
+    print(f'  [{d.name}] {" ".join(a)}: {"REFUSED "+bad if bad else "ok"}  last command {getattr(d,'last',0)/1000:.1f}M cycles, {time.time()-t:.1f}s wall',flush=True)
     assert bool(bad)==refused,bad
 def init(d):
     d.select(); t=lambda g,v:bytes([g,len(v)])+v
@@ -55,13 +71,18 @@ def init(d):
 if __name__=='__main__':
     A,B=Dev('A',1),Dev('B',2); init(A); init(B)
     h=ca.Hsm(A.tx); A.select(); _,sw=A.tx(bytes([0x80,0x68,1,0xD5,0,0,3])+b'abc\0\0'); print(f'  sign without PIN {sw:04X}'); assert sw!=0x9000
-    tool(A,'split','--threshold','2','--shares','3')
+    for n in ('alice','bob','carol'): tool(A,'holder-key','--name',n)
+    tool(A,'split','--threshold','2','--shares','3',refused=True)   # shares in clear: not from the approved build
+    H=[x for n in ('alice','bob','carol') for x in ('--holder',n+'.pub')]; tool(A,'split','--threshold','2',*H)
     tool(A,'keygen','--key','1','--pub','root.pub'); tool(A,'root','--key','1','--cn','Lab Root','--out','root.pem')
     tool(A,'backup','--key','1','--out','key1.wrapped')
-    tool(A,'verify','share1.bin','share2.bin','share3.bin','--backup','key1.wrapped')
+    tool(A,'check','--key','bob.key','--share','share-bob.sealed','--backup','key1.wrapped')
+    tool(A,'check','--key','bob.key','--share','share-carol.sealed',refused=True)
     A.off_on(); tool(A,'root','--key','1','--cn','Lab Root','--out','root2.pem')
     tool(B,'import','--key','1','key1.wrapped',refused=True)
-    tool(B,'restore','share1.bin','share3.bin')
+    send[:]=['alice']; tool(B,'restore','--board-key','board.pub',refused=True); os.remove('board.pub'); os.rename('alice.for-board','old.for-board')
+    send[:]=['share-carol.sealed','old.for-board','carol','carol.for-board','alice']   # not for the board, for its last key, good, twice, good
+    tool(B,'restore','--board-key','board.pub'); assert not send
     w=bytearray(open('key1.wrapped','rb').read()); w[-20]^=1; open('bad.wrapped','wb').write(w); tool(B,'import','--key','1','bad.wrapped',refused=True)
     tool(B,'import','--key','1','key1.wrapped'); B.off_on()
     k=ec.generate_private_key(ec.SECP256R1()); csr=x509.CertificateSigningRequestBuilder().subject_name(x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME,'leaf.lab')])).sign(k,hashes.SHA256()); open('leaf.csr','wb').write(csr.public_bytes(S.Encoding.PEM))

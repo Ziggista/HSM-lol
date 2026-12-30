@@ -1,8 +1,8 @@
 # Firmware for the DIY HSM
 
-As of 30 December 2026. This is [pico2hsm](https://github.com/mcarey42/pico2hsm) with post-quantum certificate keys (ML-DSA-65), 2-of-3 backup, self-repairing storage, an APPROVE button and a release you can check yourself. It's for board version 3; version 2 has the same pins for everything it uses.
+As of 30 December 2026. This is [pico2hsm](https://github.com/mcarey42/pico2hsm) with post-quantum certificate keys (ML-DSA-65), 2-of-3 backup, self-repairing storage, an APPROVE button, a secure chip that guards the PINs and keys, and a release you can check yourself. It's for board version 3.
 
-**The release passes its tests on a PC and in an RP2350 emulator. Nothing has run on a real board.**
+**The release passes its tests on a PC and in an RP2350 emulator, where a software model stood in for the secure chip. Nothing has run on a real board or a real SE052F.**
 
 ## Which files to use
 
@@ -25,7 +25,8 @@ A board with the test key in its fuses stays a test board for good. Boards for f
 | APPROVE button | One press gives one signature. No press, or a button stuck down, is refused after 30 seconds. You can turn it off for a single key |
 | Update without opening the case | Needs the SO-PIN and a press. All memory is wiped before the board enters update mode |
 | Three-copy storage with repair | See "Self-repairing storage" below |
-| 2-of-3 split and encrypted backup | Split and backed up on one emulated device, restored and used on another |
+| Secure chip (NXP SE052F): PIN checks, PIN attempt counts, and a secret that locks the keys | The whole firmware against a model of the chip, with power cuts and the chip missing. NXP's own host code accepts the model too |
+| 2-of-3 split, each share encrypted for its holder | Split and backed up on one emulated device, restored and used on another. A share meant for a different board is refused |
 | Certificates: root, intermediate, leaf with alternative names, revocation list | Every signature verified with OpenSSL |
 | Release you can rebuild | A build in a second folder gave the same bytes |
 | Signing for one board | A key that isn't the board's is refused; picotool accepts the result |
@@ -35,11 +36,24 @@ A board with the test key in its fuses stays a test board for good. Boards for f
 
 The release image itself ran in [rp2350sim](https://github.com/akhenakh/rp2350sim) with a storage secret in its emulated fuses, not a special test build. That still leaves these for a real board: signature checks at start-up, rollback fuses, what USB can read in update mode, real random noise, speed, electrical behaviour, and whether PC software waits for the button. The full list is in `docs/BOOT_DESK_CHECK.md`, with a check of every fuse number against Raspberry Pi's own headers and boot code.
 
-To repeat the emulator tests, apply the patch in [emulator](emulator/) to rp2350sim commit `1587281` and build `./cmd/hsmsim` with Go 1.27. The top of `e2e.py` shows the folders it needs. `results.txt` has the last run.
+To repeat the emulator tests, apply the patch in [emulator](emulator/) to rp2350sim commit `1587281` and build `./cmd/hsmsim` with Go 1.27. The top of `e2e.py` shows the folders it needs. The secure chip's model is part of the firmware's own tests: build them with `cargo test --lib --no-run` and set `MODEL` to that program. `results.txt` has the last run.
+
+## The secure chip
+
+Setting up a board makes a random secret and seals it in the SE052F behind your PIN and the SO-PIN. The private keys used for certificates are encrypted under it. Someone who copies the board's flash and reads its fuses gets no keys and nothing to test a PIN guess on, because the chip does the checking and counts the attempts.
+
+- **After setting up a board, run `mldsa-ca.py status` and look for "guards the PINs and keys".** If the chip is soldered badly and never answers, the board still works, but with less protection, and `status` is where you see it.
+- **Set up with the chip, a board never falls back to working without it.** If the chip stops answering, the board refuses to open its keys and uses up no PIN attempts of its own.
+- **On a provisioned board, set-up ties the chip to that main chip for good.** Bench builds don't do this, so a bench board can still be provisioned later.
+- **There is no PUK.** The SO-PIN sets a new PIN instead.
+- **PIV and OpenPGP keys are not behind the chip.** They work as before.
+- **The chip can't do ML-DSA,** so signing still happens in the main chip while your PIN is verified.
+
+`docs/SECURE_CHIP.md` in the source has the details and the first checks to do with a real chip.
 
 ## Self-repairing storage
 
-The custom board (version 2 or 3) keeps its key store in three memories: the main chip's own flash and two separate long-life chips (ST M95P08). ST rates those for 100 years at 40 °C. The main chip's internal flash is rated for "more than 20 years".
+The custom board keeps its key store in three memories: the main chip's own flash and two separate long-life chips (ST M95P08). ST rates those for 100 years at 40 °C. The main chip's internal flash is rated for "more than 20 years".
 
 | Event | What the device does |
 | --- | --- |
@@ -52,11 +66,11 @@ The custom board (version 2 or 3) keeps its key store in three memories: the mai
 
 `mldsa-ca.py health --check` checks and repairs every copy, then reports on each memory. It asks for the user PIN. Without `--check` it only reports, and needs no PIN. Run it a few times a year on a board that sits in a drawer: the copies can only repair each other while the board has power.
 
-**These copies are not a backup.** All three are encrypted under a secret inside the main chip. If that chip dies, only the exported key file plus the shares can bring your keys back.
+**These copies are not a backup.** All three are encrypted under a secret inside the main chip. If that chip or the secure chip dies, only the exported key file plus the shares can bring your keys back.
 
-**The PIN counters never leave the main chip.** They have two copies there. A chip that someone rewrites with an older version can't bring back PIN attempts or a deleted key, because the internal copy always wins while it's readable.
+**The main chip's own PIN counters never leave it.** They have two copies there, and the secure chip keeps its own count. A chip that someone rewrites with an older version can't bring back PIN attempts or a deleted key, because the internal copy always wins while it's readable.
 
-**How it was tested.** The full firmware ran in the emulator, with models of both memory chips, through 19 cases: damaged and missing memories, flipped bits in every copy, new blank chips, damage while running, and nine power cuts at different moments. All passed. On a PC, the storage code also survives a power cut at every single write and 1,500 rounds of random damage. This found two bugs in my first version, both fixed. Real chips, real ageing and electrical behaviour are untested.
+**How it was tested.** The full firmware ran in the emulator, with models of both memory chips, through 19 cases: damaged and missing memories, flipped bits in every copy, new blank chips, damage while running, and nine power cuts at different moments. All passed. These cases ran without the secure chip. On a PC, the storage code also survives a power cut at every single write and 1,500 rounds of random damage. This found two bugs in my first version, both fixed. Real chips, real ageing and electrical behaviour are untested.
 
 One oddity: if only the internal checksums are lost, the report counts every block as repaired (255).
 
@@ -71,7 +85,7 @@ One oddity: if only the internal checksums are lost, the report counts every blo
 
 ## Limits to know about
 
-- **The PC that collects the shares sees all of them.** Do the split on a clean, offline computer, then move each file to a different place.
+- **Check key fingerprints with each holder by phone or in person.** Shares are encrypted, so the PC in the middle can't read them, but it could swap in its own key if nobody compares.
 - **OpenSC and `pkcs11-tool` can't use these keys.** Use `mldsa-ca.py`. The command numbers are this project's own, because no standard ones exist for this card type yet.
 - **Real signing speed is unknown.** The emulator doesn't measure it.
 - **Side-channel leakage is untested,** and none of this has been audited. Use it for lab keys only.
@@ -105,22 +119,38 @@ It ends by saying that your build is the same as the release, byte for byte, or 
 
 ## First session with a board
 
-Initialise the device as pico2hsm's documentation describes, without DKEK shares. The tool asks for the SO-PIN as 16 hex digits. Then:
+Initialise the device as pico2hsm's documentation describes, without DKEK shares and without a PUK. The tool asks for the SO-PIN as 16 hex digits.
+
+Each share holder first makes a key on their own computer and sends you the `.pub` file. The `.key` file stays with them:
 
 ```sh
-python3 mldsa-ca.py split --threshold 2 --shares 3      # share1.bin to share3.bin
+python3 mldsa-ca.py holder-key --name alice             # alice.key and alice.pub
+```
+
+Then, on the first board:
+
+```sh
+python3 mldsa-ca.py status                              # expect "guards the PINs and keys"
+python3 mldsa-ca.py split --threshold 2 --holder alice.pub --holder bob.pub --holder carol.pub
 python3 mldsa-ca.py keygen --key 1 --pub root.pub
 python3 mldsa-ca.py root --key 1 --cn "Lab Root" --out root.pem
 python3 mldsa-ca.py backup --key 1 --out key1.wrapped
-python3 mldsa-ca.py verify share1.bin share3.bin --backup key1.wrapped   # offline: do they open it?
 ```
 
-Press APPROVE when the green light blinks.
-
-On the second board:
+Press APPROVE when the green light blinks. Send each holder their `share-NAME.sealed` file and a copy of `key1.wrapped`. Each of them checks that the share is good, without a board:
 
 ```sh
-python3 mldsa-ca.py restore share1.bin share3.bin
+python3 mldsa-ca.py check --key alice.key --share share-alice.sealed --backup key1.wrapped
+```
+
+On the second board, `restore` writes that board's key to `board.pub` and waits. Two holders each encrypt their share for it:
+
+```sh
+python3 mldsa-ca.py reseal --key alice.key --share share-alice.sealed --to board.pub --out alice.for-board
+```
+
+```sh
+python3 mldsa-ca.py restore --board-key board.pub        # asks for the two files
 python3 mldsa-ca.py import --key 1 key1.wrapped
 python3 mldsa-ca.py issue --key 1 --ca root.pem --csr leaf.csr --out leaf.pem
 openssl verify -CAfile root.pem leaf.pem                 # OpenSSL 3.5 or later
@@ -128,10 +158,10 @@ openssl verify -CAfile root.pem leaf.pem                 # OpenSSL 3.5 or later
 
 Run the tool from `tools/python` in the patched pico2hsm folder, because it uses pico2hsm's own USB code. It needs `pyscard`, and `cryptography` 47 or later.
 
-`status` shows the self-test results and which release the board runs. `boot-keys` shows whose keys it trusts. `--help` lists the rest.
+`status` shows the self-test results, which release the board runs and what the secure chip is doing. `boot-keys` shows whose keys it trusts. `--help` lists the rest.
 
 ## What's left
 
-1. The bench build on all five version 3 boards.
+1. The bench build on all five version 3 boards, then the first checks with a real chip in `docs/SECURE_CHIP.md`.
 2. The locked-board tests in `docs/RELEASES_PER_BOARD.md`, on a board you're willing to lose.
-3. In the firmware: support for the secure chip, and shares encrypted for each holder.
+3. A decision before boards go to friends: whether every release blocks going back to an older one. We recommend yes. A board that has run such a build refuses all others for good.
