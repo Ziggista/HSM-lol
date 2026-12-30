@@ -1,6 +1,6 @@
 # RP2354A HSM board, version 3: factory files
 
-**Unbuilt and not ready to order.** KiCad reports no design-rule or electrical errors, nothing unconnected, and a schematic that matches the board. That doesn't prove it works. The firmware should run on ready-made boards first: see the [build plan](../hsm-board-build-plan.md).
+**Unbuilt and not ready to order.** These boards will be the first hardware the firmware runs on. KiCad reports no design-rule or electrical errors, nothing unconnected, and a schematic that matches the board. That doesn't prove it works. Read the [build plan](../hsm-board-build-plan.md).
 
 Based on [jenschr/RP2354A v1.1](https://github.com/jenschr/RP2354A), commit c6c1781, © 2026 Jens Chr Brynildsen, MIT licence (see `LICENSE`).
 
@@ -64,13 +64,62 @@ To use it, fit U7, C47 (1 µF), C48 and C49 (100 nF), R66 and R67 (4.7 kΩ), R68
 
 Two cautions:
 
-- SEALSQ's pinout drawing reached me as text with its labels out of order. Pins 29 and 30 follow its statement that it uses the standard TPM pinout. Check the drawing before fitting one.
+- SEALSQ's pinout drawing reached me as jumbled text, but its datasheet says the chip follows the TCG specification, version 1.07. [That document](https://medias.cdn.trustedcomputinggroup.org/production/PC_Client_Specific_Platform_TPM_Profile_for_TPM_2p0_v1p07_Pub_5643562943.pdf) puts SDA on pin 29 and SCL on pin 30, as wired here. Glance at the final datasheet before fitting one.
 - The centre pad on the board is 3.1 mm square and ST's chip has a 3.6 mm one. Both makers say this pad isn't connected inside the chip, so this is untidy, not a fault.
+
+## First power-up: what to measure
+
+Every point is a labelled hole along the board's long edges, so you don't need to touch the small parts. **The resistance limits are my rules of thumb, not measured values.** Write down the readings for all five boards: one that differs a lot from the others is suspect.
+
+### 1. Unplugged
+
+Set the meter to resistance, with the black probe on `GND`. Readings may climb for a few seconds while capacitors charge.
+
+| Red probe on | What it checks | Short | Go ahead |
+| --- | --- | --- | --- |
+| `VIN` | 5 V after the fuse | Under 10 Ω | Over 1 kΩ |
+| `3.3` | Main supply | Under 10 Ω | Over 100 Ω |
+| `1.1` | Main chip's core supply | Under 2 Ω | Over 20 Ω |
+| `3.3`, with black on `1.1` | The two supplies touching | Under 10 Ω | Over 100 Ω |
+| `VIN`, with black on `3.3` | The regulator bridged | Under 10 Ω | Over 1 kΩ |
+
+If a reading falls between the two, swap the probes, compare the other boards, and look for solder bridges before plugging in. The core supply can read low on a healthy chip, so compare it between boards.
+
+### 2. Plugged in
+
+Use a USB hub or charger you don't mind losing. Black probe on `GND`:
+
+| Point | Expect | Unplug if |
+| --- | --- | --- |
+| `VIN` | 4.5 to 5.25 V | Under 4.3 V: something is drawing too much, or the fuse has tripped |
+| `3.3` | 3.2 to 3.4 V | Outside 3.1 to 3.5 V |
+| `1.1` | 1.05 to 1.15 V | Over 1.2 V. If it's zero, suspect L1 or the main chip |
+
+Nothing should feel hot after 30 seconds. A USB power meter, if you have one, should show well under 100 mA.
+
+### 3. First sign of life
+
+A new board has no firmware, so it should appear as a drive called `RP2350` as soon as it's plugged into a computer. If it doesn't, hold `USBDEV1` while plugging in.
+
+| What you see | Look at first |
+| --- | --- |
+| All three voltages right, no drive | Another cable, then the crystal (Y1), then the USB socket and U5 |
+| `VIN` right, `3.3` missing | U2 |
+| `3.3` right, `1.1` missing | L1, then the main chip |
+
+### 4. Make faults easier to find
+
+None of these changes the board:
+
+- **Solder the 3-pin debug header (J2) on boards 1 and 2 only.** With a debug probe, you can then load and pause firmware even if USB isn't working.
+- **Use GPIO0 for a text log.** GPIO0 and 1 are free and can be the chip's first serial port. A bench build that prints its progress there separates a USB fault from a firmware crash. This needs a small firmware change.
+- **Start without the case**, and keep at least one board bare.
+- **A missing SE052F doesn't stop testing.** Everything except the secure chip can be tested without it.
 
 ## Known limits
 
-- **SE052F centre pad:** I couldn't read its size or connection in NXP's drawing. The board has a 2.1 mm pad tied to ground. Check it against NXP's package drawing (SOT917-7) before ordering.
-- **Inductor (L1):** I couldn't read the maker's pad drawing. The board uses two 1.03 × 1.4 mm pads, 0.8 mm apart. Another open project drew [0.8 × 1.6 mm pads, 0.9 mm apart](https://github.com/avwohl/z80replacement/blob/main/hardware/schematic/z80r.pretty/L_Abracon_AOTA-B201610S.kicad_mod) for the same part, so they're close, but this check is still open.
+- **SE052F centre pad: one size check left.** An [NXP support reply](https://community.nxp.com/t5/Other-NXP-Products/SE052-I2C-transport-mode-not-working/m-p/2304358) about the SE052 recommends tying this pad to ground, as this board does. I couldn't read its size. Look at figure 1 on page 2 and the soldering figures on pages 4 to 6 of [NXP's SOT917-7 drawing](https://www.nxp.com/docs/en/package-information/SOT917-7.pdf). The board's pad is 2.1 mm square. A somewhat larger pad on the chip is low risk.
+- **Inductor (L1): the pads fit, going by second-hand figures.** [Another project's notes](https://github.com/avwohl/z80replacement/blob/main/hardware/schematic/make_fp.py) quote the maker's datasheet: contacts 0.6 ± 0.2 mm wide, and board pads 1.0 × 1.6 mm with a 1.0 mm gap. This board has 1.03 × 1.4 mm pads with a 0.8 mm gap, which covers those contacts. KiCad's own pads for this part are 0.8 × 1.6 mm with a 0.7 mm gap.
 - The storage chips' signals pass under the crystal on the back of the board. The firmware runs them at 10 MHz, in short bursts. I haven't simulated the effect, so check that the clock and USB stay steady on the first boards while the storage chips are busy.
 - In `schematic.pdf`, one row of small capacitors is cut off at the top of the page. The KiCad file shows them all.
 - Pin headers J2 to J4 and the whole TPM group are left out of both CSV files. Leave the debug header J2 unfitted on boards you give away.

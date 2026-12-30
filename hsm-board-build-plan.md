@@ -16,8 +16,8 @@ These are before shipping, any GST and cases. The security chip is most of the i
 
 **Don't go straight to 20 or 50.** Do it in this order:
 
-1. Get the firmware working on two ready-made Pico 2 boards.
-2. Build 5 of these boards and test them fully, including locking one and restoring a backup onto another.
+1. Prove everything that can be proven without hardware, and close the open board check below.
+2. Build 5 of these boards. They're the first hardware the firmware runs on, so test in the [bring-up order](product/product-spec.md#bring-up-order-for-the-five-boards) and leave locking until last.
 3. Fix whatever that shows, then order the run.
 
 ### How confident am I in a first run?
@@ -29,7 +29,7 @@ These are my judgement, not measurements:
 | They power up and appear on USB | About 75% |
 | Everything works with no board changes | About 50% |
 
-So a first run of 50 would carry roughly an even chance of a fault repeated on every board. Five boards find most of those faults for A$245. I've lowered both figures from version 2 because there's a new chip whose centre pad I couldn't check.
+So a first run of 50 would carry roughly an even chance of a fault repeated on every board. Five boards find most of those faults for A$245. These figures cover the board only. The firmware will be new too, so expect some time working out which one is at fault.
 
 ## How the storage works
 
@@ -137,7 +137,7 @@ You have soldering gear, a good multimeter and steady hands, so there's nothing 
 | USB socket | Factory | Factory. By hand it saves only about US$3 an order plus the part |
 | Security chip | Factory, or you if it can't be sourced | Factory |
 | Storage chips | Factory | Factory, or you if stock is short |
-| Pin headers | You: only the 3-pin debug header, and only on boards you keep | Leave off boards you give away |
+| Pin headers | You: only the 3-pin debug header, on boards 1 and 2 | Leave off boards you give away |
 | Testing, firmware and locking | You | You |
 | Cases and seals | You: print one to check the fit | You |
 
@@ -151,8 +151,9 @@ Useful extras: [flux gel](https://core-electronics.com.au/solder-flux-gel-paste-
 
 ### 1. Order
 
-- [ ] The firmware runs on real Pico 2 boards.
-- [ ] The security chip's centre pad and the inductor's pads have been compared with their makers' drawings.
+- [ ] The firmware has passed the [checks that need no hardware](product/product-spec.md#prove-first-without-hardware).
+- [ ] The security chip's centre pad has been compared with [NXP's drawing](https://www.nxp.com/docs/en/package-information/SOT917-7.pdf), pages 2 and 4 to 6.
+- [ ] The security chips are in your JLCPCB parts library, or you've decided to fit them yourself later.
 - [ ] For a 20 or 50 run, 5 test boards have passed everything below.
 - [ ] Upload `gerbers.zip`. Choose 2 layers, 1.6 mm, green, ENIG.
 - [ ] Choose **Economic** assembly, top side. Upload `bom-jlcpcb.csv` and `cpl-jlcpcb.csv`.
@@ -164,10 +165,12 @@ Useful extras: [flux gel](https://core-electronics.com.au/solder-flux-gel-paste-
 
 ### 2. Test each board
 
-1. Before power, check that neither `VIN` nor `3.3` beeps against `GND`.
+The [board README](hsm-board-v3/README.md#first-power-up-what-to-measure) lists each reading to expect, and what to look at if it's wrong.
+
+1. Before power, check for shorts between `VIN`, `3.3`, `1.1` and `GND`.
 2. Plug into a USB hub or charger you don't mind losing, not your main PC.
 3. Measure about 3.3 V on `3.3` and about 1.1 V on `1.1`. Unplug if anything gets hot.
-4. Hold `USBDEV1` while plugging into the computer. A drive called `RP2350` should appear.
+4. Plug into the computer. A drive called `RP2350` should appear. If not, hold `USBDEV1` while plugging in.
 5. Run `picotool info -a` and confirm the chip is revision A4. Use [picotool 2.2.0-a4](https://github.com/raspberrypi/picotool/releases) or later.
 6. Load the HSM firmware with throwaway keys. Check both storage chips, both lights and all three buttons.
 7. Check that the security chip answers. Change its default bus keys before trusting it, because [NXP publishes them](https://www.nxp.com/docs/en/application-note/AN14277.pdf).
@@ -178,7 +181,7 @@ For a run, use one script for steps 5 and 6 and keep a record for each board.
 
 ### 3. Lock (permanent)
 
-Locking burns fuses that can't be undone, and [the wrong key stops the board running any code](https://pip-assets.raspberrypi.com/categories/1260-security/documents/RP-009377-WP-1-Understanding%20RP2350_s%20security%20features.pdf). Practise on a cheap Pico 2, then lock one board and keep another unlocked.
+Locking burns fuses that can't be undone, and [the wrong key stops the board running any code](https://pip-assets.raspberrypi.com/categories/1260-security/documents/RP-009377-WP-1-Understanding%20RP2350_s%20security%20features.pdf). Burn board 3 first, one stage at a time. Boards 1, 2 and 5 stay unlocked.
 
 1. Back up the firmware signing key in two places. Without it you can't update a locked board.
 2. Confirm that signed firmware runs.
@@ -189,7 +192,7 @@ Locking burns fuses that can't be undone, and [the wrong key stops the board run
 7. Check that signed firmware runs and unsigned firmware is refused.
 8. Only now create real keys.
 
-**Before giving boards to friends, decide who holds the firmware signing key.** Whoever has it can load firmware that reads keys from any board locked with it. Either they trust you with it, or each friend locks their own board.
+**Signing keys:** the test boards share one test key. Boards for friends each get their own key, handed to the owner, with your copy deleted. The [product specification](product/product-spec.md) covers this.
 
 ### 4. Case
 
@@ -197,6 +200,6 @@ Print the [tamper-evident case](hsm-case/README.md) and close it only after test
 
 ## What I checked, and what I couldn't
 
-- **Checked:** KiCad's design-rule and electrical checks, with no errors, nothing unconnected and the schematic matching the board; the storage chips' ratings and the TPM pinouts in their makers' datasheets; the case against a simplified model of the board.
+- **Checked:** KiCad's design-rule and electrical checks, with no errors, nothing unconnected and the schematic matching the board; the storage chips' ratings and the TPM pinouts in published documents; the inductor's pads against second-hand figures; the case against a simplified model of the board.
 - **Reviewed separately:** another pass over version 1 found the LED fault and asked for the fuse, surge protection and approve button. Its [full review](review/hsm-design-review.md) also covers security.
-- **Not checked:** a real board, JLCPCB's own file review, live stock and prices, a printed case, the inductor's pads and the security chip's centre pad against their makers' drawings, or how the repair firmware behaves on real hardware.
+- **Not checked:** a real board, JLCPCB's own file review, live stock and prices, a printed case, the size of the security chip's centre pad, or how the repair firmware behaves on real hardware.
