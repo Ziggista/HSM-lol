@@ -109,6 +109,36 @@ The rest of this section describes stage 2.
 
 What it means: no single key opens every board. The owner trusts the provisioner on provisioning day only, because that is when the keys are made.
 
+## Considered: signing key on a break-off tab
+
+Ziggista's idea, 30 December 2026: a snap-off piece of each board that holds that board's signing key and is stored apart from it. **Assessed, not adopted yet. Worth doing in stage 2 with a secure chip on the tab; not worth doing with a plain memory chip.**
+
+| Version of the idea | Verdict | Why |
+| --- | --- | --- |
+| Tab with a plain memory chip, or a printed key | No | Anyone holding the tab can copy the key, the same as a USB stick or a sheet of paper, and it needs a reader to use. No gain |
+| **Tab with a secure chip that makes and keeps the key** | **Good, for stage 2** | The key is created inside the chip and never comes out. The provisioner only reads the public half to burn its fingerprint. That removes the one day on which the owner has to trust the provisioner |
+
+How the secure-chip version would work:
+
+- **Chip.** The main chip's secure boot only accepts secp256k1 keys. The SE052F isn't listed with that curve. NXP's SE050E is the candidate, and it is sold by distributors. **(check)** its curve list and its price before committing.
+- **At provisioning,** the tab is still attached, wired to the main chip across the break line. The bench firmware tells the tab's chip to make a key and reads back the public half. Then the tab is snapped off, which cuts the wires.
+- **To sign an update later,** the tab plugs into a small reader. The cheapest reader is a ready-made Pico board with a short program, about A$9, shared by any number of tabs. The tab's chip should ask for a PIN before signing.
+- **Working or spare?** The tab holds the working key. The spare must be somewhere else, or losing the tab loses everything: either a second tab, or an ordinary offline key file. A second tab keeps the "nobody ever saw it" property.
+- **If the tab is lost or dies,** the owner signs with the spare. If both are gone the board can never be updated, as today.
+- **Sealed case.** No conflict. The tab is outside the case by design. The cut wire ends on the main board must sit inside the case and be switched off in firmware.
+- **Pipeline.** A good fit: every board makes its own key on its own tab, with nothing for the provisioner to delete.
+
+What it costs:
+
+| Item | Estimate |
+| --- | --- |
+| Parts per board, one tab | Roughly US$4 to US$6 (my estimate; the board thread is checking) |
+| Parts per board, two tabs | About double |
+| A reader | About A$9, once |
+| New software | A signing tool that sends the firmware's hash to the tab and builds the signature the chip expects. `picotool` only signs from a key file, so this is new work, and it can't be tested until the update path works on real boards |
+
+**Recommendation:** keep the board as it is for stage 1, which uses one test key anyway. Add the tab in the board revision that follows the first five boards, once the signing tool has been proven with a secure chip on a breadboard. Until then, per-board keys are files handed to the owner.
+
 ## Paper set
 
 | Document | Status |
