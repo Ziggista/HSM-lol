@@ -82,8 +82,12 @@ pub fn handle_with_store(
                 Err(_) => return ApduResponse::err(SW_MEMORY_FAILURE),
             };
             tlv(&mut out, 0x01, &[meta.algo]);
-            // No button: touch is never required.
-            tlv(&mut out, 0x02, &[pin, touch_policy::NEVER]);
+            let touch = match meta.key_flags >> 4 {
+                touch_policy::NEVER => touch_policy::NEVER,
+                _ if crate::presence::ENABLED => touch_policy::ALWAYS,
+                _ => touch_policy::NEVER,
+            };
+            tlv(&mut out, 0x02, &[pin, touch]);
             tlv(&mut out, 0x03, &[0x01]);
             let mut pk: heapless::Vec<u8, 140> = heapless::Vec::new();
             let _ = pk.push(0x86);

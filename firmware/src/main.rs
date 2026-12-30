@@ -1303,9 +1303,7 @@ async fn main(spawner: Spawner) {
     // The key store must not open with broken crypto: no USB, and a retry.
     if !pico2hsm_firmware::crypto::selftest::early() {
         defmt::error!("self-test failed");
-        pico2hsm_firmware::watchdog::reset_now(
-            pico2hsm_firmware::watchdog::ResetCause::BootCheck,
-        );
+        pico2hsm_firmware::watchdog::reset_now(pico2hsm_firmware::watchdog::ResetCause::BootCheck);
     }
     match pico2hsm_firmware::boot_slot::init() {
         Some(b) => defmt::info!(
@@ -1890,6 +1888,10 @@ async fn watchdog_feeder() {
     let mut stack_peak = 0;
     loop {
         pico2hsm_firmware::watchdog::crumb(0x0150_0000);
+        if pico2hsm_firmware::update_mode::requested() {
+            Timer::after_millis(300).await; // for the answer
+            pico2hsm_firmware::update_mode::enter();
+        }
         let peak = core1_stack_high_water();
         if peak > stack_peak + 1024 {
             stack_peak = peak;
@@ -2653,6 +2655,9 @@ async fn run_pico2_board(p: embassy_rp::Peripherals) {
     #[cfg(feature = "mirror")]
     let mut board = pico2hsm_firmware::board::pico2::RaidBoard::new(p.PIN_17, p.PIN_18);
     board.led().set_status(LedStatus::Busy);
+
+    #[cfg(feature = "approve-button")]
+    pico2hsm_firmware::presence::init(p.PIN_16);
 
     // ── Storage initialization (pico2_4m: RP2350 internal QMI flash) ─────────
     // None on an unprovisioned release build: the keystore then refuses

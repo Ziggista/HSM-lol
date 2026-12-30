@@ -22,7 +22,8 @@
 //! | 6    | RSA-CRT: `LV(dP) LV(dQ) LV(p) LV(qInv) LV(q) LV(n) LV(e)`       |
 //! | 12   | EC: `LV(a) LV(b) LV(p) LV(order) LV(G) LV(d) LV(Q)`             |
 //! | 15   | AES: the key; the size field is in BYTES                        |
-//! | D5   | ML-DSA-65 (pico2hsm only): the seed; the size field is in BYTES |
+//!
+//! ML-DSA-65 keys (type D5) have a format of their own, `mldsa_blob`.
 //!
 //! Everything else the firmware stores (Ed25519, X25519, brainpool, BIP32
 //! masters, data objects) has no CardContact encoding:
@@ -55,12 +56,6 @@ pub const OID_RSA_V15_SHA256: &[u8] = &[0x04, 0x00, 0x7F, 0x00, 0x07, 0x02, 0x02
 pub const OID_ECDSA_SHA256: &[u8] = &[0x04, 0x00, 0x7F, 0x00, 0x07, 0x02, 0x02, 0x02, 0x02, 0x03];
 /// Default algorithm of an AES key: aes (2.16.840.1.101.3.4.1).
 pub const OID_AES: &[u8] = &[0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x01];
-
-/// Algorithm of an ML-DSA-65 key: id-ml-dsa-65 (2.16.840.1.101.3.4.3.18).
-pub const OID_MLDSA65: &[u8] = &[0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03, 0x12];
-
-/// Bytes of an ML-DSA seed.
-const MLDSA_SEED_LEN: usize = 32;
 
 /// Longest OID accepted in the header (default algorithm, key OID).
 pub const MAX_OID: usize = 32;
@@ -252,9 +247,6 @@ pub fn classify(obj: &KeyObject) -> Result<(u8, &'static [u8]), BlobError> {
         },
         KmType::Rsa => Ok((KEY_TYPE_RSA_CRT, OID_RSA_V15_SHA256)),
         KmType::Aes if matches!(obj.private_key.len(), 16 | 24 | 32) => Ok((KEY_TYPE_AES, OID_AES)),
-        KmType::MlDsa if obj.private_key.len() == MLDSA_SEED_LEN => {
-            Ok((KEY_TYPE_MLDSA65, OID_MLDSA65))
-        }
         _ => Err(BlobError::Unsupported),
     }
 }
@@ -300,10 +292,6 @@ pub fn encode_key<const N: usize>(obj: &KeyObject, out: &mut Vec<u8, N>) -> Resu
             put(out, &(k.len() as u16).to_be_bytes())?;
             put(out, k)
         }
-        KmType::MlDsa => {
-            put(out, &(obj.private_key.len() as u16).to_be_bytes())?;
-            put(out, &obj.private_key)
-        }
         _ => Err(BlobError::Unsupported),
     }
 }
@@ -347,21 +335,6 @@ pub fn decode_key(key_type: u8, body: &[u8], obj: &mut KeyObject) -> Result<Deco
             Ok(Decoded {
                 meta_algo: AlgorithmId::AesGcm as u8,
                 core_type,
-            })
-        }
-        // Without the feature the key could be stored but never used.
-        #[cfg(feature = "mldsa")]
-        KEY_TYPE_MLDSA65 => {
-            if size as usize != MLDSA_SEED_LEN {
-                return Err(BlobError::Malformed);
-            }
-            set_private(obj, r.take(MLDSA_SEED_LEN)?)?;
-            obj.public_key.clear();
-            obj.key_type = KmType::MlDsa;
-            obj.algorithm = AlgorithmId::MlDsa65;
-            Ok(Decoded {
-                meta_algo: AlgorithmId::MlDsa65 as u8,
-                core_type: CoreKeyType::MlDsa65,
             })
         }
         _ => Err(BlobError::Unsupported),

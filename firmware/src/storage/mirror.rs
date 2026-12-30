@@ -253,7 +253,11 @@ impl<T: CounterFlash> TagLog<T> {
 
     /// Write every tag to the other bank and make it current.
     fn compact(&mut self) -> Result<(), StorageError> {
-        let bank = if self.seq == 0 { 0 } else { (self.bank + 1) % BANKS };
+        let bank = if self.seq == 0 {
+            0
+        } else {
+            (self.bank + 1) % BANKS
+        };
         let seq = self.seq.checked_add(1).ok_or(StorageError::WriteError)?;
         for s in 0..self.bank_sectors {
             self.flash.erase_sector(bank * self.bank_sectors + s)?;
@@ -519,11 +523,15 @@ impl<I: StoreFlash, T: CounterFlash, A: MirrorChip, B: MirrorChip> Mirrored<I, T
                 .and_then(|c| good[c].map(|t| (c, t)))
                 .filter(|(_, t)| tag.map_or(true, |i| t.gen > i.gen));
             let fixed = if let Some((c, t)) = exact {
-                self.restore(sector, From::Chip(c), t.crc).is_ok().then_some(t)
+                self.restore(sector, From::Chip(c), t.crc)
+                    .is_ok()
+                    .then_some(t)
             } else if let Some(t) = same {
                 Some(t) // only the tag was lost
             } else if let Some((c, t)) = newer {
-                self.restore(sector, From::Chip(c), t.crc).is_ok().then_some(t)
+                self.restore(sector, From::Chip(c), t.crc)
+                    .is_ok()
+                    .then_some(t)
             } else {
                 None
             };

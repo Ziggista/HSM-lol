@@ -149,6 +149,11 @@ fn load_seed(
     let mut seed = Zeroizing::new([0u8; mldsa::SEED_LEN]);
     seed.copy_from_slice(&obj.private_key);
     if let Some(algo) = authorize {
+        // With only a hash the device can't tell what it signs, so the key
+        // must have been made for it: D6 in its algorithm list (tag 91).
+        if algo == ALGO_MLDSA65_EXTMU && !obj.policy.algorithms.contains(&algo) {
+            return Err(SW_CONDITIONS_NOT_SATISFIED);
+        }
         authorize_use(store, &mut obj, Some(algo))?;
     }
     Ok(seed)
@@ -246,6 +251,9 @@ fn split_start(state: &mut ScHsmState, cmd: &ApduCommand<'_>) -> ApduResponse {
     let &[threshold, shares] = cmd.data else {
         return ApduResponse::err(SW_WRONG_LENGTH);
     };
+    if let Err(sw) = crate::presence::require() {
+        return ApduResponse::err(sw);
+    }
     let mut dkek = Zeroizing::new([0u8; 32]);
     FwRng.fill_bytes(&mut dkek[..]);
     match shamir::Dealer::new(&dkek, threshold, shares, &mut |b| FwRng.fill_bytes(b)) {

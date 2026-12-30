@@ -91,11 +91,17 @@ fn only_the_seed_is_stored_and_signatures_verify() {
     // Hedged: the next signature differs.
     assert_ne!(sign(&mut hsm, &mut store, 1, 0xD5, &msg).1[..], sig[..]);
 
+    // Hash-only signing: refused unless the key was made for it.
     let mu = [0x17u8; 64];
-    let (sw, sig) = sign(&mut hsm, &mut store, 1, 0xD6, &mu);
+    assert_eq!(
+        sign(&mut hsm, &mut store, 1, 0xD6, &mu).0,
+        SW_CONDITIONS_NOT_SATISFIED
+    );
+    let pk_mu = generate(&mut hsm, &mut store, 3, &[0x91, 2, 0xD5, 0xD6]);
+    let (sw, sig) = sign(&mut hsm, &mut store, 3, 0xD6, &mu);
     assert_eq!(sw, SW_OK);
     assert!(verify(
-        &pk,
+        &pk_mu,
         Message::ExternalMu(&mu),
         sig[..].try_into().unwrap()
     ));
@@ -244,4 +250,62 @@ fn a_no_export_key_stays() {
     generate(&mut hsm, &mut store, 1, &[0xD4, 1, 0x08]);
     let (sw, _) = run(&mut hsm, &mut store, &apdu(0x80, 0x72, 1, 0x92, &[]));
     assert_eq!(sw, SW_CONDITIONS_NOT_SATISFIED);
+}
+
+#[cfg(feature = "approve-button")]
+#[test]
+fn signing_and_export_wait_for_a_press() {
+    use crate::presence::{
+        mock::{presses, unattended},
+        SW_NOT_APPROVED,
+    };
+    let (mut hsm, mut store) = (officer(), BlobStore::new());
+    unattended(|| {
+        assert_eq!(
+            extras(&mut hsm, &mut store, 0x61, 0, &[2, 3]).0,
+            SW_NOT_APPROVED
+        );
+    });
+    hsm.state.dkek.set_dkek_direct(&[9; 32]);
+    // A key with one use: a refusal must not spend it.
+    generate(&mut hsm, &mut store, 1, &[0x90, 4, 0, 0, 0, 1]);
+    generate(&mut hsm, &mut store, 2, &[]);
+    let export = apdu(0x80, 0x72, 2, 0x92, &[]);
+    unattended(|| {
+        assert_eq!(sign(&mut hsm, &mut store, 1, 0xD5, b"x").0, SW_NOT_APPROVED);
+        assert_eq!(run(&mut hsm, &mut store, &export).0, SW_NOT_APPROVED);
+        // Nor can the need for a press be turned off without one.
+        assert_eq!(
+            extras(&mut hsm, &mut store, 0x65, 2, &[1]).0,
+            SW_NOT_APPROVED
+        );
+        assert_eq!(
+            extras(&mut hsm, &mut store, 0x66, 0, &[]).0,
+            SW_NOT_APPROVED
+        );
+        assert!(!crate::update_mode::requested());
+    });
+    let n = presses(|| {
+        assert_eq!(sign(&mut hsm, &mut store, 1, 0xD5, b"x").0, SW_OK);
+        assert_eq!(run(&mut hsm, &mut store, &export).0, SW_OK);
+    });
+    assert_eq!(n, 2);
+
+    // Off for key 2, by the security officer only; export still needs it.
+    hsm.state.so_pin_verified = false;
+    assert_eq!(
+        extras(&mut hsm, &mut store, 0x65, 2, &[1]).0,
+        SW_SECURITY_STATUS
+    );
+    hsm.state.so_pin_verified = true;
+    assert_eq!(extras(&mut hsm, &mut store, 0x65, 2, &[1]).1[..], [1]);
+    unattended(|| {
+        assert_eq!(sign(&mut hsm, &mut store, 2, 0xD5, b"x").0, SW_OK);
+        assert_eq!(run(&mut hsm, &mut store, &export).0, SW_NOT_APPROVED);
+        assert_eq!(extras(&mut hsm, &mut store, 0x65, 2, &[]).1[..], [1]);
+    });
+    assert_eq!(extras(&mut hsm, &mut store, 0x65, 2, &[0]).1[..], [0]);
+    unattended(|| {
+        assert_eq!(sign(&mut hsm, &mut store, 2, 0xD5, b"x").0, SW_NOT_APPROVED);
+    });
 }

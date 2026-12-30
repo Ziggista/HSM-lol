@@ -30,6 +30,8 @@ pub mod dkek;
 pub mod key_blob;
 pub mod key_management;
 pub mod key_policy;
+#[cfg(feature = "mldsa")]
+pub mod mldsa_blob;
 pub mod otp_layout;
 pub mod pin;
 pub mod zeroize;

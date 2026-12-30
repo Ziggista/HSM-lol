@@ -24,9 +24,9 @@ pub mod retry_counter;
 #[cfg(feature = "rsa")]
 pub mod rsa_pool;
 pub mod store_v2;
-pub mod twin_log;
 #[cfg(test)]
 mod store_v2_tests;
+pub mod twin_log;
 pub use keystore::{KeyStore, SoPin, SoPinHome, StoreReport, StoreState};
 
 pub use keystore::NullKeyStore;

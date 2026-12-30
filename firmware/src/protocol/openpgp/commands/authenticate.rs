@@ -35,6 +35,9 @@ pub fn handle(state: &mut OpenPgpState, cmd: &ApduCommand<'_>) -> ApduResponse {
     if cmd.data.is_empty() {
         return ApduResponse::err(SW_WRONG_DATA);
     }
+    if let Err(sw) = crate::presence::require() {
+        return ApduResponse::err(sw);
+    }
 
     // Copy private key
     let priv_len = priv_key.len();

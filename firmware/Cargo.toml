@@ -40,7 +40,9 @@ pico2_4m = []
 rp2354a_2m = ["pico2_4m"]
 # The RP2354A board with two M95P08 memory chips: chip A on SPI1 (GPIO12..15),
 # chip B on SPI0 (GPIO4..7), LEDs on GPIO17 (green) and GPIO18 (red).  Three copies of the key store (storage/mirror.rs).
-rp2354a_raid = ["rp2354a_2m", "mirror"]
+rp2354a_raid = ["rp2354a_2m", "mirror", "approve-button"]
+# Every key use waits for a press of a button on GPIO 16 (src/presence.rs).
+approve-button = []
 # Leave out or refuse what is not NIST-approved (docs/APPROVED_MODE.md).
 approved-mode = []
 mirror = []        # turned on by rp2354a_raid; never on its own

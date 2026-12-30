@@ -367,9 +367,8 @@ pub fn check_image(image: &[u8], sig: &ImageSignature, sig_at: usize) -> Option<
 pub fn firmware_intact() -> bool {
     const FLASH: usize = 0x1000_0000;
     // Volatile: the compiler must not use the zeros it was built with.
-    let sig: &ImageSignature = unsafe {
-        &*core::ptr::read_volatile(&core::ptr::addr_of!(IMAGE_SIGNATURE))
-    };
+    let sig: &ImageSignature =
+        unsafe { &*core::ptr::read_volatile(&core::ptr::addr_of!(IMAGE_SIGNATURE)) };
     let sig_at = core::hint::black_box(core::ptr::addr_of!(sig.signature) as usize) - FLASH;
     let slot = crate::storage::flash_layout::BOARD.profile.slot_size as usize;
     // SAFETY: the firmware slot is mapped at FLASH and nothing writes to it
@@ -418,7 +417,13 @@ mod tests {
     fn mldsa_answer() {
         use pico2hsm_pqc::mldsa::{sign, Message, SIG_LEN};
         let mut sig = [0u8; SIG_LEN];
-        sign(&MLDSA_SEED, Message::Pure { msg: M, ctx: &[] }, &[0; 32], &mut sig).unwrap();
+        sign(
+            &MLDSA_SEED,
+            Message::Pure { msg: M, ctx: &[] },
+            &[0; 32],
+            &mut sig,
+        )
+        .unwrap();
         std::println!("{:02x?}", &Sha256::digest(sig)[..]);
         assert!(mldsa().is_some());
     }

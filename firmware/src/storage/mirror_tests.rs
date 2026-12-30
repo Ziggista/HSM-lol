@@ -13,10 +13,10 @@ use zeroize::Zeroizing;
 use super::keystore_v2::tests::key;
 use super::keystore_v2::{FlashKeyStoreV2, StoreStatus};
 use super::mirror::{Health, MirrorChip, Mirrored, CHIP_BYTES};
+use super::retry_counter::RetryCounterBackend;
 use super::retry_counter::{CounterFlash, CounterLog, CounterState, Credential};
 use super::store_v2::{Media, StoreFlash};
 use super::twin_log::TwinLog;
-use super::retry_counter::RetryCounterBackend;
 use super::KeyStore;
 
 const SS: usize = 4096;
@@ -64,10 +64,18 @@ struct Mem(Rc<RefCell<Vec<u8>>>, Kind, Rc<Cell<bool>>);
 
 impl Mem {
     fn new(sectors: usize, kind: Kind) -> Self {
-        Mem(Rc::new(RefCell::new(vec![0xFF; sectors * SS])), kind, Rc::default())
+        Mem(
+            Rc::new(RefCell::new(vec![0xFF; sectors * SS])),
+            kind,
+            Rc::default(),
+        )
     }
     fn copy(&self) -> Self {
-        Mem(Rc::new(RefCell::new(self.0.borrow().clone())), self.1, Rc::default())
+        Mem(
+            Rc::new(RefCell::new(self.0.borrow().clone())),
+            self.1,
+            Rc::default(),
+        )
     }
     fn get(&self, offset: u32, buf: &mut [u8]) {
         buf.copy_from_slice(&self.0.borrow()[offset as usize..][..buf.len()]);
@@ -93,7 +101,10 @@ impl Mem {
         r
     }
     fn wreck(&self, sector: usize) {
-        for (i, b) in self.0.borrow_mut()[sector * SS..][..SS].iter_mut().enumerate() {
+        for (i, b) in self.0.borrow_mut()[sector * SS..][..SS]
+            .iter_mut()
+            .enumerate()
+        {
             *b = (i * 37 + 11) as u8;
         }
     }
@@ -517,7 +528,11 @@ fn the_binding_survives_after_every_kind_of_change() {
         }
         let mut ks = d.up();
         assert_eq!(tag(&mut ks, 9), Some(9), "change {change}");
-        assert_eq!(tag(&mut ks, 1), (change == 2).then_some(1), "change {change}");
+        assert_eq!(
+            tag(&mut ks, 1),
+            (change == 2).then_some(1),
+            "change {change}"
+        );
         assert_eq!(health(&ks).binding_repaired, 1);
     }
 }

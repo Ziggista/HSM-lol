@@ -97,6 +97,10 @@ pub fn handle(
         return ApduResponse::err(SW_CONDITIONS_NOT_SATISFIED);
     }
 
+    if let Err(sw) = crate::presence::require() {
+        return ApduResponse::err(sw);
+    }
+
     // Wrap the key under the DKEK as a SmartCard-HSM (CardContact) key
     // blob; its algorithm list and key flags travel in the blob header.
     let mut rng = FwRng;

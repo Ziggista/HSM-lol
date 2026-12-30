@@ -1354,7 +1354,12 @@ fn build_openpgp_fci(openpgp: &mut OpenPgp) -> ApduResponse {
 /// whatever applet is selected) or `6F5F`.
 fn error_state_response(cmd: &ApduCommand<'_>) -> ApduResponse {
     use crate::crypto::selftest;
-    if (cmd.ins, cmd.p1) == (0x54, crate::protocol::sc_hsm::commands::extras::P1_SELF_TEST) {
+    if (cmd.ins, cmd.p1)
+        == (
+            0x54,
+            crate::protocol::sc_hsm::commands::extras::P1_SELF_TEST,
+        )
+    {
         ApduResponse::ok(&selftest::status())
     } else {
         ApduResponse::err(selftest::SW_ERROR_STATE)

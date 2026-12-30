@@ -710,6 +710,10 @@ impl DkekManager {
         rng: &mut (impl rand_core::CryptoRng + rand_core::RngCore),
     ) -> Result<heapless::Vec<u8, WRAP_MAX_BLOB>, DkekError> {
         let dkek = self.get_dkek().ok_or(DkekError::WrongState)?;
+        #[cfg(feature = "mldsa")]
+        if key.key_type == crate::security::key_management::KeyType::MlDsa {
+            return super::mldsa_blob::wrap(dkek, &cc_kcv(dkek), key, key_flags, rng);
+        }
         let (key_type, oid) = key_blob::classify(key).map_err(wrap_err)?;
 
         // Built in place; wiped on drop, so an early return leaves no
@@ -761,6 +765,19 @@ impl DkekManager {
             Some(&(WRAP_VERSION | WRAP_VERSION_POLICY))
         ) {
             return self.unwrap_legacy_into(blob, out);
+        }
+        #[cfg(feature = "mldsa")]
+        if super::mldsa_blob::is_mldsa(blob) {
+            let key_flags = super::mldsa_blob::unwrap(dkek, &cc_kcv(dkek), blob, out)?;
+            out.policy.domain = Some(0);
+            return Ok(Unwrapped {
+                decoded: key_blob::Decoded {
+                    meta_algo: out.algorithm as u8,
+                    core_type: pico2hsm_core::key::KeyType::MlDsa65,
+                },
+                key_flags,
+                legacy: false,
+            });
         }
         if blob.len() < CC_MIN_BLOB || blob.len() > WRAP_MAX_BLOB {
             return Err(DkekError::InvalidWrapBlob);

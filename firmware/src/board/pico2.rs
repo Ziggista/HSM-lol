@@ -141,7 +141,8 @@ impl RaidBoard {
     }
     /// Show whether the storage is whole.
     pub fn set_storage_ok(&mut self, ok: bool) {
-        self.red.set_level(if ok { Level::Low } else { Level::High });
+        self.red
+            .set_level(if ok { Level::Low } else { Level::High });
     }
 }
 

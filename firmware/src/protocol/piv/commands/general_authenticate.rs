@@ -224,6 +224,10 @@ fn handle_asymmetric_auth(
         _ => return ApduResponse::err(0x6A80), // wrong operation for this slot
     };
 
+    if let Err(sw) = crate::presence::require_for_key(meta.key_flags >> 4) {
+        return ApduResponse::err(sw);
+    }
+
     // Fetch key material from flash.
     let key_obj = match store.fetch_key(piv_key_id) {
         Ok(Some(obj)) => obj,

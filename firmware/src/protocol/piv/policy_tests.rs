@@ -186,8 +186,9 @@ fn key_use_follows_the_slot() {
 fn unsupported_policies_are_refused() {
     let (mut piv, mut store) = fresh();
     for extra in [
+        #[cfg(not(feature = "approve-button"))]
         &[0xAB, 0x01, 0x02][..], // touch always: no button
-        &[0xAB, 0x01, 0x03],     // touch cached
+        &[0xAB, 0x01, 0x03][..], // touch cached
         &[0xAA, 0x01, 0x04],     // PIN match-once (biometric)
         &[0xAA, 0x02, 0x01, 0x01],
         &[0xAA, 0x01, 0x01, 0xAA, 0x01, 0x02], // repeated
@@ -216,14 +217,15 @@ fn get_metadata_reports_policy_and_credentials() {
     let (_, gen) = generate(&mut piv, &mut store, 0x9A, &[0xAA, 0x01, 0x03]);
     let (sw, m) = send(&mut piv, &mut store, &apdu(0xF7, 0x00, 0x9A, &[]));
     assert_eq!(sw, SW_OK);
-    assert!(m.starts_with(&[0x01, 0x01, 0x11, 0x02, 0x02, 0x03, 0x01, 0x03, 0x01, 0x01]));
+    let touch = if crate::presence::ENABLED { 2 } else { 1 };
+    assert!(m.starts_with(&[0x01, 0x01, 0x11, 0x02, 0x02, 0x03, touch, 0x03, 0x01, 0x01]));
     // 04 carries the same point GENERATE returned.
     let point = &gen[gen.len() - 65..];
     assert!(m.ends_with(point));
     // Default policy reported as the effective one: 9C always.
     generate(&mut piv, &mut store, 0x9C, &[]);
     let (_, m) = send(&mut piv, &mut store, &apdu(0xF7, 0x00, 0x9C, &[]));
-    assert_eq!(&m[3..7], &[0x02, 0x02, 0x03, 0x01]);
+    assert_eq!(&m[3..7], &[0x02, 0x02, 0x03, touch]);
     // Empty slot.
     assert_eq!(
         send(&mut piv, &mut store, &apdu(0xF7, 0x00, 0x9D, &[])).0,
@@ -238,4 +240,22 @@ fn get_metadata_reports_policy_and_credentials() {
     let (_, m) = send(&mut piv, &mut store, &apdu(0xF7, 0x00, 0x9B, &[]));
     assert_eq!(&m[..3], &[0x01, 0x01, 0x03]);
     assert!(m.ends_with(&[0x05, 0x01, 0x01]));
+}
+
+#[cfg(feature = "approve-button")]
+#[test]
+fn a_key_needs_a_press_unless_made_without() {
+    use crate::presence::mock::{presses, unattended};
+    let (mut piv, mut store) = fresh();
+    generate(&mut piv, &mut store, 0x9A, &[]);
+    generate(&mut piv, &mut store, 0x9E, &[0xAB, 0x01, 0x01]);
+    verify(&mut piv, &mut store);
+    assert_eq!(
+        presses(|| assert_eq!(sign(&mut piv, &mut store, 0x9A), SW_OK)),
+        1
+    );
+    unattended(|| {
+        assert_eq!(sign(&mut piv, &mut store, 0x9A), 0x6600);
+        assert_eq!(sign(&mut piv, &mut store, 0x9E), SW_OK);
+    });
 }

@@ -312,3 +312,24 @@ fn signature_counter_lives_in_the_counter_log_and_moves_from_1x() {
     let pgp = reload(&mut store);
     assert_eq!(pgp.state.sig_counter, put_data::SIG_COUNTER_MAX);
 }
+
+#[cfg(feature = "approve-button")]
+#[test]
+fn every_use_needs_a_press() {
+    use crate::presence::mock::{presses, unattended};
+    let (mut pgp, mut store) = card();
+    pw1(&mut pgp, &mut store, 0x81);
+    pw1(&mut pgp, &mut store, 0x82);
+    let auth = apdu(0x88, 0, 0, &[0x42; 32]);
+    unattended(|| {
+        assert_eq!(cds(&mut pgp, &mut store), 0x6600);
+        assert_eq!(sw(&mut pgp, &mut store, &auth), 0x6600);
+    });
+    // The refused signature used up neither the PIN nor the counter.
+    assert_eq!(pgp.state.sig_counter, 0);
+    let n = presses(|| {
+        assert_eq!(cds(&mut pgp, &mut store), SW_OK);
+        assert_eq!(sw(&mut pgp, &mut store, &auth), SW_OK);
+    });
+    assert_eq!(n, 2);
+}

@@ -34,12 +34,14 @@ pub mod mailbox;
 /// state and reloads it, as after a USB reset.
 pub static RELOAD_AFTER_APDU: core::sync::atomic::AtomicBool =
     core::sync::atomic::AtomicBool::new(false);
+pub mod presence;
 pub mod protocol;
 /// RSA key pool: idle-time pre-generation, rotation and issue (`rsa`).
 #[cfg(feature = "rsa")]
 pub mod rsa_pool;
 pub mod security;
 pub mod serial_debug;
+pub mod update_mode;
 pub mod watchdog;
 
 // These modules depend on embassy-rp / embassy-usb / embassy-time which

@@ -135,13 +135,14 @@ pub mod pin_policy {
     pub const ALWAYS: u8 = 0x03;
 }
 
-/// PIV touch policies (Yubico values).  Without a button only "default"
-/// and "never" can be honoured.
+/// Touch policies (Yubico values), see [`crate::presence`].
 pub mod touch_policy {
-    /// The slot default (never, on this device).
+    /// A press for every use in a build with the button, else none.
     pub const DEFAULT: u8 = 0x00;
     /// No touch.
     pub const NEVER: u8 = 0x01;
+    /// A press for every use; refused in a build without the button.
+    pub const ALWAYS: u8 = 0x02;
 }
 
 // ---------------------------------------------------------------------------
@@ -239,6 +240,9 @@ impl KeyPolicy {
             },
             TAG_TOUCH_POLICY => match value {
                 [t @ (touch_policy::DEFAULT | touch_policy::NEVER)] => self.touch_policy = *t,
+                [touch_policy::ALWAYS] if crate::presence::ENABLED => {
+                    self.touch_policy = touch_policy::ALWAYS
+                }
                 _ => return Err(SW_WRONG_DATA),
             },
             _ => return Err(SW_WRONG_DATA),
@@ -361,7 +365,11 @@ fn put<const N: usize>(out: &mut heapless::Vec<u8, N>, bytes: &[u8]) -> Result<(
 /// its use on flash.  If the write fails the use is refused (6581) and
 /// `obj` keeps its old count.
 ///
-/// Errors: 6A84 counter exhausted, 6985 algorithm not allowed, 6581 storage.
+/// In a build with the APPROVE button it then waits for a press, unless the
+/// key's touch policy is "never".
+///
+/// Errors: 6A84 counter exhausted, 6985 algorithm not allowed, 6600 not
+/// approved, 6581 storage.
 pub fn authorize_use(
     store: &mut dyn KeyStore,
     obj: &mut KeyObject,
@@ -377,6 +385,7 @@ pub fn authorize_use(
     if !allowed {
         return Err(SW_CONDITIONS_NOT_SATISFIED);
     }
+    crate::presence::require_for_key(obj.policy.touch_policy)?;
     if let Some(n) = obj.policy.use_counter {
         obj.policy.use_counter = Some(n - 1);
         if store.save_key(obj).is_err() {
@@ -556,7 +565,7 @@ mod tests {
             &[0xA5, 0x03, 0xC0, 0x01, 0x00],             // unknown tag
             &[0xA5, 0x05, 0x92, 0x01, 0x00],             // length mismatch
             &[0xA6, 0x03, 0x92, 0x01, 0x00],             // wrong container
-            &[0xA5, 0x03, 0xAB, 0x01, 0x02],             // touch "always"
+            &[0xA5, 0x03, 0xAB, 0x01, 0x03],             // touch "cached"
             &[0xA5, 0x06, 0x92, 0x01, 0x00, 0x92, 1, 0], // repeated tag
         ] {
             assert!(KeyPolicy::decode(bad).is_err(), "{bad:02X?}");

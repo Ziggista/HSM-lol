@@ -79,8 +79,7 @@ fn configure() {
 fn stop() {
     let t = embassy_rp::pac::TRNG;
     t.rnd_source_enable().write(|w| w.set_rnd_src_en(false));
-    t.rst_bits_counter()
-        .write(|w| w.set_rst_bits_counter(true));
+    t.rst_bits_counter().write(|w| w.set_rst_bits_counter(true));
 }
 
 /// Fill `out` from the noise source, through the health tests.

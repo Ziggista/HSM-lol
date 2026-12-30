@@ -28,6 +28,10 @@
 //! - P1=0x50: RSA_POOL_STATUS (no auth)
 //! - P1=0x51: RSA_POOL_CONFIG (SO-PIN; data = flags, max age, depths)
 //! - P1=0x60: MLDSA_PUBLIC_KEY (user PIN; P2 = key ref)
+//! - P1=0x64: SELF_TEST_STATUS (no auth)
+//! - P1=0x65: KEY_TOUCH (SO-PIN; P2 = key ref; data: none = read, 01 = no
+//!   press needed, 00 = press needed; a change needs a press)
+//! - P1=0x66: UPDATE_MODE (SO-PIN and a press; restart into BOOTSEL)
 //! - P1=0x61–0x63: T-of-N DKEK split: start, issue, restore (SO-PIN)
 
 use pico2hsm_core::apdu::{
@@ -45,6 +49,8 @@ use crate::storage::KeyStore;
 pub const INS_EXTRAS: u8 = 0x54;
 /// SELF-TEST STATUS; also answered in the error state.
 pub const P1_SELF_TEST: u8 = 0x64;
+pub const P1_KEY_TOUCH: u8 = 0x65;
+pub const P1_UPDATE_MODE: u8 = 0x66;
 
 /// Handle an EXTRAS APDU command.
 pub fn handle(
@@ -73,6 +79,20 @@ pub fn handle(
         // checks and repairs them first.
         0x48 => handle_store_health(store, cmd),
         P1_SELF_TEST => ApduResponse::ok(&crate::crypto::selftest::status()),
+        P1_KEY_TOUCH | P1_UPDATE_MODE => {
+            if !state.so_pin_verified {
+                return ApduResponse::err(SW_SECURITY_STATUS);
+            }
+            let done = if cmd.p1 == P1_KEY_TOUCH {
+                key_touch(store, cmd)
+            } else {
+                crate::presence::require().map(|()| {
+                    crate::update_mode::request();
+                    ApduResponse::ok(&[])
+                })
+            };
+            done.unwrap_or_else(ApduResponse::err)
+        }
         // OPEN DEGRADED (§9.3) and ACCEPT STORE (§16 OD-1): SO-PIN.
         0x4F | 0x53 => {
             if !state.so_pin_verified {
@@ -155,6 +175,26 @@ pub fn handle(
             }
         }
     }
+}
+
+/// Read or change whether key `P2` needs a press of the APPROVE button.
+fn key_touch(store: &mut dyn KeyStore, cmd: &ApduCommand<'_>) -> Result<ApduResponse, u16> {
+    use crate::security::key_policy::touch_policy::{DEFAULT, NEVER};
+    let Ok(Some(mut key)) = store.fetch_key(KeyId::sc_hsm(0, cmd.p2)) else {
+        return Err(pico2hsm_core::apdu::SW_FILE_NOT_FOUND);
+    };
+    match cmd.data {
+        [] => {}
+        [t @ (DEFAULT | NEVER)] => {
+            crate::presence::require()?;
+            key.policy.touch_policy = *t;
+            store
+                .save_key(&key)
+                .map_err(|_| pico2hsm_core::apdu::SW_MEMORY_FAILURE)?;
+        }
+        _ => return Err(SW_WRONG_DATA),
+    }
+    Ok(ApduResponse::ok(&[key.policy.touch_policy]))
 }
 
 // ---------------------------------------------------------------------------
@@ -498,6 +538,9 @@ fn handle_noise_finalize_send_v2(
         || challenge != &stored_challenge
     {
         return abort_exchange(state, SW_SECURITY_STATUS);
+    }
+    if let Err(sw) = crate::presence::require() {
+        return ApduResponse::err(sw);
     }
     let Some(dkek) = state.dkek.get_dkek().map(|d| Zeroizing::new(*d)) else {
         return abort_exchange(state, SW_CONDITIONS_NOT_SATISFIED);

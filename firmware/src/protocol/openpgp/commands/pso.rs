@@ -89,6 +89,9 @@ fn handle_cds(state: &mut OpenPgpState, cmd: &ApduCommand<'_>) -> ApduResponse {
     if cmd.data.is_empty() {
         return ApduResponse::err(SW_WRONG_DATA);
     }
+    if let Err(sw) = crate::presence::require() {
+        return ApduResponse::err(sw);
+    }
 
     // Copy private key to local buffer
     let priv_len = priv_key.len();
@@ -154,6 +157,9 @@ fn handle_decipher(state: &mut OpenPgpState, cmd: &ApduCommand<'_>) -> ApduRespo
 
     if cmd.data.is_empty() {
         return ApduResponse::err(SW_WRONG_DATA);
+    }
+    if let Err(sw) = crate::presence::require() {
+        return ApduResponse::err(sw);
     }
 
     // Copy private key

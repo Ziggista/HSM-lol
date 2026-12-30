@@ -50,9 +50,11 @@ impl<A: CounterFlash, B: CounterFlash> TwinLog<A, B> {
     }
 
     /// The right content of a slot, and whether taking it repairs damage.
-    fn pick(x: [u8; SLOT_SIZE], y: [u8; SLOT_SIZE], ok: impl Fn(&[u8; SLOT_SIZE]) -> bool)
-        -> ([u8; SLOT_SIZE], bool)
-    {
+    fn pick(
+        x: [u8; SLOT_SIZE],
+        y: [u8; SLOT_SIZE],
+        ok: impl Fn(&[u8; SLOT_SIZE]) -> bool,
+    ) -> ([u8; SLOT_SIZE], bool) {
         if x == y {
             return (x, false);
         }

@@ -307,7 +307,9 @@ const _: () = {
         assert!(BOARDS[IMPLIES[i].0].precedence > BOARDS[IMPLIES[i].1].precedence);
         i += 1;
     }
-    assert!(str_eq(BOARDS[2].feature, "rp2350_one_16m") && str_eq(BOARDS[1].feature, "rp2350_one_4m"));
+    assert!(
+        str_eq(BOARDS[2].feature, "rp2350_one_16m") && str_eq(BOARDS[1].feature, "rp2350_one_4m")
+    );
     assert!(str_eq(BOARDS[7].feature, "rp2354a_2m") && str_eq(BOARDS[0].feature, "pico2_4m"));
 };
 
