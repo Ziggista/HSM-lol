@@ -1,12 +1,14 @@
-# Bitcoin multisig signing with PSBT: plan
+# Bitcoin multisig signing with PSBT: shelved
 
-30 December 2026. **The firmware signs 2-of-3 and 3-of-5 test transactions on emulated boards. No real board, real screen, Bitcoin node or wallet program has been tried.** No real coins until the last step below is done and someone independent has reviewed the code.
+**Ziggista shelved this on 30 December 2026.** No further work is planned, and it goes into no firmware release. All the code and a copy of this page are on the branch [claude/project-thread-2lz14o](https://github.com/Ziggista/HSM-lol/tree/claude/project-thread-2lz14o/wallet).
+
+**Where it stands:** emulated boards signed 2-of-3 and 3-of-5 payments that confirmed on a private Bitcoin test network. No real board, real screen, public network or the Sparrow program itself has been tried. Nobody independent has reviewed it, so no real coins.
 
 ## Summary
 
 - **Each board is one signer** in a Bitcoin multisig wallet. 2-of-3 is the target, up to 3-of-5. Ziggista chose PSBT; the numbers are a recommendation they haven't confirmed.
 - **It needs a screen.** Without one, a hacked PC can swap the transaction, and pressing APPROVE proves nothing. The version 4 design now has one as an optional part, on the same board size. Ziggista hasn't approved it, and nothing is built or ordered.
-- **Next is a test network:** a small PC tool, then Bitcoin Core on regtest, then Sparrow.
+- **It works from the PC too.** A small tool passes PSBT files between Bitcoin Core and the boards.
 - **CA keys stay the main job.** The wallet is a separate firmware build. Use separate boards for CA keys and wallet keys.
 
 ## Why a screen
@@ -74,15 +76,15 @@ This step matters as much as signing. [Attacks on other hardware wallets](https:
 | Checks and shows the transaction | Builds the PSBT |
 | Signs after PIN and APPROVE | Passes the PSBT between signers, combines and sends it |
 
-A small PC tool will move a PSBT file to the board and back.
+The PC tool, `tools/python/psbt-tool.py` on the branch, moves a PSBT file to the board and back.
 
 | Wallet software | How it would work | Status |
 | --- | --- | --- |
-| [Sparrow](https://sparrowwallet.com/) | Add each board as an "xPub / Watch Only" signer, save the PSBT, sign it with our tool, load it back | First target. Not tried |
-| [Bitcoin Core](https://github.com/bitcoin/bitcoin/blob/master/doc/multisig-tutorial.md) | Its command-line multisig steps, with our tool in place of its own signing step | Use it for the automatic tests. Not tried |
+| [Sparrow](https://sparrowwallet.com/) | Paste the descriptor the tool prints, save the PSBT, sign it with the tool, load it back | Its library reads our descriptor and our signatures, and we read its files. The program itself: not tried |
+| [Bitcoin Core](https://github.com/bitcoin/bitcoin/blob/master/doc/multisig-tutorial.md) | Import the descriptor the tool prints, make the PSBT there, sign it with the tool | **Works**, version 32.2 on regtest |
 | Bitcoin Core's plug-in for hardware signers | Its [description](https://github.com/bitcoin/bitcoin/blob/master/doc/external-signer.md) covers single-key wallets | Not for multisig |
 
-**One thing to test early:** Sparrow may leave out the earlier transactions that check 3 needs. Its 2.5.5 release notes mention adding them for one particular device. If so, our tool can fetch them from your own node, which is safe because the board checks their hashes.
+Check 3 needs the earlier transactions. From its source, Sparrow includes them for a watch-only signer. If a PSBT lacks them, the tool can get them from your own node, which is safe because the board checks their hashes.
 
 ## What the firmware had before this work
 
@@ -141,8 +143,8 @@ Keep the signers apart:
 | 0. Can it work? | Firmware crypto against Bitcoin Core's script checker | **Done**, below |
 | 1. PSBT code | Reader, checks, addresses, wallet registration, as a separate library | **Done on a PC**, below |
 | 2. Firmware | Commands, wallet keys, backup, screen pages, `wallet` build | **Done in the emulator and on a PC**, below |
-| 3. Test network | PC tool with Bitcoin Core on regtest, then Sparrow | A payment confirms on regtest |
-| 4. Real boards | Version 4 with the screen, on a public test network | Two real boards sign a payment, and a lost board is recovered |
+| 3. Test network | PC tool with Bitcoin Core on regtest, then Sparrow | **Done on regtest** with emulated boards, below. The Sparrow program not tried |
+| 4. Real boards (shelved) | Version 4 with the screen, on a public test network | Two real boards sign a payment, and a lost board is recovered |
 | 5. Real coins | Not planned | Needs an independent review first |
 
 Steps 1 to 3 need no hardware. Test builds refuse mainnet keys and paths.
@@ -192,15 +194,34 @@ It is on the same branch, as the firmware option `wallet`. It isn't in any relea
 
 - **One bug found by the emulator, now fixed:** the board hung while starting its screen. A real chip may not have hung, but the code no longer depends on it.
 - **Time:** in the emulator, signing takes about 2 seconds for 2 inputs and 7 seconds for 32, button presses included. The emulator isn't exact, so a real board will differ.
-- **Not covered:** a real board, a real screen, a Bitcoin node, Sparrow, and any independent review. The attacks ran on the firmware's code on a PC, not in the emulator.
+- **Not covered in this step:** a real board, a real screen and any independent review. The attacks ran on the firmware's code on a PC, not in the emulator.
 - **To check on the first real screen:** the picture may need turning by 180°, and may sit a pixel or two off. Both are constants in `firmware/src/board/v4_screen.rs`.
 
 The PC keeps a 32-byte proof for each board after the wallet is registered. With it, the wallet opens again without repeating the pages. A proof works only for that wallet and that board.
 
 Wallet boards take the version 4 parts with the screen, and hold no CA keys. To repeat the tests, see `wallet/README.md` on the branch. The changes to the emulator, its last results and [pictures of the pages](emulator/pages.png) are in [emulator/](emulator/).
 
-## Still open
+## Step 3: what was built
 
-- Ziggista's yes or no to the screen and second button, before version 4 is ordered.
-- PC software must wait while somebody reads the pages, up to 60 seconds each.
-- Step 3 needs Bitcoin Core. Its download site, bitcoincore.org, is blocked from the workspace used here.
+`psbt-tool.py` makes a wallet key, puts the signers' keys together, registers the wallet on each board, shows a receiving address and signs a PSBT file. `psbt-tool.py --help` explains each step.
+
+`regtest.py` tests it with Bitcoin Core 32.2, built from its official source, and emulated boards. It ran as 2-of-3 with three boards and as 3-of-5 with five:
+
+| Test | Result |
+| --- | --- |
+| Every board's screen shows the same check code | Same picture on each |
+| Receiving address on the board, in Bitcoin Core and from Sparrow's library | The same |
+| Payment signed by one board after the other | Confirmed |
+| Payment signed separately, then combined, with the earlier transactions fetched from the node | Confirmed |
+| Payment whose PSBT Sparrow's library rewrote before each signature | Confirmed. The library accepted the signatures |
+| NEXT on the last page | Not signed |
+| A backup and 2 of 3 shares, turned into the 24 words | Same wallet key |
+
+**Found on the way:** Bitcoin Core 32 writes PSBT version 2 unless told otherwise. The board reads only version 0, so the tool translates. The board still checks and shows everything itself.
+
+## Picking it up again
+
+1. Merge the `firmware` branch first. The branch here started from its commit `85c3283` and has merged it up to `674b413`. Later fixes, such as `8840425` and `cc15b8c`, are missing.
+2. Decide on the screen and second button. They are an optional part of the version 4 design that Ziggista hasn't approved, and signing doesn't work without them.
+3. Then step 4: two real boards on a public test network. On the first real screen, check the picture's direction and position (`firmware/src/board/v4_screen.rs`).
+4. PC software must wait while somebody reads the pages, up to 60 seconds each.
