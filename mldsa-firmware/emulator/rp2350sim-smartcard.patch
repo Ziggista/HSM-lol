@@ -119,13 +119,17 @@ index 0000000..a072761
 +}
 diff --git a/cmd/hsmsim/main.go b/cmd/hsmsim/main.go
 new file mode 100644
-index 0000000..871ebcf
+index 0000000..a896a03
 --- /dev/null
 +++ b/cmd/hsmsim/main.go
-@@ -0,0 +1,198 @@
+@@ -0,0 +1,277 @@
 +// hsmsim boots a flash image and answers APDUs (hex lines on stdin) through
 +// the emulated USB smart-card reader.  Lines: "apdu <hex>", "reboot", "quit",
 +// "flip <flash|a|b> <offset> <count> <xor hex>" (damage a memory in place),
++// "button <on|off|held>" (whether somebody presses APPROVE when its light
++// blinks, or it is stuck down;
++// answers the number of presses so far), "bootsel" (run until the firmware
++// asks the bootrom for BOOTSEL, and check that it wiped the RAM),
 +// "cut <microseconds> <hex>" (send an APDU, then cut the power after that time).
 +package main
 +
@@ -158,6 +162,8 @@ index 0000000..871ebcf
 +	bootMS := flag.Uint64("boot-ms", 20000, "virtual time allowed for boot")
 +	chips := [2]*string{flag.String("chip-a", "", "M95P08 on SPI1, CS GPIO13: its content, written back"),
 +		flag.String("chip-b", "", "M95P08 on SPI0, CS GPIO5: its content, written back")}
++	fuses := flag.String("otp", "", "fuses: lines of row and raw value in hex, written back")
++	uart := flag.String("uart", "", "append what the firmware sends on UART0 to this file")
 +	flag.Parse()
 +	img, err := os.ReadFile(*flash)
 +	if err != nil {
@@ -173,7 +179,28 @@ index 0000000..871ebcf
 +	}
 +	c.Logger = slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: lvl}))
 +	c.LoadFlashImage(img)
++	if *uart != "" {
++		f, err := os.OpenFile(*uart, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
++		if err != nil {
++			panic(err)
++		}
++		c.OnUART0 = func(b byte) { f.Write([]byte{b}) }
++	}
 +	c.SetTRNGSeed(*seed * 0xD1342543DE82EF95)
++	if *fuses != "" {
++		b, err := os.ReadFile(*fuses)
++		if err != nil {
++			panic(err)
++		}
++		for _, l := range strings.Split(strings.TrimSpace(string(b)), "\n") {
++			var row int
++			var raw uint32
++			if _, err := fmt.Sscanf(l, "%x %x", &row, &raw); err != nil {
++				panic(err)
++			}
++			c.SetOTPRow(row, raw)
++		}
++	}
 +	var ee [2]*m95p
 +	for i, f := range chips {
 +		if *f == "" {
@@ -191,7 +218,14 @@ index 0000000..871ebcf
 +	if ee[1] != nil {
 +		c.OnSPI0 = ee[1].transfer
 +	}
++	// The APPROVE button (GPIO 16 to ground): pressed 100 ms after the green
++	// light (GPIO 17, or 25 on a Pico 2) goes off, for 200 ms.
++	pressing, held, ready, presses, pressAt := true, false, false, 0, uint64(0)
++	c.Pins.SetExternal(16, true)
 +	c.Pins.OnChange = func(pin int, level bool) {
++		if (pin == 17 && (ee[0] != nil || ee[1] != nil) || pin == 25) && !level && pressing && ready && pressAt == 0 {
++			pressAt = c.Cycles + 100*ms
++		}
 +		for _, e := range ee {
 +			if e != nil && pin == e.cs && level {
 +				e.deselect()
@@ -201,6 +235,17 @@ index 0000000..871ebcf
 +	save := func() {
 +		if err := os.WriteFile(*flash, c.FlashCopy(), 0o600); err != nil {
 +			panic(err)
++		}
++		if *fuses != "" {
++			var b strings.Builder
++			for row, raw := range c.OTPRowsCopy() {
++				if raw != 0 {
++					fmt.Fprintf(&b, "%03x %06x\n", row, raw)
++				}
++			}
++			if err := os.WriteFile(*fuses, []byte(b.String()), 0o600); err != nil {
++				panic(err)
++			}
 +		}
 +		for i, e := range ee {
 +			if e == nil {
@@ -215,6 +260,19 @@ index 0000000..871ebcf
 +			}
 +		}
 +	}
++	down := false
++	button := func() {
++		switch {
++		case pressAt == 0:
++		case !down && c.Cycles >= pressAt:
++			down = true
++			presses++
++			c.Pins.SetExternal(16, false)
++		case down && c.Cycles >= pressAt+200*ms:
++			down, pressAt = false, 0
++			c.Pins.SetExternal(16, true)
++		}
++	}
 +	seq := byte(0)
 +	exchange := func(typ byte, body []byte, limit uint64) []byte {
 +		m := make([]byte, 10, 10+len(body))
@@ -224,6 +282,7 @@ index 0000000..871ebcf
 +		boots := c.BootCount()
 +		for t := uint64(0); t < limit; t++ {
 +			c.Run(ms)
++			button()
 +			if c.Halted || c.BootCount() != boots {
 +				die(c, "device reset or halted")
 +			}
@@ -246,6 +305,7 @@ index 0000000..871ebcf
 +	}
 +	boot := func() {
 +		w := time.Now()
++		ready = false
 +		c.Boot()
 +		for _, e := range ee { // a warm reset can interrupt nothing on the chips
 +			if e != nil {
@@ -259,6 +319,7 @@ index 0000000..871ebcf
 +			}
 +			c.Run(ms)
 +		}
++		ready = true
 +		_, part := c.Partition()
 +		atr := exchange(0x62, nil, 5000)
 +		fmt.Printf("booted t=%dms wall=%.1fs red=%v partition=%d vectors=%08x core1=%d atr=%x\n", c.Cycles/ms,
@@ -296,6 +357,24 @@ index 0000000..871ebcf
 +				mem[at+i] ^= x[0]
 +			}
 +			fmt.Println("ok")
++		case "button":
++			pressing = f[1] == "on"
++			held = f[1] == "held"
++			c.Pins.SetExternal(16, !held)
++			fmt.Println("ok", presses)
++		case "bootsel":
++			kind := uint8(0)
++			for t := 0; t < 3000 && kind == 0 && !c.Halted; t++ {
++				c.Run(ms)
++				kind = c.PendingBootType()
++			}
++			dirty := 0
++			for _, b := range c.SRAM {
++				if b != 0 {
++					dirty++
++				}
++			}
++			fmt.Println("ok type", kind, "RAM bytes not zero", dirty)
 +		case "cut":
 +			b, _ := hex.DecodeString(f[2])
 +			var us uint64
@@ -370,6 +449,28 @@ index 16e9fff..50112b3 100644
  	c.CPU1.Parked = true
  	c.boots = boots + 1
  	c.bootSP = c.CPU0.MSP
+diff --git a/internal/rp2350/otp.go b/internal/rp2350/otp.go
+index e531257..74c828e 100644
+--- a/internal/rp2350/otp.go
++++ b/internal/rp2350/otp.go
+@@ -319,8 +319,15 @@ func (o *otpBlock) readReg(c *Chip, off uint32) (uint32, bool) {
+ 	case off >= otpCRTKeyW0 && off <= otpCRTKeyW3:
+ 		return 0, true
+ 	case off == otpCritical:
+-		// Secure boot and debug-disable flags would come from the CRIT
+-		// rows; secure boot is not modelled, so a blank device reads 0.
++		// Firmware sees SECURE_BOOT_ENABLE when 3 of the 8 CRIT1 copies have
++		// it.  Boot here still checks no signature.
++		n := uint32(0)
++		for row := 0x40; row < 0x48; row++ {
++			n += o.rows[row] & 1
++		}
++		if n >= 3 {
++			return 1, true
++		}
+ 		return 0, true
+ 	case off == otpKeyValid:
+ 		return 0, true
 diff --git a/internal/rp2350/picobin.go b/internal/rp2350/picobin.go
 index 9f7c0be..a724465 100644
 --- a/internal/rp2350/picobin.go
@@ -525,10 +626,10 @@ index 263de33..7e5f591 100644
  	}
 diff --git a/internal/rp2350/usb_ccid.go b/internal/rp2350/usb_ccid.go
 new file mode 100644
-index 0000000..46eee0d
+index 0000000..189858e
 --- /dev/null
 +++ b/internal/rp2350/usb_ccid.go
-@@ -0,0 +1,52 @@
+@@ -0,0 +1,56 @@
 +package rp2350
 +
 +import "fmt"
@@ -581,3 +682,7 @@ index 0000000..46eee0d
 +	u := c.usb
 +	return fmt.Sprintf("attached=%v enabled=%v state=%d step=%d intr=%08x inte=%08x sie=%08x siectrl=%08x main=%08x buff=%08x wait=%d", u.attached, u.enabled(), u.state, u.step, u.intr, u.inte(), u.sieStatus, u.regs.regs[usbSIECTRL/4], u.regs.regs[usbMAINCTRL/4], u.buffStatus, u.wait)
 +}
++
++// PendingBootType is the reboot type the firmware asked the bootrom for
++// (2 = BOOTSEL), until the reset happens.
++func (c *Chip) PendingBootType() uint8 { return c.pendingBootType }

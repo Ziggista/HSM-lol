@@ -10,8 +10,8 @@
         ],
         "permissions": {
             "secure": "rw",
-            "nonsecure": "rw",
-            "bootloader": "rw"
+            "nonsecure": "",
+            "bootloader": "r"
         }
     },
     "partitions": [
@@ -19,7 +19,7 @@
             "name": "fw-a",
             "id": 0,
             "start": "8K",
-            "size": "1880K",
+            "size": "856K",
             "families": [
                 "rp2350-arm-s"
             ],
@@ -32,7 +32,7 @@
         {
             "name": "binding",
             "id": 16,
-            "start": "1888K",
+            "start": "864K",
             "size": "32K",
             "families": [
                 "data"
@@ -48,7 +48,7 @@
         {
             "name": "counters",
             "id": 17,
-            "start": "1920K",
+            "start": "896K",
             "size": "64K",
             "families": [
                 "data"
@@ -64,7 +64,7 @@
         {
             "name": "rsa-pool",
             "id": 18,
-            "start": "1984K",
+            "start": "960K",
             "size": "48K",
             "families": [
                 "data"
@@ -80,7 +80,7 @@
         {
             "name": "spare",
             "id": 19,
-            "start": "2032K",
+            "start": "1008K",
             "size": "16K",
             "families": [
                 "data"
@@ -96,8 +96,8 @@
         {
             "name": "keystore",
             "id": 20,
-            "start": "2052K",
-            "size": "2044K",
+            "start": "1028K",
+            "size": "1020K",
             "families": [
                 "data"
             ],

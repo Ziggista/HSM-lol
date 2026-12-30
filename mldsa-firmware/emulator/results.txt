@@ -1,0 +1,30 @@
+Release image 2ce9568cf5a99385a9e4c11ba1d348c8d621990c988872e8e492f25abe51761d (built from 105a093), in the emulator, 30 December 2026.
+The published image differs from it only in the start-up block and the self-check signature; it was rerun for: make, internal.
+prod used the separate build with rollback and retire-boot-key.
+
+approve: PASS approve
+binding: PASS binding
+bits: PASS bits
+counters: PASS counters
+cut130000: PASS cut130000
+cut140000: PASS cut140000
+cut141000: PASS cut141000
+cut143000: PASS cut143000
+cut144000: PASS cut144000
+cut145000: PASS cut145000
+cut147000: PASS cut147000
+cut150000: PASS cut150000
+cut20000: PASS cut20000
+e2e: PASS 
+firmware: PASS firmware
+held: PASS held
+internal: PASS internal
+live: PASS live
+lost: PASS lost
+new-chips: PASS new-chips
+no-chip-a: PASS no-chip-a
+prod: PASS production image
+tags: PASS tags
+timeout: PASS timeout
+two-copies: PASS two-copies
+update: PASS update

@@ -7,14 +7,27 @@ from cryptography import x509
 from cryptography.hazmat.primitives import serialization as S, hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 W=tempfile.mkdtemp(prefix='e2e-'); os.chdir(W); SO='3537363231383830'; PIN='648219'
+REL=os.environ.get('REL')   # test this release image, with a storage secret in the fuses, instead of the bench image
+def ecc(x):   # the bootrom's code, from pico2hsm's provisioning tool
+    m=sys.modules.get('pd')
+    if not m: s=importlib.util.spec_from_file_location('pd',f'{SRC}/tools/provision-device.py'); m=sys.modules['pd']=importlib.util.module_from_spec(s); s.loader.exec_module(m)
+    return m.ecc_row(x)
+def storage_secret():
+    ikm,rows=os.urandom(64),{}
+    for i in range(32): rows[0x100+i]=ecc(ikm[2*i]<<8|ikm[2*i+1]); rows[0x120+i]=rows[0x100+i]^0xFFFFFF
+    return rows
+def write_fuses(f,rows): open(f,'w').write('\n'.join(f'{r:x} {v:x}' for r,v in rows.items()))
+def image(): import glob; return glob.glob(REL+'/*-unsigned.bin')[0] if REL else os.path.expanduser(f'~/w/out/{img}.bin')
 class Dev:
     def __init__(s,name,seed):
         s.name=name; s.f=f'{W}/{name}.flash'; s.seed=seed; s.chips=['a','b'] if board=='raid' else []
         for c in s.chips: open(f'{s.f}.{c}','wb').write(b'\xff'*(1<<20))
         s.boots=[]
-        subprocess.run([sys.executable,'-I',f'{EMU}/mkflash.py',f'{SRC}/boards/{pt}.json',os.path.expanduser(f'~/w/out/{img}.bin'),s.f,str(size)],check=True); s.start()
+        subprocess.run([sys.executable,'-I',f'{EMU}/mkflash.py',f'{SRC}/boards/{pt}.json',image(),s.f,str(size)],check=True)
+        if REL: write_fuses(s.f+'.fuses',storage_secret())
+        s.start()
     def start(s):
-        s.p=subprocess.Popen([f'{EMU}/hsmsim','-flash',s.f,'-seed',str(s.seed)]+[x for c in s.chips for x in (f'-chip-{c}',f'{s.f}.{c}')],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True); print(s.name,s.read(),flush=True)
+        s.p=subprocess.Popen([f'{EMU}/hsmsim','-flash',s.f,'-seed',str(s.seed)]+[x for c in s.chips for x in (f'-chip-{c}',f'{s.f}.{c}')]+(['-otp',s.f+'.fuses'] if REL else [])+['-uart',s.f+'.uart'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True); print(s.name,s.read(),flush=True)
     def read(s):
         l=s.p.stdout.readline().strip()
         if not l or l.startswith('fail'): raise SystemExit(f'{s.name}: {l}')
@@ -45,6 +58,7 @@ if __name__=='__main__':
     tool(A,'split','--threshold','2','--shares','3')
     tool(A,'keygen','--key','1','--pub','root.pub'); tool(A,'root','--key','1','--cn','Lab Root','--out','root.pem')
     tool(A,'backup','--key','1','--out','key1.wrapped')
+    tool(A,'verify','share1.bin','share2.bin','share3.bin','--backup','key1.wrapped')
     A.off_on(); tool(A,'root','--key','1','--cn','Lab Root','--out','root2.pem')
     tool(B,'import','--key','1','key1.wrapped',refused=True)
     tool(B,'restore','share1.bin','share3.bin')
@@ -54,6 +68,9 @@ if __name__=='__main__':
     tool(B,'issue','--key','1','--ca','root.pem','--csr','leaf.csr','--out','leaf.pem')
     R=x509.load_pem_x509_certificate(open('root.pem','rb').read()); L=x509.load_pem_x509_certificate(open('leaf.pem','rb').read())
     R.verify_directly_issued_by(R); L.verify_directly_issued_by(R); print('root made on A and leaf signed on B both verify')
+    tool(B,'csr','--key','1','--cn','Issuing CA','--out','i.csr'); tool(B,'intermediate','--key','1','--ca','root.pem','--csr','i.csr','--out','i.pem')
+    tool(B,'crl','--key','1','--ca','root.pem','--revoke','leaf.pem','--out','r.crl')
+    I=x509.load_pem_x509_certificate(open('i.pem','rb').read()); I.verify_directly_issued_by(R); C=x509.load_pem_x509_crl(open('r.crl','rb').read()); assert C.is_signature_valid(R.public_key()) and len(C)==1; print('intermediate CA and CRL verify')
     tool(B,'keygen','--key','2','--pub','b2.pub'); assert open('b2.pub','rb').read()!=open('root.pub','rb').read()
     for d in (A,B): d.say('quit')
     seedless=open(A.f,'rb').read(); print('PASS',W)
