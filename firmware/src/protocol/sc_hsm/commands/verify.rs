@@ -77,7 +77,7 @@ pub fn handle(state: &mut ScHsmState, cmd: &ApduCommand<'_>) -> ApduResponse {
                 Check::Right(secret) => {
                     state.vault.secret = secret;
                     state.pin_verified = true;
-                    state.pin_retry_count = 3;
+                    state.pin_retry_count = state.pin_limit;
                     ApduResponse::ok(&[])
                 }
                 Check::Wrong(left) => {

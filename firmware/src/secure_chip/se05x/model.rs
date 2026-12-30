@@ -57,6 +57,8 @@ pub(crate) enum Fault {
 pub(crate) struct Model {
     pub keys: Keys,
     objects: BTreeMap<u32, Object>,
+    /// Bytes left; what an object takes is a guess.
+    pub free: u32,
     // From here on lost at reset.
     scp: Option<Scp>,
     in_key_domain: bool,
@@ -98,6 +100,7 @@ fn tlv(tag: u8, v: &[u8]) -> Vec<u8> {
 }
 
 type Sw = u16;
+const OBJECT: u32 = 60;
 const NOT_MET: Sw = 0x6985;
 const DENIED: Sw = 0x6986;
 
@@ -106,6 +109,7 @@ impl Model {
         Model {
             keys: FACTORY_KEYS,
             objects: BTreeMap::new(),
+            free: 100_000,
             scp: None,
             in_key_domain: false,
             sessions: Vec::new(),
@@ -432,6 +436,7 @@ impl Model {
                 let r = self.rand(id as usize);
                 Ok(tlv(TAG_1, &r))
             }
+            [0x04, 0, 0x22] if id == 1 => Ok(tlv(TAG_1, &self.free.to_be_bytes())),
             [0x04, 0, 0x20] => Ok(tlv(TAG_1, &[7, 2, 22, 0x26, 0xF2, 1, 0])),
             [0x04, 0, 0x27] => Ok(tlv(TAG_1, &[2 - u8::from(self.objects.contains_key(&id))])),
             [0x02, 0, 0x25] => {
@@ -475,6 +480,7 @@ impl Model {
             [0x04, 0, 0x28] => {
                 found(self, MAY_DELETE)?;
                 self.objects.remove(&id);
+                self.free += OBJECT;
                 Ok(Vec::new())
             }
             [0x01 | 0x41, kind, 0] => self.create(head[0], kind, id, d, who),
@@ -603,6 +609,7 @@ impl Model {
             P1_COUNTER => Value::Counter(0, num(TAG_2).unwrap() as usize),
             _ => return Err(0x6A80),
         };
+        self.free = self.free.checked_sub(OBJECT).ok_or(0x6A84u16)?;
         self.objects.insert(id, Object { value, rules });
         Ok(Vec::new())
     }
@@ -769,6 +776,20 @@ fn a_new_seal_leaves_one_secret_and_a_power_cut_leaves_one_that_opens() {
     }
 }
 
+/// A chip with no room left keeps what it has.
+#[test]
+fn a_full_chip_refuses_a_new_pin_and_keeps_the_old_one() {
+    let mut c = chip();
+    c.seal(USER, &P, 3, &[7; 32]).unwrap();
+    assert_eq!(c.room().unwrap().unwrap().used, 1);
+    for free in [0, OBJECT] {
+        c.bus.free = free;
+        assert_eq!(c.seal(USER, &Q, 3, &[8; 32]), Err(ChipError::Refused));
+        restart(&mut c);
+        assert_eq!(*c.open(USER, &P).unwrap(), [7; 32]);
+    }
+}
+
 /// A power cut never gives a free attempt, and never looks like a wrong PIN.
 #[test]
 fn a_cut_during_open_costs_at_most_an_attempt() {
@@ -872,5 +893,10 @@ fn a_device_lives_with_it() {
     vault::install(Box::leak(Box::new(chip())), Zeroizing::new([3; 32]));
     vault_tests::life();
     // INITIALIZE gave the chip the board's own keys.
-    assert_eq!(vault::status(true), [Mode::Protected as u8, 1, 1]);
+    let s = vault::status(true);
+    assert_eq!(s[..3], [Mode::Protected as u8, 1, 1]);
+    // The PINs that `life` has set: 4 of the user's, 3 of the officer's.
+    assert_eq!(s[3..5], [0, 7]);
+    // The current two secrets are there as well.
+    assert_eq!(s[5..], (100_000 - 9 * OBJECT).to_be_bytes());
 }

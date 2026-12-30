@@ -97,6 +97,7 @@ const P1_USER_ID: u8 = 0x07;
 const P1_COUNTER: u8 = 0x08;
 const P2_CREATE_SESSION: u8 = 0x1B;
 const P2_CLOSE_SESSION: u8 = 0x1C;
+const P2_MEMORY: u8 = 0x22;
 const P2_LIST: u8 = 0x25;
 const P2_EXISTS: u8 = 0x27;
 const P2_DELETE: u8 = 0x28;
@@ -521,6 +522,24 @@ impl<B: Bus> SecureChip for Se05x<B> {
         } else {
             Ok(())
         }
+    }
+
+    fn room(&mut self) -> Result<Option<Room>, ChipError> {
+        let mut used = 0;
+        for gate in [Gate::User, Gate::SecurityOfficer] {
+            // Numbers are never used twice, so the highest tells how many.
+            used += self.numbers(gate)?.user.map_or(0, |n| n + 1) as u16;
+        }
+        const PERSISTENT: u8 = 1;
+        let a = self
+            .send(Cmd::applet(MANAGE, 0, P2_MEMORY).tlv(TAG_1, &[PERSISTENT]))?
+            .ok()?;
+        // Four bytes on the SE052F, two on its relatives.
+        let free = match a.find(TAG_1)? {
+            v @ ([_, _] | [_, _, _, _]) => v.iter().fold(0, |n, b| n << 8 | u32::from(*b)),
+            _ => return Err(ChipError::Link),
+        };
+        Ok(Some(Room { used, free }))
     }
 
     fn random(&mut self, out: &mut [u8]) -> Result<(), ChipError> {

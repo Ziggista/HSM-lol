@@ -51,6 +51,9 @@ approve-button = []
 # A place for a secure chip (SE052F on I2C0) that guards the PINs and part of
 # the storage key; works without one too (src/secure_chip).
 secure-chip = []
+# For boards that go to other people: INITIALIZE refuses (6400) when the
+# secure chip doesn't answer, instead of setting the board up without it.
+require-secure-chip = ["secure-chip"]
 # Older firmware can't be installed once a newer rollback version has run
 # with secure boot on: burns fuses (src/image_version.rs).  Release builds.
 rollback = []

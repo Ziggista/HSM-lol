@@ -51,7 +51,7 @@ pub fn well_formed(cmd: &ApduCommand<'_>) -> bool {
         && find_tlv(d, 0x91)
             .and_then(|v| v.first().copied())
             .map_or(true, |r| (1..=15).contains(&r))
-        && find_tlv(d, 0x93).map_or(true, |p| (8..=16).contains(&p.len()))
+        && find_tlv(d, 0x93).map_or(true, |p| (8..=16).contains(&p.len()) && !vault::answers())
 }
 
 fn find_tlv(data: &[u8], tag: u8) -> Option<&[u8]> {
@@ -151,6 +151,10 @@ pub fn handle(
         if p.len() < 8 || p.len() > 16 {
             return ApduResponse::err(SW_WRONG_LENGTH);
         }
+        // A secure chip has no gate for a PUK; the SO-PIN sets a new user PIN.
+        if vault::answers() {
+            return ApduResponse::err(SW_WRONG_DATA);
+        }
     }
 
     // Tag 0x92: DKEK share count (optional, 0 = no DKEK).
@@ -183,20 +187,18 @@ pub fn handle(
     // With a secure chip: a new storage secret, behind the new PINs.  This
     // comes before the wipe, so a cut anywhere from here on leaves an
     // SO-PIN that INITIALIZE takes (`Check::Stale`), whatever flash holds.
-    let secret = match vault::new_secret() {
+    // It can also change the chip's link keys for good, so nothing after it
+    // may refuse the request.
+    let secret = match vault::new_secret(puk.is_some()) {
         Ok(s) => s,
         Err(sw) => return ApduResponse::err(sw),
     };
-    if secret.is_some() && puk.is_some() {
-        // The chip has no gate for a PUK; the SO-PIN sets a new user PIN.
-        return ApduResponse::err(SW_WRONG_DATA);
-    }
     if let Some(s) = &secret {
         if let Err(sw) = vault::seal(Gate::SecurityOfficer, init_code, SO_PIN_TRIES, s) {
             return ApduResponse::err(sw);
         }
         let user = match user_pin {
-            Some(up) => vault::seal(Gate::User, up, retry_counter.max(3), s),
+            Some(up) => vault::seal(Gate::User, up, retry_counter, s),
             None => vault::erase(Gate::User),
         };
         if let Err(sw) = user {
@@ -269,6 +271,7 @@ pub fn handle(
         state.user_pin_hash = None;
     }
     state.pin_retry_count = retry_counter;
+    state.pin_limit = retry_counter;
 
     // Tag 0x93: PUK (optional, 8–16 bytes), using PBKDF2.
     if let Some(puk) = puk {
