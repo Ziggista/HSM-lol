@@ -1,0 +1,19 @@
+# Key material and backups never belong in this repository.
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.der
+*.wrapped
+*.bin
+*.dump
+share[0-9]*
+.env*
+# Build output and editor files
+__pycache__/
+target/
+*.kicad_prl
+*-backups/
+fp-info-cache
+~*.lck

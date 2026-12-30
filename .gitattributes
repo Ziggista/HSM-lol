@@ -1,0 +1,10 @@
+* text=auto eol=lf
+# Exact bytes matter in patches and factory files.
+*.patch -text
+*.csv -text
+*.zip binary
+*.uf2 binary
+*.stl binary
+*.png binary
+*.pdf binary
+*.kicad_pcb linguist-generated

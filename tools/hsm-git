@@ -1,0 +1,146 @@
+#!/usr/bin/env bash
+# hsm-git: commit project work safely from several machines at once.
+# There is no shared repository on the network folder. Each machine has its own
+# clone, and passes commits on as bundle files that are written once under a
+# unique name and never changed. Once GitHub is connected, it pushes there too.
+set -euo pipefail
+
+FILES=${HSM_FILES:-/mnt/project-files/pki-lab}
+STORE=${HSM_STORE:-/mnt/project-files/git}
+REPO=${HSM_REPO:-$HOME/hsm-repo}
+g() { git -C "$REPO" "$@"; }
+die() { echo "hsm-git: $*" >&2; exit 1; }
+
+usage() { cat <<'U'
+hsm-git status                            files that differ from the last commit
+hsm-git save WHO -F MSGFILE PATH...       commit your files (paths inside pki-lab)
+hsm-git save WHO -m "MESSAGE" PATH...
+hsm-git firmware WHO CHECKOUT [BRANCH]    publish the firmware source's commits
+hsm-git sync                              bring this machine's clone up to date
+WHO is a short name for your work: board, firmware, product, guide.
+Set HSM_ALLOW='path path' only for a file you have checked holds no secret.
+U
+exit 1; }
+
+remote() { [ -s "$STORE/github.txt" ] && echo "https://github.com/$(tr -d ' \n' < "$STORE/github.txt")" || true; }
+
+merge_in() { # commit, label
+  g merge-base --is-ancestor "$1" HEAD 2>/dev/null && return 0
+  g merge -q --no-edit -m "Merge work from $2" "$1" ||
+    { g merge --abort || true; die "conflict with $2: two people changed the same file. Nothing was lost; compare by hand."; }
+}
+
+sync() {
+  [ -d "$REPO/.git" ] || { mkdir -p "$REPO"; g init -q -b main; }
+  g config user.name Claude; g config user.email noreply@anthropic.com
+  # Only our own files are ever committed, so anything left over is from a failed save.
+  if g rev-parse -q --verify HEAD >/dev/null; then g reset -q --hard; g clean -fdq; fi
+  touch "$REPO/.git/seen"
+  local f n
+  for f in $(ls "$STORE"/bundles/main/*.bundle 2>/dev/null | sort -r); do
+    n=$(basename "$f"); grep -qxF "$n" "$REPO/.git/seen" && continue
+    if ! g fetch -q "$f" main 2>/dev/null; then echo "hsm-git: skipped unreadable $n (still uploading?)" >&2; continue; fi
+    if g rev-parse -q --verify HEAD >/dev/null; then merge_in "$(g rev-parse FETCH_HEAD)" "$n"; else g reset -q --hard FETCH_HEAD; fi
+    echo "$n" >> "$REPO/.git/seen"
+  done
+  local u; u=$(remote)
+  if [ -n "$u" ] && g fetch -q "$u" main 2>/dev/null; then
+    if g rev-parse -q --verify HEAD >/dev/null; then merge_in "$(g rev-parse FETCH_HEAD)" GitHub; else g reset -q --hard FETCH_HEAD; fi
+  fi
+}
+
+put_bundle() { # repo, branch, folder, who
+  local sha tmp name dir="$STORE/bundles/$3"
+  sha=$(git -C "$1" rev-parse "$2"); mkdir -p "$dir"
+  name="$(date -u +%Y%m%dT%H%M%SZ)-$4-${sha:0:10}.bundle"; tmp=$(mktemp)
+  git -C "$1" bundle create -q "$tmp" "refs/heads/$2"
+  cp "$tmp" "$dir/$name.part"; cmp -s "$tmp" "$dir/$name.part" || die "copy to $dir did not match, try again"
+  mv "$dir/$name.part" "$dir/$name"; rm -f "$tmp"
+  echo "saved $name"
+  [ "$3" = main ] && echo "$name" >> "$1/.git/seen" || true
+}
+
+BADNAME='\.(pem|key|p12|pfx|jks|wrapped|der|bin|img|dump)$|(^|/)share[-_]?[0-9]|(^|/)\.env'
+BADTEXT='BEGIN ([A-Z0-9]+ )*PRIVATE KEY|gh[pousr]_[A-Za-z0-9]{30}|github_pat_[A-Za-z0-9_]{30}|AKIA[0-9A-Z]{16}|sk-ant-[A-Za-z0-9-]{20}'
+scan() { # repo, then git diff arguments
+  local r=$1 bad="" p; shift
+  while IFS= read -r p; do
+    [[ " ${HSM_ALLOW:-} " == *" $p "* ]] && continue
+    if grep -qiE "$BADNAME" <<<"$p"; then bad+="  $p (name looks like key material)"$'\n'; fi
+  done < <(git -C "$r" "$@" --name-only --diff-filter=AMR --format= | sort -u)
+  local text; text=$(git -C "$r" "$@" --text -U0 --format= | grep -aE '^\+' || true)
+  grep -aqE "$BADTEXT" <<<"$text" && bad+="  a private key or access token in the text"$'\n'
+  [ -z "$bad" ] || { printf 'hsm-git: refused, possible secrets:\n%s' "$bad" >&2; return 1; }
+  if grep -aiE '^\+.*(so-)?pin[" =:]+[0-9a-f]{6,}' <<<"$text" | grep -avE '\b(123456|12345678)\b' | cut -c1-160 | head -5 | grep . >&2; then
+    echo "hsm-git: check that the lines above hold only sample PINs" >&2; fi
+}
+
+push_main() {
+  local u i; u=$(remote); [ -n "$u" ] || return 0
+  for i in 1 2 3; do
+    if g push -q "$u" main:main; then echo "pushed to $u"; return 0; fi
+    sync; sleep $((i * 2))
+  done
+  echo "hsm-git: GitHub push failed; the commit is safe as a bundle and goes up with the next push" >&2
+}
+
+save() {
+  local who=$1; shift; [[ $who =~ ^[a-z0-9-]+$ ]] || usage
+  local flag=${1:-} msg=${2:-}; [[ $flag == -m || $flag == -F ]] && [ -n "$msg" ] || usage; shift 2
+  [ $# -gt 0 ] || usage
+  [ "$flag" = -F ] && msg=$(realpath "$msg")
+  sync
+  local p
+  for p in "$@"; do
+    p=${p%/}; [[ $p != /* && $p != *..* && $p != . && -n $p ]] || die "give paths inside pki-lab, such as hsm-board-v3"
+    [ -e "$FILES/$p" ] || g ls-files --error-unmatch "$p" >/dev/null 2>&1 || die "no such file: $p"
+    rm -rf "${REPO:?}/$p"
+    if [ -e "$FILES/$p" ]; then
+      mkdir -p "$(dirname "$REPO/$p")"; cp -r "$FILES/$p" "$REPO/$p"
+      diff -rq "$FILES/$p" "$REPO/$p" >/dev/null || { g reset -q --hard; g clean -fdq; die "$p changed while copying, try again"; }
+    fi
+    # -f so that an ignored file is refused loudly by the scan, not dropped silently
+    g add -f -A -- "$p"
+  done
+  if g diff --cached --quiet; then echo "nothing to commit"; return 0; fi
+  scan "$REPO" diff --cached || { g reset -q --hard; g clean -fdq; exit 1; }
+  g commit -q "$flag" "$msg"; g log -1 --stat --format='%h %s'
+  put_bundle "$REPO" main main "$who"; push_main
+}
+
+UPSTREAM=fb5b5ddd347e145c2380af41976de3a9ddc8d10f   # pico2hsm commit our firmware starts from
+firmware() {
+  local who=$1 co=$2 br=${3:-} last old; [ -d "$co" ] || usage
+  br=${br:-$(git -C "$co" symbolic-ref --short HEAD)}
+  git -C "$co" rev-parse -q --verify "refs/heads/$br" >/dev/null || die "no branch $br in $co"
+  git -C "$co" merge-base --is-ancestor $UPSTREAM "$br" || die "$br does not contain pico2hsm ${UPSTREAM:0:7}"
+  scan "$co" log -m -p "$UPSTREAM..$br" || exit 1
+  last=$(ls "$STORE"/bundles/firmware/*.bundle 2>/dev/null | sort | tail -1 || true)
+  if [ -n "$last" ]; then
+    old=$(git bundle list-heads "$last" | head -1 | cut -d' ' -f1)
+    [ "$old" != "$(git -C "$co" rev-parse "$br")" ] || { echo "already published"; return 0; }
+    git -C "$co" merge-base --is-ancestor "$old" "$br" 2>/dev/null ||
+      die "the published commit ${old:0:10} is not in $br. Add new commits on top instead of amending or rebasing."
+  fi
+  [ -z "$(git -C "$co" status --porcelain -uno)" ] || echo "hsm-git: note, $co has uncommitted changes that are not included" >&2
+  git -C "$co" log --oneline "${old:-$UPSTREAM}..$br"
+  put_bundle "$co" "$br" firmware "$who"
+  local u; u=$(remote)
+  if [ -n "$u" ]; then git -C "$co" push -q "$u" "refs/heads/$br:refs/heads/firmware" && echo "pushed to $u (firmware)" ||
+    echo "hsm-git: GitHub push failed; the bundle is saved" >&2; fi
+}
+
+status() {
+  sync; local out
+  out=$(diff -rq "$FILES" "$REPO" -x .git | grep -vE "^Only in $REPO: (README.md|THIRD-PARTY.md|\.gitignore|\.gitattributes|tools|licenses)$" |
+    sed -E "s#^Only in $FILES/?(.*): #new:      \1/#; s#^Files $FILES/(.*) and .* differ#changed:  \1#; s#^Only in $REPO/?(.*): #deleted:  \1/#; s#:  +/#:      #" || true)
+  [ -n "$out" ] && echo "$out" || echo "everything in $FILES is committed ($(g log -1 --format='%h %s'))"
+}
+
+case "${1:-}" in
+  save) shift; [ $# -ge 4 ] || usage; save "$@" ;;
+  firmware) shift; [ $# -ge 2 ] || usage; firmware "$@" ;;
+  sync) sync; g log --oneline -5 ;;
+  status) status ;;
+  *) usage ;;
+esac
