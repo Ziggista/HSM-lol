@@ -80,7 +80,21 @@ M1 is what "usable" means. A board can be handed to a friend at M1, and updated 
 
 ## Firmware signing key
 
-**Decided by Ziggista on 30 December 2026: each board has its own signing keys, handed to its owner, and the provisioner's copy is deleted.**
+**Decided by Ziggista on 30 December 2026, in two stages: one shared test key for now, then a pipeline that gives each board its own keys, handed to its owner, with the provisioner's copy deleted.**
+
+| Stage | Signing keys | Boards | May go to friends? |
+| --- | --- | --- | --- |
+| **1. Test** | One shared test key pair (working and spare) that you keep | Pico 2 boards and the first custom boards | **No** |
+| **2. Pipeline** | Two keys made per board, as in the table below | Every board in a 20 or 50 run | Yes |
+
+**A test board stays a test board.** Locking burns the key fingerprints into fuses and closes the remaining slots, so a board locked with the test key can never move to its own key. Whoever holds the test key can open every test board. So:
+
+- Mark each test board, on the board and on its record sheet, as "TEST KEY".
+- Keep test boards yourself. Use them for development, practice restores and as spares for your own lab keys if you accept that risk.
+- Lock only as many boards with the test key as testing needs. Leave the rest of the first five unlocked until the pipeline exists, so they can still get their own keys.
+- Keep the test key as carefully as a real one while any test board holds a key you care about.
+
+The rest of this section describes stage 2.
 
 | Point | How it works |
 | --- | --- |
