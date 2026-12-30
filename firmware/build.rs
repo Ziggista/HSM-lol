@@ -40,9 +40,17 @@ fn main() {
 
     // Only write memory.x and emit linker arguments for bare-metal ARM.
     let target = std::env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
+    // `rp`: the RP2350 itself.  `port`: another chip, behind `src/port`.
+    println!("cargo:rustc-check-cfg=cfg(rp, port)");
     if target != "arm" {
         return;
     }
+    if board.feature == "stm32u5a5" {
+        // The binaries in stm32u5/ bring their own memory map.
+        println!("cargo:rustc-cfg=port");
+        return;
+    }
+    println!("cargo:rustc-cfg=rp");
 
     let out_dir = std::env::var("OUT_DIR").expect("OUT_DIR set by cargo");
     let dst = PathBuf::from(&out_dir).join("memory.x");

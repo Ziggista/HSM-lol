@@ -39,8 +39,10 @@ pub mod pin;
 pub mod share_box;
 pub mod zeroize;
 
-// OTP and boot modules use embassy_rp PAC — only compile for ARM targets.
-#[cfg(target_arch = "arm")]
+pub mod device;
+
+// OTP and boot modules use the embassy_rp PAC.
+#[cfg(rp)]
 pub mod boot;
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 pub mod otp;

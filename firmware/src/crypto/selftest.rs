@@ -360,7 +360,11 @@ pub fn check_image(image: &[u8], sig: &ImageSignature, sig_at: usize) -> Option<
     if len == 0 {
         return None;
     }
-    let hole = sig_at..sig_at + sig.signature.len();
+    // An address outside the image wraps: refuse it.
+    let hole = sig_at
+        ..sig_at
+            .checked_add(sig.signature.len())
+            .unwrap_or(usize::MAX);
     if len > image.len() || hole.start < BOOT_BLOCK || hole.end > len {
         return Some(false);
     }
@@ -383,15 +387,20 @@ pub fn check_image(image: &[u8], sig: &ImageSignature, sig_at: usize) -> Option<
 #[cfg(all(target_arch = "arm", feature = "mldsa"))]
 #[inline(never)]
 pub fn firmware_intact() -> bool {
-    const FLASH: usize = 0x1000_0000;
     // Volatile: the compiler must not use the zeros it was built with.
     let sig: &ImageSignature =
         unsafe { &*core::ptr::read_volatile(&core::ptr::addr_of!(IMAGE_SIGNATURE)) };
-    let sig_at = core::hint::black_box(core::ptr::addr_of!(sig.signature) as usize) - FLASH;
-    let slot = crate::storage::flash_layout::BOARD.profile.slot_size as usize;
-    // SAFETY: the firmware slot is mapped at FLASH and nothing writes to it
-    // while the firmware runs from it.
-    let image = unsafe { core::slice::from_raw_parts(FLASH as *const u8, slot) };
+    // SAFETY: the firmware slot is mapped at the start of flash and nothing
+    // writes to it while the firmware runs from it.
+    #[cfg(rp)]
+    let image = unsafe {
+        let slot = crate::storage::flash_layout::BOARD.profile.slot_size as usize;
+        core::slice::from_raw_parts(0x1000_0000 as *const u8, slot)
+    };
+    #[cfg(port)]
+    let image = crate::port::chip().image();
+    let sig_at = (core::hint::black_box(core::ptr::addr_of!(sig.signature) as usize))
+        .wrapping_sub(image.as_ptr() as usize);
     let dev = cfg!(any(debug_assertions, feature = "insecure-dev-keystore"));
     let r = check_image(image, core::hint::black_box(sig), sig_at);
     FIRMWARE.store(if r == Some(true) { 1 } else { 2 }, Ordering::SeqCst);

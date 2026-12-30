@@ -21,8 +21,11 @@
 //! 3. In the main loop, call `cdc.write_packet(...)` / use [`drain_one`] to
 //!    flush one buffered line per loop iteration.
 
-#[cfg(target_arch = "arm")]
-use embassy_rp::spinlock_mutex::SpinlockRawMutex;
+#[cfg(rp)]
+type LogMutex = embassy_rp::spinlock_mutex::SpinlockRawMutex<25>;
+/// One core: masking interrupts is enough.
+#[cfg(port)]
+type LogMutex = embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 #[cfg(target_arch = "arm")]
 use embassy_sync::channel::Channel;
 #[cfg(target_arch = "arm")]
@@ -40,7 +43,7 @@ const LOG_QUEUE_DEPTH: usize = 16;
 /// with RP2350 hardware spinlock 25: the critical section is the
 /// single-core one, which would not keep core1 out.
 #[cfg(target_arch = "arm")]
-pub static CDC_LOG_CHANNEL: Channel<SpinlockRawMutex<25>, Vec<u8, LOG_LINE_MAX>, LOG_QUEUE_DEPTH> =
+pub static CDC_LOG_CHANNEL: Channel<LogMutex, Vec<u8, LOG_LINE_MAX>, LOG_QUEUE_DEPTH> =
     Channel::new();
 
 // ─── Public logging macros ───────────────────────────────────────────────────

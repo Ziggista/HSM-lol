@@ -67,11 +67,11 @@ pub struct Hooks {
 
 /// Whether this runs on core1.
 fn on_core1() -> bool {
-    #[cfg(target_arch = "arm")]
+    #[cfg(rp)]
     {
         embassy_rp::pac::SIO.cpuid().read() == 1
     }
-    #[cfg(not(target_arch = "arm"))]
+    #[cfg(not(rp))]
     {
         false
     }

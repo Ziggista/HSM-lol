@@ -34,7 +34,7 @@ pub mod mailbox;
 /// state and reloads it, as after a USB reset.
 pub static RELOAD_AFTER_APDU: core::sync::atomic::AtomicBool =
     core::sync::atomic::AtomicBool::new(false);
-#[cfg(all(target_arch = "arm", feature = "bench-log"))]
+#[cfg(all(rp, feature = "bench-log"))]
 pub mod bench_log;
 pub mod presence;
 #[cfg(all(
@@ -44,6 +44,7 @@ pub mod presence;
 compile_error!("bench-log is only for rp2354a_raid with insecure-dev-keystore");
 #[cfg(all(feature = "approved-mode", feature = "applet-openpgp-curve25519"))]
 compile_error!("approved-mode excludes applet-openpgp-curve25519: use applet-openpgp");
+pub mod port;
 pub mod protocol;
 /// RSA key pool: idle-time pre-generation, rotation and issue (`rsa`).
 #[cfg(feature = "rsa")]
@@ -59,10 +60,10 @@ pub mod watchdog;
 // only compile for ARM bare-metal targets. They are excluded from host tests.
 // (`display` compiles on the host; only its task and the board panels are
 // ARM-only.)
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 pub mod board;
 pub mod boot_slot;
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 pub mod image_def;
 pub mod image_version;
 // The storage module's keystore.rs (KeyStore trait + NullKeyStore) is

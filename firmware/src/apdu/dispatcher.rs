@@ -950,7 +950,7 @@ impl Dispatcher {
             // Provisioning may have changed the OTP state.
             #[cfg(target_arch = "arm")]
             0xF0..=0xF2 => {
-                if crate::security::otp::Otp::new().is_provisioned() {
+                if crate::security::device::provisioned() {
                     self.display.health |= health::PROVISIONED;
                 } else {
                     self.display.health &= !health::PROVISIONED;
