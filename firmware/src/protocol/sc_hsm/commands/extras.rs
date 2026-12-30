@@ -32,6 +32,8 @@
 //! - P1=0x65: KEY_TOUCH (SO-PIN; P2 = key ref; data: none = read, 01 = no
 //!   press needed, 00 = press needed; a change needs a press)
 //! - P1=0x66: UPDATE_MODE (SO-PIN and a press; restart into BOOTSEL)
+//! - P1=0x67: BOOT_KEYS (no auth; P2 = 0x80 | slot with that key's
+//!   fingerprint, SO-PIN and a press: retire it for good)
 //! - P1=0x61–0x63: T-of-N DKEK split: start, issue, restore (SO-PIN)
 
 use pico2hsm_core::apdu::{
@@ -51,6 +53,7 @@ pub const INS_EXTRAS: u8 = 0x54;
 pub const P1_SELF_TEST: u8 = 0x64;
 pub const P1_KEY_TOUCH: u8 = 0x65;
 pub const P1_UPDATE_MODE: u8 = 0x66;
+pub const P1_BOOT_KEYS: u8 = 0x67;
 
 /// Handle an EXTRAS APDU command.
 pub fn handle(
@@ -79,6 +82,7 @@ pub fn handle(
         // checks and repairs them first.
         0x48 => handle_store_health(store, cmd),
         P1_SELF_TEST => ApduResponse::ok(&crate::crypto::selftest::status()),
+        P1_BOOT_KEYS => boot_keys(state, cmd).unwrap_or_else(ApduResponse::err),
         P1_KEY_TOUCH | P1_UPDATE_MODE => {
             if !state.so_pin_verified {
                 return ApduResponse::err(SW_SECURITY_STATUS);
@@ -175,6 +179,31 @@ pub fn handle(
             }
         }
     }
+}
+
+/// Report the boot keys, or retire one (`security::boot_keys`).
+fn boot_keys(state: &ScHsmState, cmd: &ApduCommand<'_>) -> Result<ApduResponse, u16> {
+    use crate::security::boot_keys::{may_retire, retire, state as fuses, Refused};
+    use pico2hsm_core::apdu::SW_MEMORY_FAILURE;
+    let now = fuses().ok_or(SW_CONDITIONS_NOT_SATISFIED)?;
+    let after = if cmd.p2 == 0 {
+        now
+    } else {
+        if !state.so_pin_verified {
+            return Err(SW_SECURITY_STATUS);
+        }
+        let slot = usize::from(cmd.p2 ^ 0x80);
+        // Before the lights ask for a press.
+        if !may_retire(&now, slot, cmd.data) {
+            return Err(SW_CONDITIONS_NOT_SATISFIED);
+        }
+        crate::presence::require()?;
+        retire(slot, cmd.data).map_err(|e| match e {
+            Refused::NotNow => SW_CONDITIONS_NOT_SATISFIED,
+            Refused::Fuses => SW_MEMORY_FAILURE,
+        })?
+    };
+    Ok(ApduResponse::ok(&after.report()))
 }
 
 /// Read or change whether key `P2` needs a press of the APPROVE button.

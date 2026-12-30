@@ -16,6 +16,17 @@ pub(crate) const fn parse_u16(s: &str) -> u16 {
     v as u16
 }
 
+/// The rollback version, 0 in builds without the `rollback` feature.  With
+/// secure boot on, the bootrom burns it into the fuses at the first start,
+/// and refuses every image with a lower one from then on, whoever signed it.
+/// Raise it only in a release that closes a security hole; at most
+/// [`ROLLBACK_MAX`], for the life of a board.
+pub const ROLLBACK: u16 = if cfg!(feature = "rollback") { 1 } else { 0 };
+/// Fuses that hold it: two groups of three rows (majority), 24 bits each.
+pub const ROLLBACK_ROWS: [u16; 2] = [0x0C0, 0x0C4];
+pub const ROLLBACK_MAX: u16 = 24 * ROLLBACK_ROWS.len() as u16 - 1;
+const _: () = assert!(ROLLBACK <= ROLLBACK_MAX);
+
 /// Image version (build.rs: crate version, or `PICO2HSM_IMAGE_VERSION`):
 /// with a partition table, the bootrom boots the higher of the A/B images.
 pub const IMAGE_MAJOR: u16 = parse_u16(env!("PICO2HSM_IMAGE_MAJOR"));

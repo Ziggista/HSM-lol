@@ -29,7 +29,7 @@ const XIP_PHYSICAL_BASE: usize = 0x1C00_0000;
 /// two cores at once: a core1 read logging while core0 logs panics with
 /// "defmt logger taken reentrantly"), and no address translation (see
 /// [`XIP_PHYSICAL_BASE`]).  The caller has bounds-checked.
-fn xip_read(offset: u32, buf: &mut [u8]) {
+pub(crate) fn xip_read(offset: u32, buf: &mut [u8]) {
     // SAFETY: the range lies inside the flash (callers check it against
     // `QMI_FLASH_SIZE`-bounded regions); flash writes run on core0 with
     // core1 paused, so no read overlaps one.

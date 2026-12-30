@@ -1,6 +1,6 @@
 //! RP2350 IMAGE_DEF block placed in the `.start_block` linker section.
 //!
-//! We define a custom Block<5> that includes:
+//! We define a custom Block<7> that includes:
 //!   - ITEM_1BS_IMAGE_TYPE : Secure ARM RP2350 executable
 //!   - ITEM_1BS_VECTOR_TABLE : explicit vector table address (0x10000100)
 //!   - ITEM_1BS_VERSION : image version, which picks between A/B slots
@@ -27,6 +27,7 @@ const VECTOR_TABLE_ADDR: u32 = 0x10000100;
 const VT: [u32; 2] = item_vector_table(VECTOR_TABLE_ADDR);
 
 pub use crate::image_version::{IMAGE_MAJOR, IMAGE_MINOR};
+use crate::image_version::{ROLLBACK, ROLLBACK_ROWS};
 
 /// Whether this image is try-before-you-buy: release builds for the A/B
 /// (16 MB) boards, so a new image keeps its slot only once it has worked
@@ -43,24 +44,41 @@ const IMAGE_TYPE: u32 = if TBYB {
     item_image_type_exe(Security::Secure, Architecture::Arm)
 };
 
-/// VERSION item: header (no OTP rollback rows), then `major << 16 | minor`.
-const VERSION: [u32; 2] = [
-    item_generic_1bs(0, 2, ITEM_1BS_VERSION),
-    ((IMAGE_MAJOR as u32) << 16) | IMAGE_MINOR as u32,
-];
+/// VERSION item: header (with the number of rollback fuse groups in the top
+/// byte), `major << 16 | minor`, then the rollback version and its rows as
+/// 16-bit values.  Without rollback the last two words are ignored items.
+const VERSION: [u32; 4] = {
+    let number = ((IMAGE_MAJOR as u32) << 16) | IMAGE_MINOR as u32;
+    if ROLLBACK == 0 {
+        /// PICOBIN_BLOCK_ITEM_2BS_IGNORED, two words long.
+        const IGNORED: u32 = 0x0000_02FE;
+        [item_generic_1bs(0, 2, ITEM_1BS_VERSION), number, IGNORED, 0]
+    } else {
+        [
+            item_generic_1bs((ROLLBACK_ROWS.len() as u16) << 8, 4, ITEM_1BS_VERSION),
+            number,
+            ROLLBACK as u32 | (ROLLBACK_ROWS[0] as u32) << 16,
+            ROLLBACK_ROWS[1] as u32,
+        ]
+    }
+};
 
-/// IMAGE_DEF block: IMAGE_TYPE + VECTOR_TABLE + VERSION = 5 item words.
+/// IMAGE_DEF block: IMAGE_TYPE + VECTOR_TABLE + VERSION = 7 item words.
 ///
-/// Block layout (9 words total):
+/// Block layout (11 words total):
 ///   [0] BLOCK_MARKER_START
 ///   [1] IMAGE_TYPE item  (Secure ARM RP2350 EXE; TBYB on 16 MB boards)
 ///   [2] VECTOR_TABLE item header
 ///   [3] VECTOR_TABLE address = 0x10000100
 ///   [4] VERSION item header
 ///   [5] VERSION major << 16 | minor
-///   [6] LAST item (encodes N=5 item words)
-///   [7] next-block offset (0 = self-loop)
-///   [8] BLOCK_MARKER_END
+///   [6] rollback version, first fuse row
+///   [7] second fuse row
+///   [8] LAST item (encodes N=7 item words)
+///   [9] next-block offset (0 = self-loop)
+///   [10] BLOCK_MARKER_END
 #[link_section = ".start_block"]
 #[used]
-pub static IMAGE_DEF: Block<5> = Block::new([IMAGE_TYPE, VT[0], VT[1], VERSION[0], VERSION[1]]);
+pub static IMAGE_DEF: Block<7> = Block::new([
+    IMAGE_TYPE, VT[0], VT[1], VERSION[0], VERSION[1], VERSION[2], VERSION[3],
+]);

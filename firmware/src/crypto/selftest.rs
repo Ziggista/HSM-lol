@@ -10,7 +10,7 @@
 //! refused with [`SW_ERROR_STATE`] until a restart, whose self-tests must
 //! pass.  A new key pair that fails its consistency check does the same.
 
-use core::sync::atomic::{AtomicU8, Ordering};
+use core::sync::atomic::{AtomicU32, AtomicU8, Ordering};
 
 use pico2hsm_core::error::CryptoError;
 use pico2hsm_core::key::{KeyId, KeyMaterial, KeyType};
@@ -51,6 +51,8 @@ static RSA: AtomicU8 = AtomicU8::new(0);
 /// The firmware signature: 0 = not checked, 1 = good, 2 = absent (allowed
 /// in development builds only).
 static FIRMWARE: AtomicU8 = AtomicU8::new(0);
+/// SHA-256 of the key of a good firmware signature.
+static RELEASE_KEY: [AtomicU32; 8] = [const { AtomicU32::new(0) }; 8];
 
 /// Enter the error state.
 pub fn fail(test: Test) {
@@ -64,16 +66,22 @@ pub fn failed() -> bool {
 }
 
 /// EXTRAS SELF-TEST STATUS: version, 1 = passed / 0 = failed, the failed
-/// test, firmware signature (1 good, 2 absent), approved mode.
-pub fn status() -> [u8; 5] {
+/// test, firmware signature (1 good, 2 absent), approved mode, and the
+/// SHA-256 of the release key that made the firmware signature.
+pub fn status() -> [u8; 37] {
     let s = STATE.load(Ordering::SeqCst);
-    [
+    let mut out = [0; 37];
+    out[..5].copy_from_slice(&[
         1,
         u8::from(s == PASSED),
         if failed() { s } else { 0 },
         FIRMWARE.load(Ordering::SeqCst),
         u8::from(cfg!(feature = "approved-mode")),
-    ]
+    ]);
+    for (o, k) in out[5..].chunks_exact_mut(4).zip(&RELEASE_KEY) {
+        o.copy_from_slice(&k.load(Ordering::SeqCst).to_be_bytes());
+    }
+    out
 }
 
 const fn nibble(c: u8) -> u8 {
@@ -378,7 +386,16 @@ pub fn firmware_intact() -> bool {
     let r = check_image(image, core::hint::black_box(sig), sig_at);
     FIRMWARE.store(if r == Some(true) { 1 } else { 2 }, Ordering::SeqCst);
     match r {
-        Some(true) => true,
+        Some(true) => {
+            let hash = Sha256::digest(sig.public_key);
+            for (k, h) in RELEASE_KEY.iter().zip(hash.chunks_exact(4)) {
+                k.store(
+                    u32::from_be_bytes([h[0], h[1], h[2], h[3]]),
+                    Ordering::SeqCst,
+                );
+            }
+            true
+        }
         None if dev => true,
         _ => {
             fail(Test::Firmware);

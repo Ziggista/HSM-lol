@@ -26,6 +26,7 @@
 //! under the SMK using AES-256-GCM.
 
 pub mod anti_glitch;
+pub mod boot_keys;
 pub mod dkek;
 pub mod key_blob;
 pub mod key_management;
