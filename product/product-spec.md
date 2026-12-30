@@ -9,7 +9,7 @@ Version 0.2, 30 December 2026 (evening). This is the target the board, firmware 
 | Board version 3 | Factory files finished and checked by computer. Not ordered | [Version 3 README](../hsm-board-v3/README.md), [build plan](../hsm-board-build-plan.md) |
 | Board version 4 | Drawn: version 3 plus an NXP MCX W72 that signs ML-DSA inside its enclave, in place of the empty TPM position. An optional screen and second button are being added. Not ready to order. Adding it was the coordinator's proposal; Ziggista hasn't decided between versions 3 and 4 | [Version 4 README](../hsm-board-v4/README.md) |
 | Firmware milestone 1 | Release built. Passes its tests on a PC and in an emulator. [Reviewed](../review/change-review-2026-12-30.md) and accepted for the first five boards | [Firmware package](../mldsa-firmware/README.md) |
-| Secure chip (SE052F) support and encrypted shares | Written, on the `firmware` branch. Tested against a software model of the chip; the emulator run was still going when this was written. Not reviewed by me yet, and not in the release package | `docs/SECURE_CHIP.md` on the `firmware` branch |
+| Secure chip (SE052F) support and encrypted shares | In the release. Passes on a PC and in the emulator against a software model of the chip. [Reviewed](../review/change-review-2026-12-30.md) and accepted for bench testing. Never run on a real SE052F | `docs/SECURE_CHIP.md` on the `firmware` branch |
 | W72 firmware | Written and tested on a PC against a stand-in for the enclave. Never run on a real W72 | [W72 firmware README](../w72-firmware/README.md) |
 | Bitcoin multisig with PSBT | Step 1 of 5 done, on a PC only. A separate firmware build, for separate boards | [Bitcoin multisig plan](../bitcoin-multisig/README.md) |
 | Threshold ML-DSA | Experimental PC prototype, throwaway keys only. **Not a feature of the board:** it needs more memory than the main chip has | [Threshold ML-DSA prototype](../threshold-mldsa/README.md) |
@@ -98,7 +98,7 @@ Version 3 plus an NXP MCX W72 on its own link to the main chip, with the TPM pos
 | Milestone | Contents | Status |
 | --- | --- | --- |
 | **M1: usable** | Runs on real boards. ML-DSA-65 keys and certificates. 2-of-3 backup. Three-copy storage with scrub and status. APPROVE press required per signature (can be turned off per key by the SO). The six approved fixes from the review. Production lock procedure for the 2 MB chip. | **Built and released for testing.** Passes on a PC and in the emulator. Waiting for version 3 boards |
-| **M2: hardened** | Secure chip in use, behind one interface: PIN comparison and attempt limit, PIN-gated storage secret, random bytes mixed in. Encrypted link between the chips. Shares encrypted to each holder before they leave the board. | **Written, being tested.** Checked only against a software model of the SE052F. Needs my review, then a real chip |
+| **M2: hardened** | Secure chip in use, behind one interface: PIN comparison and attempt limit, PIN-gated storage secret, random bytes mixed in. Encrypted link between the chips. Shares encrypted to each holder before they leave the board. | **Built and released for testing.** Checked only against a software model of the SE052F. Reviewed; needs a real chip |
 | **M3: optional** | ML-DSA keys held inside a chip: the MCX W72 on version 4, or a QVault TPM 185 on version 3. Classical CA keys held inside the SE052F. | W72 side written, never run on a chip. The rest not started |
 
 M1 is what "usable" means. A board can be updated from M1 to M2 later, because the secure element is already on it. Setting the secure chip up re-initialises the board, so keys must be backed up first and restored afterwards.
@@ -173,7 +173,7 @@ Plus one reader at about A$9, and new software: a signing tool that builds the s
 | [Provisioning procedure](provisioning-procedure.md) | Draft, updated; untested on a board |
 | [Recovery runbook](recovery-runbook.md) | Draft, updated |
 | [Note for recipients](recipient-note.md) | Draft, updated |
-| [Change review](../review/change-review-2026-12-30.md) | Current to firmware `76b4993` |
+| [Change review](../review/change-review-2026-12-30.md) | Current to firmware `674b413` |
 | [Enquiry to SEALSQ](sealsq-enquiry.md) | Draft for you to send |
 | Test evidence folder | Not started; needs real boards |
 
@@ -207,7 +207,7 @@ All done for milestone 1, by the firmware thread's report of 30 December 2026. I
 - [x] Every fuse row, flag bit and boot ROM call is checked against Raspberry Pi's SDK headers and boot ROM source, and written down (`docs/BOOT_DESK_CHECK.md`).
 - [x] A signed image is checked on the PC with `picotool`.
 - [x] The stage 1 build leaves out the rollback fuses and the retire-a-key command.
-- [ ] The same for the secure chip and encrypted shares, once their emulator run finishes and I've reviewed them.
+- [x] The secure chip and encrypted shares pass in the emulator against a model of the chip, and are reviewed. Five points are open with the firmware thread (N13 to N17 in the [change review](../review/change-review-2026-12-30.md)); none blocks bench testing.
 
 The emulator can't prove secure boot, real fuses, the real noise source, USB timing or the storage chips' electrical behaviour.
 
@@ -294,4 +294,5 @@ On the same parts prices for both factories, the board build plan (section "PCBW
 - NXP's licence for the W72's enclave firmware isn't an open one. Read it before giving anyone a version 4 board.
 - SEALSQ's answers on the QVault TPM 185, which now matter only for version 3. The [enquiry](sealsq-enquiry.md) hasn't been sent.
 - A TPM host library, if a TPM is ever fitted. wolfTPM supports the QVault TPM but is GPL or commercial.
-- My review of the secure chip, encrypted shares and W72 code.
+- My review of the W72 code.
+- **Before stage 2:** a build that refuses to set a board up when its secure chip doesn't answer (N14), and a measured figure for how many PIN changes the chip allows in its life (N16).

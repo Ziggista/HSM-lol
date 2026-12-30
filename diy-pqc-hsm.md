@@ -10,7 +10,7 @@ Version 3 of the board adds a certified security chip. Its [factory files](hsm-b
 
 A [version 4](hsm-board-v4/README.md) is also drawn. It swaps the empty TPM position for an NXP chip that can make and use ML-DSA keys inside itself, and an optional screen and second button are being added. It isn't ready to order, nobody has run that chip, and which version to build first is undecided.
 
-The hard part is firmware. I found no open project that combined ML-DSA certificate keys with encrypted backup, so this project has [its own version of pico2hsm](mldsa-firmware/README.md). **The release passes its tests on a PC and in an emulator, but has never run on a real board.** An [independent review](review/change-review-2026-12-30.md) accepted it for the first five custom boards, which will be its first hardware test. Support for the security chip and for encrypted shares is written and still being tested. It needs its own certificate tool, because OpenSC can't use the ML-DSA keys.
+The hard part is firmware. I found no open project that combined ML-DSA certificate keys with encrypted backup, so this project has [its own version of pico2hsm](mldsa-firmware/README.md). **The release passes its tests on a PC and in an emulator, but has never run on a real board.** An [independent review](review/change-review-2026-12-30.md) accepted it for the first five custom boards, which will be its first hardware test. It now includes support for the security chip and encrypted backup shares, tested only against a software model of that chip. It needs its own certificate tool, because OpenSC can't use the ML-DSA keys.
 
 Treat the result as a lab device. No option here protects keys as well as a certified HSM.
 
@@ -26,7 +26,7 @@ Treat the result as a lab device. No option here protects keys as well as a cert
 | 6 | Lock two boards with the shared test key, one at a time. Update them and restore a backup onto them | Your time | **Can't be undone**, and could cost you a board |
 | 7 | Build the process that gives each board its own signing keys | Free | Planned |
 | 8 | Fix what the tests show, then order 20 or 50 | about A$634 or A$1,423 plus shipping | Only after steps 5 to 7 work |
-| 9 | Turn on the security chip in firmware: PIN checks and limit, a storage secret behind the PIN, extra random bytes. Encrypt each backup share for its holder | Free | **Written**, tested only against a software model of the chip. See `docs/SECURE_CHIP.md` on the `firmware` branch |
+| 9 | Turn on the security chip in firmware: PIN checks and limit, a storage secret behind the PIN, extra random bytes. Encrypt each backup share for its holder | Free | **Done**, tested only against a software model of the chip. See `docs/SECURE_CHIP.md` on the `firmware` branch |
 | 10 | ML-DSA keys that stay inside a chip, on board version 4 | Free | [Written](w72-firmware/README.md), never run on the chip. Such keys can't be backed up |
 | Optional | Buy a [Dabao board](https://www.crowdsupply.com/baochip/dabao) to try a more security-focused chip | US$12 plus US$18 shipping, about A$46 | |
 
@@ -106,7 +106,7 @@ It's version 3 of an adapted [jenschr/RP2354A](https://github.com/jenschr/RP2354
 | Two ST M95P08 chips | Extra copies of the keys |
 | APPROVE button, two lights | Confirm a signature and show status |
 
-A certified chip inside doesn't make the whole device certified. The released firmware asks for a button press before each signature, but doesn't use the security chip yet. The code that does is written and being tested.
+A certified chip inside doesn't make the whole device certified. The firmware asks for a button press before each signature and uses the security chip for PINs and a storage secret. That part has only been tested against a software model of the chip.
 
 **Version 4** replaces the empty TPM position with an NXP MCX W72, which keeps ML-DSA keys inside its enclave, and is 4 mm deeper. An optional small screen and a second button are being added to it, mainly so the board can show a [Bitcoin transaction](bitcoin-multisig/README.md) before signing it. Everything version 3 does works without those parts.
 

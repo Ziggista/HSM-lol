@@ -1,6 +1,6 @@
 # Security policy (draft)
 
-Version 0.2, 30 December 2026 (evening). **Self-assessment only. This module is not validated by NIST or any lab, and has not been independently audited.** The layout follows the section order NIST asks for in a FIPS 140-3 security policy, so an assessor can find things. It describes the target in the [product specification](product-spec.md). The "Status" columns say what exists today. "Built" means it is in the firmware and passes its tests on a PC and in an emulator; **nothing has run on a real board.** "Written" means it is on the `firmware` branch but not yet in the release or reviewed.
+Version 0.2, 30 December 2026 (evening). **Self-assessment only. This module is not validated by NIST or any lab, and has not been independently audited.** The layout follows the section order NIST asks for in a FIPS 140-3 security policy, so an assessor can find things. It describes the target in the [product specification](product-spec.md). The "Status" columns say what exists today. "Built" means it is in the firmware and passes its tests on a PC and in an emulator; **nothing has run on a real board.** "Written" means it uses the SE052F or the share sealing, which are in the release and reviewed but have only been tested against a software model of that chip.
 
 Target: **FIPS 140-3 Level 1 overall**, with stronger features in some areas.
 
@@ -172,5 +172,5 @@ A failure before the key store opens makes the board blink red, restart, and sta
 2. The RP2350's own random source has no SP 800-90B validation, and it is the only source entropy is claimed for.
 3. Classical key backups use the SmartCard-HSM format, whose key derivation isn't approved.
 4. The ML-KEM code has not been run against NIST's vectors or audited.
-5. Everything marked "Written" above is unreviewed and outside the release.
+5. Everything marked "Written" above has never met a real SE052F.
 6. No hardware test evidence until real boards exist. The SE052F has only been tried as a software model.

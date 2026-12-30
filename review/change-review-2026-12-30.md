@@ -182,3 +182,34 @@ New point:
 - **N12: the rollback build is one-way for a board.** When a rollback build first starts under secure boot, the chip sets a permanent flag, and from then on it refuses any image without a rollback version. The normal release has none. So the board used for step 14 can never go back to the normal release. `RELEASES_PER_BOARD.md` still says each image carries a rollback version, which is no longer true of the default release. Asked the firmware thread to correct it.
 
 Still open by design: encrypted shares, the SE052F backend, and my own security policy, provisioning procedure and recipient note, which lag the firmware.
+
+## Third look: secure chip and sealed shares (`674b413`, 30 December 2026, late)
+
+**Verdict: sound design, accepted for bench testing on the first five boards.** I found nothing that silently weakens a board that has been set up and checked. It has only ever run against a software model of the SE052F, so the first real chip decides.
+
+What I checked myself:
+
+- **PC tests:** 823 passed, 0 failed with the version 3 board features; 799 passed, 0 failed with the release feature set.
+- **Read in full:** `secure_chip/vault.rs`, the changes to INITIALIZE and VERIFY, the seal and open code of the SE052F driver, and `security/share_box.rs`.
+
+What I did not check: the emulator cases, the rest of the driver and its model, the link layer line by line, and the PC tool.
+
+What holds up:
+
+- A copy of the flash and fuses gives nothing to test a PIN guess against. Flash holds a check value of the storage secret, not a PIN hash.
+- The secret in the chip can be read only after the chip accepts the PIN key. Someone with the link keys can delete it or use up the attempts, but not read it. The attempt counter can't be reset by deleting the PIN object, because that object can't be deleted.
+- The secret leaves memory after any command that ends with no PIN verified.
+- A board set up with the chip never drops back to working without it, including through INITIALIZE.
+- A power cut during INITIALIZE leaves an SO-PIN that a second INITIALIZE accepts. There are tests for a cut at every step.
+- Sealed shares need both P-256 and ML-KEM-768 broken, and the key is tied to the recipient's key and the whole message.
+
+Points raised with the firmware thread:
+
+| # | Point | Weight |
+| --- | --- | --- |
+| N13 | INITIALIZE replaces NXP's published link keys, which can't be undone, before it rejects a request that carries a PUK. A refused command should change nothing. Reorder the two checks | Fix |
+| N14 | If the chip doesn't answer on a board that was never set up, INITIALIZE quietly sets the board up without it. Only the `status` check in the procedure catches this. For boards that leave your hands, a build option that refuses INITIALIZE without the chip would make it impossible to miss | Recommended before stage 2 |
+| N15 | If the secure chip dies on a board that uses it, the board refuses INITIALIZE for good, so it can't be reused even empty. That follows from the design, but the guide doesn't say it | Document |
+| N16 | Each PIN change or INITIALIZE leaves an object in the chip that can never be deleted. When the chip's memory is full, PIN changes and INITIALIZE stop working for good. The number is unknown until measured on a real chip. Report the count in `status` | Measure, then document |
+| N17 | The chip's attempt limit for the user PIN is never below 3, and the firmware's own count goes back to 3 after a correct PIN whatever limit was set. The stricter of the two applies, so it is safe, but a limit above 3 doesn't behave as set | Minor |
+
