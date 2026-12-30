@@ -41,6 +41,7 @@ pub enum Test {
     Firmware,
     /// A new key pair does not work.
     KeyPair,
+    MlKem,
 }
 
 /// 0 = not all run yet, `PASSED`, or the failed test.
@@ -142,6 +143,11 @@ const MLDSA_SHA256_OF_PK: [u8; 32] =
 #[cfg(feature = "mldsa")]
 const MLDSA_SHA256_OF_SIG: [u8; 32] =
     hex("1959f8835d0053e8a653ef6ef27eefcd60e71340f77648b89e23dddf34649830");
+
+/// See `share_box::mlkem_digest`; checked against OpenSSL.
+#[cfg(feature = "mldsa")]
+const MLKEM_SHA256: [u8; 32] =
+    hex("521871050c375f96b3aa17a13338bd397eaa4adaf3a88644aea04259fb07d834");
 
 fn key() -> Option<KeyMaterial> {
     Some(KeyMaterial {
@@ -278,6 +284,10 @@ pub fn late() -> bool {
         (Test::Ecdh, ecdh),
         #[cfg(feature = "mldsa")]
         (Test::MlDsa, mldsa),
+        #[cfg(feature = "mldsa")]
+        (Test::MlKem, || {
+            (crate::security::share_box::mlkem_digest()? == MLKEM_SHA256).then_some(())
+        }),
     ]);
     if ok {
         let _ = STATE.compare_exchange(0, PASSED, Ordering::SeqCst, Ordering::SeqCst);

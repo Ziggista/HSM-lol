@@ -616,6 +616,9 @@ pub struct ScHsmState {
     /// Shares given to restore a T-of-N DKEK (EXTRAS 63).
     #[cfg(feature = "mldsa")]
     pub dkek_collector: pico2hsm_pqc::shamir::Collector,
+    /// The key this device makes for shares sent to it (EXTRAS 68).
+    #[cfg(feature = "mldsa")]
+    pub restore_key: Option<crate::security::share_box::RestoreKey>,
 
     /// In-memory EF file data cache.
     ///
@@ -681,6 +684,8 @@ impl ScHsmState {
             dkek_ceremony: None,
             #[cfg(feature = "mldsa")]
             dkek_collector: pico2hsm_pqc::shamir::Collector::new(),
+            #[cfg(feature = "mldsa")]
+            restore_key: None,
             ef_cache: Vec::new(),
         }
     }
@@ -690,6 +695,7 @@ impl ScHsmState {
     pub fn clear_dkek_split(&mut self) {
         self.dkek_ceremony = None;
         self.dkek_collector.reset();
+        self.restore_key = None;
     }
 
     /// Initialise an `ScHsmState` directly into a destination pointer,
@@ -746,6 +752,7 @@ impl ScHsmState {
             {
                 addr_of_mut!((*dest).dkek_ceremony).write(None);
                 addr_of_mut!((*dest).dkek_collector).write(pico2hsm_pqc::shamir::Collector::new());
+                addr_of_mut!((*dest).restore_key).write(None);
             }
             addr_of_mut!((*dest).ef_cache).write(Vec::new());
         }

@@ -35,6 +35,8 @@ pub mod key_policy;
 pub mod mldsa_blob;
 pub mod otp_layout;
 pub mod pin;
+#[cfg(feature = "mldsa")]
+pub mod share_box;
 pub mod zeroize;
 
 // OTP and boot modules use embassy_rp PAC — only compile for ARM targets.

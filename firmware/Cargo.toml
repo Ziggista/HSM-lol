@@ -24,7 +24,7 @@ test = false
 
 [features]
 default = ["rp2350_one_4m", "rsa", "mldsa", "applet-piv", "applet-openpgp-curve25519"]
-mldsa = ["dep:pico2hsm-pqc"]  # ML-DSA-65 (FIPS 204) keys and T-of-N DKEK split; needs an ARM C compiler
+mldsa = ["dep:pico2hsm-pqc", "dep:ml-kem"]  # ML-DSA-65 (FIPS 204) keys and T-of-N DKEK split; needs an ARM C compiler
 # Let a release build use the fixed (public) development storage key on an
 # unprovisioned device.  Debug builds always allow it.  NEVER for deployment.
 insecure-dev-keystore = []
@@ -90,6 +90,8 @@ sha1 = { version = "0.10", default-features = false, features = ["oid"] }
 aes = { version = "0.8", default-features = false }
 ctr = { version = "0.9", default-features = false }
 aes-kw = { version = "0.2", default-features = false }
+# ML-KEM-768 (FIPS 203), for DKEK shares encrypted to their holders
+ml-kem = { version = "0.3.8", default-features = false, features = ["zeroize"], optional = true }
 aes-gcm = { version = "0.10", default-features = false, features = ["aes"] }
 cmac = { version = "0.7", default-features = false }
 cbc = { version = "0.1", default-features = false, features = ["block-padding"] }

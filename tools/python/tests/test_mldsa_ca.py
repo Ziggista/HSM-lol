@@ -195,3 +195,47 @@ def test_boot_key_report():
     assert "key 0 (working): retired" in lines[1] and "TEST" not in lines[1]
     assert "in use" in lines[2] and "signed the running" in lines[2] and "TEST KEY" in lines[2]
     assert "OFF" in ca.boot_keys(bytes([1, 0, 0, 0, 255, 0]) + bytes(64))[0]
+
+
+def test_a_share_opens_for_its_holder_only():
+    share = shares(bytes(range(32)), 2, 3)[0]
+    alice, bob = ca.ShareKey(), ca.ShareKey()
+    sealed = ca.seal(share, alice.public)
+    assert len(sealed) == ca.SEALED_LEN and share[12:44] not in sealed
+    assert alice.open(sealed) == share
+    with pytest.raises(SystemExit, match="another key"):
+        bob.open(sealed)
+    for at in (0, 5, 40, 70, 700, len(sealed) - 1):
+        bad = bytearray(sealed)
+        bad[at] ^= 1
+        with pytest.raises(SystemExit):
+            alice.open(bytes(bad))
+    with pytest.raises(SystemExit, match="not a key"):
+        ca.seal(share, alice.public[:-1])
+    off_curve = bytearray(alice.public)
+    off_curve[40] ^= 1
+    with pytest.raises(SystemExit, match="not a key"):
+        ca.seal(share, bytes(off_curve))
+
+
+def test_holder_key_file():
+    key = ca.ShareKey()
+    data = ca.lock_key(key, "correct horse battery")
+    assert key.raw() not in data and key.raw()[32:] not in data
+    assert ca.unlock_key(data, "correct horse battery").public == key.public
+    with pytest.raises(SystemExit, match="passphrase"):
+        ca.unlock_key(data, "correct horse batterY")
+
+
+def test_holders_are_confirmed_before_the_device_is_used(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    for n in "ab":
+        (tmp_path / f"{n}.pub").write_bytes(ca.ShareKey().public)
+    (tmp_path / "c.pub").write_bytes((tmp_path / "a.pub").read_bytes())
+    monkeypatch.setattr(ca, "connect", lambda: pytest.fail("device used"))
+    monkeypatch.setattr("builtins.input", lambda _: "no")
+    for args in (["--holder", "a.pub", "--holder", "b.pub"],
+                 ["--holder", "a.pub", "--holder", "c.pub"], []):
+        monkeypatch.setattr("sys.argv", ["x", "split", *args])
+        with pytest.raises(SystemExit, match="nothing done|the same|give --holder"):
+            ca.main()

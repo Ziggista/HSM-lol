@@ -35,6 +35,7 @@
 //! - P1=0x67: BOOT_KEYS (no auth; P2 = 0x80 | slot with that key's
 //!   fingerprint, SO-PIN and a press: retire it for good)
 //! - P1=0x61–0x63: T-of-N DKEK split: start, issue, restore (SO-PIN)
+//! - P1=0x68: a new key for shares sent to this device (SO-PIN)
 
 use pico2hsm_core::apdu::{
     ApduCommand, ApduResponse, SW_CONDITIONS_NOT_SATISFIED, SW_SECURITY_STATUS, SW_WRONG_DATA,
@@ -114,7 +115,7 @@ pub fn handle(
 
         // ML-DSA public key (PIN), T-of-N DKEK split (SO-PIN).
         #[cfg(feature = "mldsa")]
-        0x60..=0x63 => super::pqc::handle_extras(state, store, cmd),
+        0x60..=0x63 | 0x68 => super::pqc::handle_extras(state, store, cmd),
 
         // RSA key pool settings: a device policy, SO-PIN only.
         0x51 => {

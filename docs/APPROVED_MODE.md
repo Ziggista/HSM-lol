@@ -9,7 +9,7 @@ This page says what follows the standards and what doesn't.
 |---|---|---|
 | Random numbers | HMAC_DRBG with SHA-256 (SP 800-90A), seeded from the chip's TRNG, reseeded every 1,000 requests | `crypto/drbg.rs`, `rng.rs` |
 | Noise source checks | Start-up test, repetition count and adaptive proportion (SP 800-90B 4.4); any failure resets the chip | `crypto/drbg.rs` |
-| Known-answer tests | SHA-2, HMAC, HKDF, PBKDF2, AES-GCM, AES-CBC, CMAC, AES-KWP and the DRBG before the key store opens; ECDSA, ECDH and ML-DSA-65 before the first command; RSA before its first use | `crypto/selftest.rs` |
+| Known-answer tests | SHA-2, HMAC, HKDF, PBKDF2, AES-GCM, AES-CBC, CMAC, AES-KWP and the DRBG before the key store opens; ECDSA, ECDH, ML-DSA-65 and ML-KEM-768 before the first command; RSA before its first use | `crypto/selftest.rs` |
 | New key pairs | ECDSA and ML-DSA sign and verify once; RSA does one checked private operation | `crypto/asymmetric.rs`, `rsa_pool.rs`, `pqc.rs` |
 | Firmware self-check | ML-DSA-65 signature over the image, at every start | `tools/sign-firmware.py` |
 | Error state | Any failure refuses every command with `6F5F` until a restart passes | `80 54 64 00 00` reports it |
@@ -40,6 +40,7 @@ Use `applet-openpgp`, not `applet-openpgp-curve25519`; the build refuses both.
 | SHA-1 signatures and digests under 28 bytes | SHA-224 or longer |
 | RSA signing of a block that isn't PKCS#1 v1.5 with SHA-2, or PSS | - |
 | RSA decryption, because the card can't tell PKCS#1 v1.5 from OAEP | ECDH |
+| DKEK shares in clear, out or in (`80 54 62`, `80 54 63 00`) | Shares sealed for each holder and for the restoring board |
 | Triple-DES PIV management key | AES-192 (algorithm `0A`), same default key |
 
 The ChaCha20-Poly1305 functions in the source are called by no command.
@@ -50,6 +51,9 @@ Still not approved in this mode:
   CMAC with SHA-256(DKEK \|\| counter)), so that OpenSC can read them. ML-DSA
   backups use HKDF and AES-256 KWP.
 - SmartCard-HSM XOR shares (KEY DOMAIN) enter the device unencrypted.
+- ML-KEM-768 (the `ml-kem` crate) is checked against OpenSSL with one fixed
+  vector. It has not been run against the NIST ACVP vectors, and its authors say
+  it has had no independent audit.
 - For a PSS block padded by the host, the device can't see which hash was used.
 - The TRNG has no SP 800-90B entropy assessment. Its raw samples can't be read
   continuously, so the health tests in `drbg.rs` see the output after the

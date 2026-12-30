@@ -4,6 +4,7 @@
 use super::policy_tests::{logged_in, run, BlobStore};
 use super::*;
 use crate::security::key_policy::SW_KEY_EXHAUSTED;
+use crate::security::share_box::{self, RestoreKey};
 use pico2hsm_core::apdu::{
     SW_CONDITIONS_NOT_SATISFIED, SW_SECURITY_STATUS, SW_WRONG_DATA, SW_WRONG_LENGTH,
 };
@@ -174,9 +175,11 @@ fn two_of_three_restores_an_mldsa_key_on_another_device() {
     let (mut a, mut flash_a) = (officer(), BlobStore::new());
     assert_eq!(extras(&mut a, &mut flash_a, 0x61, 0, &[2, 3]).0, SW_OK);
     let mut shares: Vec<Vec<u8, 4098>, 3> = Vec::new();
+    let holders = [(); 3].map(|()| RestoreKey::new(&mut FwRng).unwrap());
     for x in 1..=3 {
         assert!(!a.state.dkek.is_ready(), "no DKEK before the last share");
-        let (sw, s) = extras(&mut a, &mut flash_a, 0x62, x, &[]);
+        let to = holders[usize::from(x) - 1].public();
+        let (sw, s) = extras(&mut a, &mut flash_a, 0x62, x, to);
         assert_eq!(sw, SW_OK);
         shares.push(s).unwrap();
     }
@@ -201,10 +204,33 @@ fn two_of_three_restores_an_mldsa_key_on_another_device() {
         .clone();
     assert!(!blob.windows(32).any(|w| w == &seed[..]), "encrypted");
 
+    // Each holder opens their own share and seals it for device B.
     let (mut b, mut flash_b) = (officer(), BlobStore::new());
-    assert_eq!(extras(&mut b, &mut flash_b, 0x63, 0, &shares[2]).1[..], [1]);
+    let (sw, to_b) = extras(&mut b, &mut flash_b, 0x68, 0, &[]);
+    assert_eq!(sw, SW_OK);
+    let resealed = |x: usize| {
+        let share = holders[x].open(&shares[x]).unwrap();
+        assert!(!shares[x].windows(32).any(|w| w == &share[12..44]));
+        let mut out = [0u8; share_box::SEALED_LEN];
+        let to = share_box::recipient(&to_b).unwrap();
+        share_box::seal(&to, &share, &mut FwRng, &mut out).unwrap();
+        out
+    };
+    // A share still sealed for its holder is of no use to the device.
+    assert_eq!(
+        extras(&mut b, &mut flash_b, 0x63, 1, &shares[2]).0,
+        SW_WRONG_DATA
+    );
+    assert_eq!(
+        extras(&mut b, &mut flash_b, 0x63, 1, &resealed(2)).1[..],
+        [1]
+    );
     assert!(!b.state.dkek.is_ready());
-    assert_eq!(extras(&mut b, &mut flash_b, 0x63, 0, &shares[0]).1[..], [0]);
+    assert_eq!(
+        extras(&mut b, &mut flash_b, 0x63, 1, &resealed(0)).1[..],
+        [0]
+    );
+    assert!(b.state.restore_key.is_none());
     assert!(b.state.dkek.is_ready());
     assert_eq!(
         run(&mut b, &mut flash_b, &apdu(0x80, 0x74, 7, 0x93, &blob)).0,
@@ -220,6 +246,57 @@ fn two_of_three_restores_an_mldsa_key_on_another_device() {
 }
 
 #[test]
+fn a_bad_or_repeated_holder_key_does_not_use_up_a_share() {
+    let (mut hsm, mut store) = (officer(), BlobStore::new());
+    assert_eq!(extras(&mut hsm, &mut store, 0x61, 0, &[2, 2]).0, SW_OK);
+    let keys = [(); 2].map(|()| *RestoreKey::new(&mut FwRng).unwrap().public());
+    let mut bad = keys[0];
+    bad[40] ^= 1;
+    for wrong in [&bad[..], &keys[0][..1000]] {
+        assert_eq!(
+            extras(&mut hsm, &mut store, 0x62, 1, wrong).0,
+            SW_WRONG_DATA
+        );
+    }
+    assert_eq!(extras(&mut hsm, &mut store, 0x62, 1, &keys[0]).0, SW_OK);
+    // The same holder can't have both.
+    assert_eq!(
+        extras(&mut hsm, &mut store, 0x62, 2, &keys[0]).0,
+        SW_CONDITIONS_NOT_SATISFIED
+    );
+    assert!(!hsm.state.dkek.is_ready());
+    assert_eq!(extras(&mut hsm, &mut store, 0x62, 2, &keys[1]).0, SW_OK);
+    assert!(hsm.state.dkek.is_ready());
+    // Nothing to restore on a device that has a DKEK.
+    assert_eq!(
+        extras(&mut hsm, &mut store, 0x68, 0, &[]).0,
+        SW_CONDITIONS_NOT_SATISFIED
+    );
+}
+
+/// In clear, the shares of one split restore it; the approved build refuses
+/// them both ways.
+#[test]
+fn shares_in_clear() {
+    let (mut a, mut store) = (officer(), BlobStore::new());
+    assert_eq!(extras(&mut a, &mut store, 0x61, 0, &[2, 2]).0, SW_OK);
+    let one = extras(&mut a, &mut store, 0x62, 1, &[]);
+    if cfg!(feature = "approved-mode") {
+        assert_eq!(one.0, SW_CONDITIONS_NOT_SATISFIED);
+        assert_eq!(
+            extras(&mut a, &mut store, 0x63, 0, &[0; 56]).0,
+            SW_CONDITIONS_NOT_SATISFIED
+        );
+        return;
+    }
+    let two = extras(&mut a, &mut store, 0x62, 2, &[]);
+    let (mut b, mut store) = (officer(), BlobStore::new());
+    assert_eq!(extras(&mut b, &mut store, 0x63, 0, &one.1).1[..], [1]);
+    assert_eq!(extras(&mut b, &mut store, 0x63, 0, &two.1).1[..], [0]);
+    assert!(b.state.dkek.is_ready());
+}
+
+#[test]
 fn split_refusals() {
     let (mut hsm, mut store) = (officer(), BlobStore::new());
     for bad in [&[1u8, 3][..], &[4, 3], &[2, 9]] {
@@ -230,12 +307,18 @@ fn split_refusals() {
         SW_CONDITIONS_NOT_SATISFIED
     );
     assert_eq!(
-        extras(&mut hsm, &mut store, 0x63, 0, &[0; 56]).0,
+        extras(&mut hsm, &mut store, 0x63, 1, &[0; 56]).0,
+        SW_CONDITIONS_NOT_SATISFIED,
+        "no key made for it"
+    );
+    assert_eq!(extras(&mut hsm, &mut store, 0x68, 0, &[]).0, SW_OK);
+    assert_eq!(
+        extras(&mut hsm, &mut store, 0x63, 1, &[0; 56]).0,
         SW_WRONG_DATA
     );
     // The SO-PIN is needed, not the user PIN.
     hsm.state.so_pin_verified = false;
-    for p1 in 0x61..=0x63 {
+    for p1 in [0x61, 0x62, 0x63, 0x68] {
         assert_eq!(
             extras(&mut hsm, &mut store, p1, 1, &[2, 3]).0,
             SW_SECURITY_STATUS

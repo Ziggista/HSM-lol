@@ -1725,8 +1725,11 @@ has no private key descriptor (`C4xx` answers `6A82`).
 | `80 54 67 00` | — | none | boot keys: version `01`, flags (bit 0 secure boot, bit 1 layout must be signed), valid slots, invalid slots, slot that signed the running image or `FF`, rollback version, fingerprint 0, fingerprint 1 |
 | `80 54 67 <80+slot>` | that key's fingerprint, 32 bytes | SO-PIN and a press | the same, after retiring the key for good; `6985` unless the other key signed the running image, `6D00` without `retire-boot-key` |
 | `80 54 61 00` | `T N`, 2 <= T <= N <= 8 | SO-PIN | — (starts a new random DKEK) |
-| `80 54 62 <x>` | — | SO-PIN | share x, 56 bytes; each once |
-| `80 54 63 00` | a share | SO-PIN | number of shares still missing |
+| `80 54 62 <x>` | a holder's key, 1249 bytes | SO-PIN | share x sealed for that key, 1222 bytes; each share and each key once |
+| `80 54 62 <x>` | — | SO-PIN | share x in clear, 56 bytes; `6985` with `approved-mode` |
+| `80 54 68 00` | — | SO-PIN | a new key for shares sent to this device, 1249 bytes; good for this session, and the last one made counts |
+| `80 54 63 01` | a share sealed for that key | SO-PIN | number of shares still missing |
+| `80 54 63 00` | a share in clear | SO-PIN | the same; `6985` with `approved-mode` |
 
 `D6` signs a hash the device can't check, so it works only with a key made with
 `D6` in its algorithm list (`91 02 D5 D6`); otherwise the answer is `6985`.
@@ -1743,6 +1746,16 @@ The new DKEK takes
 effect when the last share has been issued; `61` and `63` never replace a DKEK
 (`6985`). A split in progress is dropped at a reset or a new SELECT. Share
 layout: `pqc/src/shamir.rs`.
+
+A sealed share is encrypted under keys agreed with P-256 and with ML-KEM-768
+together, so it stays closed unless both are broken (layout:
+`security/share_box.rs`). A key that is damaged or already used in this split is
+refused, and the share can still be issued.
+
+**The device can't tell whose key it is given.** A computer that swaps a
+holder's key for its own would get that share. So `mldsa-ca.py` shows the
+fingerprint of each key, and the holder has to confirm it in person or by phone.
+The same goes for the board's key when restoring.
 
 ---
 
