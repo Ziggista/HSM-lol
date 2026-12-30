@@ -10,8 +10,6 @@
 //! - Tag 0x91: DKEK share count (1 byte, 0–8; 0 = no DKEK)
 //! - Tag 0x92: Options bitmask (2 bytes LE16)
 
-use subtle::ConstantTimeEq;
-
 use pico2hsm_core::{
     apdu::{
         ApduCommand, ApduResponse, SW_CONDITIONS_NOT_SATISFIED, SW_OK, SW_SECURITY_STATUS,
@@ -21,9 +19,15 @@ use pico2hsm_core::{
 };
 
 use crate::protocol::sc_hsm::ScHsmState;
+use crate::secure_chip::{
+    vault::{self, Check, Guarded, Vault},
+    Gate,
+};
 
 /// INS byte for INITIALIZE DEVICE.
 pub const INS_INITIALIZE: u8 = 0x50;
+
+const SO_PIN_TRIES: u8 = 5;
 
 /// Parse a BER-TLV primitive tag (single byte) from `data` starting at `pos`.
 /// Returns `(value_slice, new_pos)` or `None` if malformed / missing.
@@ -83,16 +87,6 @@ fn hash_pin_pbkdf2(pin: &[u8], salt: &[u8; 16]) -> [u8; 32] {
 fn hash_puk_pbkdf2(puk: &[u8], salt: &[u8; 16]) -> [u8; 32] {
     use crate::security::pin::PinState;
     PinState::hash_puk(puk, b"pico2hsm-device", salt)
-}
-
-/// Generate 16 random bytes for a salt using the firmware RNG.
-fn gen_salt() -> [u8; 16] {
-    use crate::protocol::sc_hsm::FwRng;
-    use rand_core::RngCore;
-    let mut rng = FwRng;
-    let mut salt = [0u8; 16];
-    rng.fill_bytes(&mut salt);
-    salt
 }
 
 /// Handle an INITIALIZE DEVICE APDU command.
@@ -173,18 +167,51 @@ pub fn handle(
     if state.so_pin_hash.is_some() && state.so_pin_retry_count == 0 {
         return ApduResponse::err(pico2hsm_core::apdu::SW_AUTH_BLOCKED);
     }
-    if let Some(stored_hash) = state.so_pin_hash {
-        let provided_hash = hash_pin_pbkdf2(init_code, &state.so_pin_salt);
-        if !bool::from(provided_hash.ct_eq(&stored_hash)) {
-            return ApduResponse::err(SW_SECURITY_STATUS);
+    if let Some(stored) = state.so_pin_hash {
+        match vault::check_pin(
+            Gate::SecurityOfficer,
+            init_code,
+            &state.so_pin_salt,
+            &stored,
+        ) {
+            Check::Right(_) | Check::Stale => {}
+            Check::Wrong(_) => return ApduResponse::err(SW_SECURITY_STATUS),
+            Check::NoAnswer => return ApduResponse::err(vault::SW_CHIP),
+        }
+    }
+
+    // With a secure chip: a new storage secret, behind the new PINs.  This
+    // comes before the wipe, so a cut anywhere from here on leaves an
+    // SO-PIN that INITIALIZE takes (`Check::Stale`), whatever flash holds.
+    let secret = match vault::new_secret() {
+        Ok(s) => s,
+        Err(sw) => return ApduResponse::err(sw),
+    };
+    if secret.is_some() && puk.is_some() {
+        // The chip has no gate for a PUK; the SO-PIN sets a new user PIN.
+        return ApduResponse::err(SW_WRONG_DATA);
+    }
+    if let Some(s) = &secret {
+        if let Err(sw) = vault::seal(Gate::SecurityOfficer, init_code, SO_PIN_TRIES, s) {
+            return ApduResponse::err(sw);
+        }
+        let user = match user_pin {
+            Some(up) => vault::seal(Gate::User, up, retry_counter.max(3), s),
+            None => vault::erase(Gate::User),
+        };
+        if let Err(sw) = user {
+            return ApduResponse::err(sw);
         }
     }
 
     // The new SO-PIN, so the wipe can write it with SC-HSM's new epoch.
-    let so_salt = gen_salt();
+    let so_salt = vault::new_salt(secret.is_some());
     let so = crate::storage::SoPin {
         salt: so_salt,
-        hash: hash_pin_pbkdf2(init_code, &so_salt),
+        hash: match &secret {
+            Some(s) => vault::check_value(s, Gate::SecurityOfficer, &so_salt),
+            None => hash_pin_pbkdf2(init_code, &so_salt),
+        },
     };
 
     // Wipe SC-HSM's keys from flash first, before any credential in RAM
@@ -212,9 +239,19 @@ pub fn handle(
         return ApduResponse::err(pico2hsm_core::apdu::SW_MEMORY_FAILURE);
     }
 
+    // The device key made below is under the storage secret too.
+    let mut guarded;
+    let store: &mut dyn crate::storage::KeyStore = match &secret {
+        Some(s) => {
+            guarded = Guarded::new(store, Some(s.clone()));
+            &mut guarded
+        }
+        None => store,
+    };
+
     // Generate fresh random salts for the other credentials.
-    let user_salt = gen_salt();
-    let puk_salt_bytes = gen_salt();
+    let user_salt = vault::new_salt(secret.is_some());
+    let puk_salt_bytes = vault::new_salt(false);
 
     // Store SO-PIN (init code) hash using PBKDF2.
     state.so_pin_salt = so.salt;
@@ -224,7 +261,10 @@ pub fn handle(
     // Without one, the previous owner's PIN must not survive re-INITIALIZE.
     if let Some(up) = user_pin {
         state.user_pin_salt = user_salt;
-        state.user_pin_hash = Some(hash_pin_pbkdf2(up, &user_salt));
+        state.user_pin_hash = Some(match &secret {
+            Some(s) => vault::check_value(s, Gate::User, &user_salt),
+            None => hash_pin_pbkdf2(up, &user_salt),
+        });
     } else {
         state.user_pin_hash = None;
     }
@@ -248,7 +288,7 @@ pub fn handle(
     state.session_pin = None;
     state.pin_verified = false;
     state.so_pin_verified = false;
-    state.so_pin_retry_count = 5;
+    state.so_pin_retry_count = SO_PIN_TRIES;
 
     // Reset MSE state.
     state.current_key_id = None;
@@ -258,6 +298,7 @@ pub fn handle(
 
     state.initialized = true;
     state.creds_locked = false;
+    state.vault = Vault::default();
     state.key_index.clear();
     // INITIALIZE wiped the SC-HSM objects boot could not index too.
     state.skipped_at_boot = 0;

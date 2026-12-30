@@ -631,7 +631,7 @@ const Q: [u8; 16] = [2; 16];
 const USER: Gate = Gate::User;
 
 fn chip() -> Se05x<Model> {
-    Se05x::new(Model::new(), OWN)
+    Se05x::new(Model::new(), OWN, true)
 }
 
 /// The power of the whole board goes.
@@ -688,6 +688,7 @@ fn takes_a_new_chip_over_and_leaves_a_foreign_one_alone() {
             mac: [9; 16],
             ..OWN
         },
+        true,
     );
     for _ in 0..3 {
         assert_eq!(other.probe(), Err(ChipError::Link));
@@ -837,15 +838,20 @@ fn serve() {
     let _ = std::fs::remove_file(&path);
     let l = std::os::unix::net::UnixListener::bind(&path).unwrap();
     let mut m = Model::new();
-    // One connection for each run; the objects stay.
-    for _ in 0..std::env::var("SE05X_RUNS").unwrap().parse().unwrap() {
+    // One connection for each run; the objects stay.  For ever, unless told.
+    let runs = std::env::var("SE05X_RUNS").map_or(u32::MAX, |n| n.parse().unwrap());
+    for _ in 0..runs {
         let (mut s, _) = l.accept().unwrap();
         m.power_cycle();
         let mut h = [0u8; 3];
         while s.read_exact(&mut h).is_ok() {
             let mut b = std::vec![0u8; u16::from_be_bytes([h[1], h[2]]) as usize];
             let mut a = Vec::new();
-            if h[0] == b'W' {
+            if h[0] == b'Z' {
+                // The reset pin.
+                m.power_cycle();
+                a.push(0);
+            } else if h[0] == b'W' {
                 s.read_exact(&mut b).unwrap();
                 a.push(u8::from(m.write(&b).is_err()));
             } else {
@@ -856,4 +862,15 @@ fn serve() {
         }
         assert_eq!(m.failed_auth, 0);
     }
+}
+
+/// The firmware's commands, down to the frames on the bus.
+#[cfg(all(feature = "secure-chip", feature = "mldsa"))]
+#[test]
+fn a_device_lives_with_it() {
+    use std::boxed::Box;
+    vault::install(Box::leak(Box::new(chip())), Zeroizing::new([3; 32]));
+    vault_tests::life();
+    // INITIALIZE gave the chip the board's own keys.
+    assert_eq!(vault::status(true), [Mode::Protected as u8, 1, 1]);
 }

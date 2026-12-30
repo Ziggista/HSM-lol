@@ -23,6 +23,7 @@ use sha2::{Digest, Sha256};
 
 use crate::protocol::sc_hsm::{KeyMeta, ScHsmState};
 use crate::secure_chip::{
+    vault::OVERHEAD,
     w72::{self, blob_len},
     ChipError, MlDsaSigner, ParameterSet,
 };
@@ -42,7 +43,9 @@ const SET: ParameterSet = ParameterSet::MlDsa65;
 const BLOB: usize = blob_len(SET);
 const RECORD: usize = BLOB + PK_LEN;
 const HASH: usize = 32;
-const FIRST: usize = MAX_OBJECT_DATA_SIZE - HASH;
+/// Leaves room for the vault, which encrypts this object but not the parts:
+/// without it they are pieces of a blob that no W72 opens.
+const FIRST: usize = MAX_OBJECT_DATA_SIZE - HASH - OVERHEAD;
 const PARTS: usize = (RECORD - FIRST).div_ceil(MAX_OBJECT_DATA_SIZE);
 /// Applet byte of the parts: SC-HSM's store group, but no key or file.
 const APPLET_PART: u32 = 0x11;

@@ -40,7 +40,7 @@ pico2_4m = []
 rp2354a_2m = ["pico2_4m"]
 # The RP2354A board with two M95P08 memory chips: chip A on SPI1 (GPIO12..15),
 # chip B on SPI0 (GPIO4..7), LEDs on GPIO17 (green) and GPIO18 (red).  Three copies of the key store (storage/mirror.rs).
-rp2354a_raid = ["rp2354a_2m", "mirror", "approve-button"]
+rp2354a_raid = ["rp2354a_2m", "mirror", "approve-button", "secure-chip"]
 # Board version 4: rp2354a_raid plus an MCX W72 that makes and uses ML-DSA
 # keys in its own enclave (secure_chip/w72.rs, w72/README.md).
 rp2354a_v4 = ["rp2354a_raid", "w72"]
@@ -48,6 +48,9 @@ rp2354a_v4 = ["rp2354a_raid", "w72"]
 w72 = ["mldsa"]
 # Every key use waits for a press of a button on GPIO 16 (src/presence.rs).
 approve-button = []
+# A place for a secure chip (SE052F on I2C0) that guards the PINs and part of
+# the storage key; works without one too (src/secure_chip).
+secure-chip = []
 # Older firmware can't be installed once a newer rollback version has run
 # with secure boot on: burns fuses (src/image_version.rs).  Release builds.
 rollback = []

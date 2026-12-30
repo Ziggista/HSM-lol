@@ -14,7 +14,7 @@ const MAC: usize = 8;
 const LEVEL: u8 = 0x33;
 
 /// The three keys of one key set.
-#[derive(Clone, PartialEq, Eq, Zeroize, ZeroizeOnDrop)]
+#[derive(Clone, Default, PartialEq, Eq, Zeroize, ZeroizeOnDrop)]
 pub struct Keys {
     pub enc: [u8; KEY],
     pub mac: [u8; KEY],

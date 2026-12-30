@@ -1024,6 +1024,25 @@ fn next_apdu(
     }
 }
 
+/// Ask the secure chip for random bytes and mix them into the generator.
+/// On core1, because a chip that answers badly can take many seconds, and
+/// core0 has to keep USB alive meanwhile.
+#[cfg(all(target_arch = "arm", feature = "secure-chip"))]
+#[inline(never)]
+fn meet_chip() {
+    let mut seed = zeroize::Zeroizing::new([0u8; 32]);
+    let found = pico2hsm_firmware::secure_chip::vault::random(&mut seed[..]).is_ok();
+    if found && pico2hsm_firmware::crypto::rng::reseed_with(&seed[..]).is_err() {
+        use pico2hsm_firmware::watchdog::{reset_now, ResetCause};
+        reset_now(ResetCause::RngFailure);
+    }
+    #[cfg(feature = "bench-log")]
+    pico2hsm_firmware::bench_log::line(format_args!(
+        "secure chip: {}",
+        if found { "answers" } else { "NO ANSWER" }
+    ));
+}
+
 /// APDU dispatcher loop — runs on core1 so that blocking ECC crypto does not
 /// starve the USB driver which runs cooperatively on core0.
 ///
@@ -1073,6 +1092,8 @@ fn dispatcher_loop(ptr_wrapper: DispatcherPtr) -> ! {
     #[cfg(feature = "rsa")]
     pico2hsm_firmware::rsa_pool::with_engine(|e| e.set_rng_ok(rng_ok));
     let _ = rng_ok;
+    #[cfg(feature = "secure-chip")]
+    meet_chip();
 
     // SAFETY: dispatcher_ptr was initialized on core0 and core0 never accesses
     // the Dispatcher after spawning core1.  The pointer is valid for the
@@ -2696,6 +2717,24 @@ async fn run_pico2_board(p: embassy_rp::Peripherals) {
     // to store keys rather than use a public key (see otp::boot_storage_master_key).
     let smk = pico2hsm_firmware::security::otp::boot_storage_master_key();
     let smk_present = smk.is_some();
+    // Nothing is sent to the chip here: core1 asks it first (`meet_chip`).
+    // Without a storage key there is nothing for it to guard.
+    #[cfg(feature = "secure-chip")]
+    if let Some(smk) = &smk {
+        use pico2hsm_firmware::{
+            board::pico2::ChipBus,
+            secure_chip::{
+                se05x::{board_secrets, Se05x},
+                vault,
+            },
+        };
+        static CHIP: StaticCell<Se05x<ChipBus>> = StaticCell::new();
+        let (keys, pin_secret) = board_secrets(smk);
+        let bus = ChipBus::new(p.I2C0, p.PIN_20, p.PIN_21, p.PIN_22);
+        // Keys that anyone can work out must not go onto a chip for good.
+        let secret_keys = pico2hsm_firmware::security::otp::storage_key_provisioned();
+        vault::install(CHIP.init(Se05x::new(bus, keys, secret_keys)), pin_secret);
+    }
 
     let qmi_flash = embassy_rp::flash::Flash::<
         _,

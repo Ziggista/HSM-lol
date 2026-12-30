@@ -29,6 +29,9 @@ fails with `6F10`.
 - The user PIN, the APPROVE press, key policy and use counts are checked by the RP2354A,
   as for every other key. The W72 trusts whoever holds the pairing key, so a
   broken RP2354A can ask it for signatures. It can't get the key out.
+- On a board whose SE052F is set up, part of each blob is also encrypted under
+  a secret that the SE052F gives out only for the right PIN
+  (`docs/SECURE_CHIP.md`).
 - Link traffic is encrypted and authenticated, with a fresh key for each
   session. A W72 taken off its board signs for nobody.
 - The RP2354A verifies each signature before it gives it out.

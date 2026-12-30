@@ -49,6 +49,22 @@ const FACTORY_KEYS: Keys = Keys {
     dek: *b"\xB0\xE6\xA5\x69\x7D\xBD\x92\x92\x43\xA4\x82\xCF\x9E\x4D\x65\x22",
 };
 
+/// This board's link keys and its part of every PIN key, all from the
+/// storage master key, and so from the fuses.
+pub fn board_secrets(smk: &[u8; 32]) -> (Keys, Zeroizing<[u8; 32]>) {
+    let mut k = Zeroizing::new([0u8; 80]);
+    hkdf::Hkdf::<sha2::Sha256>::new(Some(b"pico2hsm-secure-chip"), smk)
+        .expand(b"SE05x link keys, PIN secret", &mut k[..])
+        .expect("80 bytes are not too many");
+    let mut keys = Keys::default();
+    keys.enc.copy_from_slice(&k[..16]);
+    keys.mac.copy_from_slice(&k[16..32]);
+    keys.dek.copy_from_slice(&k[32..48]);
+    let mut pin = Zeroizing::new([0u8; 32]);
+    pin.copy_from_slice(&k[48..]);
+    (keys, pin)
+}
+
 /// No frame, or a bad one.
 #[derive(Debug)]
 pub struct NoAnswer;
@@ -222,6 +238,8 @@ pub enum KeySet {
 pub struct Se05x<B: Bus> {
     bus: B,
     keys: Keys,
+    /// Whether [`SecureChip::make_ours`] may put `keys` on the chip.
+    may_take_over: bool,
     link: Option<Link>,
     key_set: Option<KeySet>,
     /// It answered to neither key set.  Not tried again before the next
@@ -251,11 +269,14 @@ impl Answer {
 }
 
 impl<B: Bus> Se05x<B> {
-    /// `keys` are this board's own link keys.  Nothing is sent yet.
-    pub fn new(bus: B, keys: Keys) -> Self {
+    /// `keys` are this board's own link keys.  A build whose keys aren't
+    /// secret must not put them on a chip: `may_take_over` is `false`.
+    /// Nothing is sent yet.
+    pub fn new(bus: B, keys: Keys, may_take_over: bool) -> Self {
         Self {
             bus,
             keys,
+            may_take_over,
             link: None,
             key_set: None,
             foreign: false,
@@ -488,6 +509,18 @@ impl<B: Bus> Se05x<B> {
 impl<B: Bus> SecureChip for Se05x<B> {
     fn kind(&self) -> Kind {
         Kind::Se052f
+    }
+
+    fn is_ours(&self) -> bool {
+        self.key_set == Some(KeySet::Board)
+    }
+
+    fn make_ours(&mut self) -> Result<(), ChipError> {
+        if self.may_take_over {
+            self.take_over()
+        } else {
+            Ok(())
+        }
     }
 
     fn random(&mut self, out: &mut [u8]) -> Result<(), ChipError> {

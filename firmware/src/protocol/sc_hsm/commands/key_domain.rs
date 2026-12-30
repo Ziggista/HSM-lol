@@ -24,6 +24,11 @@ pub const INS_KEY_DOMAIN: u8 = 0x52;
 /// `[shares, missing, KCV(8)]` for key domain 0.
 fn domain_status(state: &ScHsmState) -> [u8; 10] {
     let mut resp = [0u8; 10];
+    if let (false, Some((shares, kcv))) = (state.dkek.is_ready(), state.vault.dkek) {
+        resp[0] = shares;
+        resp[2..].copy_from_slice(&kcv);
+        return resp;
+    }
     if state.dkek.is_ready() {
         resp[0] = state.dkek.shares_total();
         resp[1] = 0;
@@ -55,7 +60,10 @@ pub fn handle(state: &mut ScHsmState, cmd: &ApduCommand<'_>) -> ApduResponse {
             return ApduResponse::err(SW_INCORRECT_P1P2);
         }
         if cmd.data.is_empty() {
-            if !state.dkek.is_ready() && state.dkek_shares_required == 0 {
+            if !state.dkek.is_ready()
+                && state.vault.dkek.is_none()
+                && state.dkek_shares_required == 0
+            {
                 // No DKEK configured: sc-hsm-tool prints "Empty".
                 return ApduResponse::err(SW_REFERENCE_NOT_FOUND);
             }
@@ -63,6 +71,10 @@ pub fn handle(state: &mut ScHsmState, cmd: &ApduCommand<'_>) -> ApduResponse {
         }
         if cmd.data.len() != 32 {
             return ApduResponse::err(SW_WRONG_DATA);
+        }
+        // The finished DKEK goes under the secure chip's storage secret.
+        if state.chip_bound() && state.vault.secret.is_none() {
+            return ApduResponse::err(SW_SECURITY_STATUS);
         }
         let raw: &[u8; 32] = cmd.data.try_into().unwrap();
         crate::cdc_log!(

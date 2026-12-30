@@ -7,25 +7,16 @@
 //! Requires SO-PIN or PUK authentication.
 
 use pico2hsm_core::apdu::{
-    ApduCommand, ApduResponse, SW_INS_NOT_SUPPORTED, SW_OK, SW_SECURITY_STATUS, SW_WRONG_DATA,
-    SW_WRONG_LENGTH,
+    ApduCommand, ApduResponse, SW_CONDITIONS_NOT_SATISFIED, SW_INS_NOT_SUPPORTED, SW_OK,
+    SW_SECURITY_STATUS, SW_WRONG_DATA, SW_WRONG_LENGTH,
 };
 
 use crate::protocol::sc_hsm::ScHsmState;
+use crate::secure_chip::{vault, Gate};
 use crate::security::pin::PinState;
 
 /// INS byte for RESET RETRY COUNTER.
 pub const INS_RESET_RETRY: u8 = 0x2C;
-
-/// Generate 16 random bytes for a new PIN salt.
-fn gen_salt() -> [u8; 16] {
-    use crate::protocol::sc_hsm::FwRng;
-    use rand_core::RngCore;
-    let mut rng = FwRng;
-    let mut salt = [0u8; 16];
-    rng.fill_bytes(&mut salt);
-    salt
-}
 
 /// Compute PBKDF2-HMAC-SHA256 of `pin` using `salt`.
 fn hash_pin_pbkdf2(pin: &[u8], salt: &[u8; 16]) -> [u8; 32] {
@@ -60,6 +51,10 @@ pub fn handle(state: &mut ScHsmState, cmd: &ApduCommand<'_>) -> ApduResponse {
     }
 
     match cmd.p1 {
+        // The chip counts for the PIN it holds, and only that PIN or a new
+        // one starts the count afresh.
+        0x00 if state.chip_bound() => ApduResponse::err(SW_CONDITIONS_NOT_SATISFIED),
+
         // P1=0x00: reset counter only (no new PIN)
         0x00 => {
             state.pin_retry_count = 3;
@@ -74,10 +69,20 @@ pub fn handle(state: &mut ScHsmState, cmd: &ApduCommand<'_>) -> ApduResponse {
             if new_pin.len() < super::verify::MIN_PIN_LEN || new_pin.len() > 16 {
                 return ApduResponse::err(SW_WRONG_LENGTH);
             }
-            // Generate a fresh salt and compute PBKDF2 hash (P1-1 fix).
-            let new_salt = gen_salt();
-            state.user_pin_salt = new_salt;
-            state.user_pin_hash = Some(hash_pin_pbkdf2(new_pin, &new_salt));
+            let salt = vault::new_salt(state.chip_bound());
+            let hash = if state.chip_bound() {
+                let Some(secret) = &state.vault.secret else {
+                    return ApduResponse::err(SW_SECURITY_STATUS);
+                };
+                if let Err(sw) = vault::seal(Gate::User, new_pin, 3, secret) {
+                    return ApduResponse::err(sw);
+                }
+                vault::check_value(secret, Gate::User, &salt)
+            } else {
+                hash_pin_pbkdf2(new_pin, &salt)
+            };
+            state.user_pin_salt = salt;
+            state.user_pin_hash = Some(hash);
             state.pin_retry_count = 3;
             state.pin_verified = false;
             state.session_pin = None; // stood in for the old PIN

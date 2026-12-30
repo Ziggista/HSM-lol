@@ -414,6 +414,8 @@ class Hsm:
             raise SystemExit("not approved: nobody pressed the button in time")
         if sw == 0x6F5F:
             raise SystemExit("the device failed its self-test and refuses everything; try `status`")
+        if sw == 0x6400:
+            raise SystemExit("the secure chip did not answer; no PIN attempt was used up by this")
         if sw != 0x9000:
             raise SystemExit(f"device refused INS {ins:02X} P1 {p1:02X}: {sw:04X}")
         return out
@@ -477,6 +479,23 @@ def self_test(answer):
     if len(answer) == 37:
         lines.append(f"firmware release key: {answer[5:].hex()}")
     return "\n".join(lines), passed == 1
+
+
+def secure_chip(answer):
+    """SECURE CHIP STATUS: (report, all well)."""
+    if len(answer) != 3:
+        raise SystemExit("unknown secure chip report")
+    mode, kind, ours = answer
+    text = ("NONE FOUND. PINs and keys rest on the main chip alone",
+            "found, but not in use before the board is initialised again",
+            "guards the PINs and keys",
+            "NOT ANSWERING. This board's keys can't be opened without it")
+    line = "secure chip: " + (text[mode] if mode < len(text) else f"unknown state {mode}")
+    if kind:
+        line += f" ({ {1: 'SE052F', 2: 'TPM 2.0', 3: 'MCX W72'}.get(kind, f'type {kind}')})"
+    if mode == 2 and not ours:
+        line += "\n  its link uses published keys: fine for a bench board only"
+    return line, mode != 3
 
 
 def shared_test_key():
@@ -626,7 +645,12 @@ def main():
     if a.cmd == "status":
         text, good = self_test(hsm.command(0x80, 0x54, 0x64, 0))
         print(text)
-        if not good:
+        try:
+            text, chip_good = secure_chip(hsm.command(0x80, 0x54, 0x6A, 0))
+        except SystemExit:
+            text, chip_good = "secure chip: this firmware can't tell", True
+        print(text)
+        if not (good and chip_good):
             raise SystemExit(1)
         return
     if a.cmd in ("boot-keys", "retire-boot-key"):

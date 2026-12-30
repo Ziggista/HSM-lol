@@ -462,6 +462,8 @@ P1=0x00: Raw bytes split at midpoint (`old = data[:len/2]`, `new = data[len/2:]`
 
 ### 3.11 RESET RETRY COUNTER (INS = 0x2C)
 
+On a board whose secure chip is in use, `P1=00` answers `6985` and only `P1=02` works ([SECURE_CHIP.md](SECURE_CHIP.md)).
+
 Resets the User PIN retry counter. Requires SO-PIN authenticated session (`state.so_pin_verified = true`).
 
 **Command:**
@@ -1879,6 +1881,7 @@ SC-HSM key slot ID conventions and corresponding internal types.
 |---|---|---|
 | `9000` | Normal processing — No further qualification | Success |
 | `63CX` | Warning — Counter provided by 'X' | PIN/PUK wrong; X retries remaining |
+| `6400` | Execution error | The secure chip gave no usable answer ([SECURE_CHIP.md](SECURE_CHIP.md)) |
 | `6700` | Wrong length | PIN too short/long; wrong data length |
 | `6982` | Security status not satisfied | No valid PIN/SO-PIN session |
 | `6983` | Authentication method blocked | PIN/PUK retry counter = 0 |

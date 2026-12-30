@@ -31,6 +31,7 @@ use pico2hsm_core::{
 };
 use zeroize::Zeroizing;
 
+use crate::secure_chip::vault;
 use crate::security::dkek::DkekManager;
 use crate::storage::retry_counter::{self, CounterState, Credential, RetryCounterBackend};
 use crate::storage::{SoPin, SoPinHome};
@@ -630,6 +631,9 @@ pub struct ScHsmState {
     /// Populated by: `write_data::write_at_offset` (on write), and
     /// `load_keys_from_store` (on USB reconnect from flash).
     pub ef_cache: Vec<EfCacheEntry, 16>,
+
+    /// What this session has had out of the secure chip.
+    pub vault: vault::Vault,
 }
 
 impl Default for ScHsmState {
@@ -687,7 +691,26 @@ impl ScHsmState {
             #[cfg(feature = "mldsa")]
             restore_key: None,
             ef_cache: Vec::new(),
+            vault: vault::Vault::default(),
         }
+    }
+
+    /// The PINs are kept by the secure chip (INITIALIZE decided it).
+    pub fn chip_bound(&self) -> bool {
+        self.so_pin_hash.is_some() && vault::is_bound(&self.so_pin_salt)
+    }
+
+    /// No PIN is verified any more: with a secure chip, what its storage
+    /// secret opened is locked away again.
+    pub fn lock_vault(&mut self) {
+        if self.vault.secret.take().is_none() || !self.dkek.is_ready() {
+            return;
+        }
+        if let Ok(kcv) = self.dkek.compute_kcv() {
+            self.vault.dkek = Some((self.dkek.shares_total(), kcv));
+        }
+        self.dkek.clear();
+        self.domain = None;
     }
 
     /// Drop a DKEK split in progress, on either side of it.
@@ -755,6 +778,7 @@ impl ScHsmState {
                 addr_of_mut!((*dest).restore_key).write(None);
             }
             addr_of_mut!((*dest).ef_cache).write(Vec::new());
+            addr_of_mut!((*dest).vault).write(vault::Vault::default());
         }
     }
 
@@ -853,6 +877,37 @@ impl ScHsm {
         if let Err(resp) = Self::validate_cla(cmd) {
             return resp;
         }
+        // INITIALIZE makes the storage secret, so it guards its keys itself.
+        if !self.state.chip_bound() || cmd.ins == initialize::INS_INITIALIZE {
+            let resp = self.dispatch_counted(cmd, store);
+            self.relock();
+            return resp;
+        }
+        let was_open = self.state.vault.secret.is_some();
+        let resp = {
+            let secret = self.state.vault.secret.clone();
+            self.dispatch_counted(cmd, &mut vault::Guarded::new(store, secret))
+        };
+        self.relock();
+        if let (false, Some(secret)) = (was_open, self.state.vault.secret.clone()) {
+            let store = &mut vault::Guarded::new(store, Some(secret));
+            Self::load_dkek_from_store(&mut self.state, store);
+            Self::derive_domain(&mut self.state);
+        }
+        resp
+    }
+
+    fn relock(&mut self) {
+        if !self.state.pin_verified && !self.state.so_pin_verified {
+            self.state.lock_vault();
+        }
+    }
+
+    fn dispatch_counted(
+        &mut self,
+        cmd: &ApduCommand<'_>,
+        store: &mut dyn crate::storage::KeyStore,
+    ) -> ApduResponse {
         match RetryCounter::spent_by(cmd, &self.state) {
             Some(counter) => self.with_persisted_attempt(counter, cmd, store),
             None => self.route_with_store(cmd, store),
@@ -1034,8 +1089,15 @@ impl ScHsm {
 
         let after = counter.get(&mut self.state);
         if resp.sw != SW_OK {
-            if *after > spent {
-                *after = spent;
+            let left = match resp.sw {
+                // The secure chip said nothing about the PIN, and counts
+                // for itself if it did compare.
+                vault::SW_CHIP => before,
+                // It may have fewer attempts left than the log.
+                _ => (*after).min(spent),
+            };
+            if left != spent && retry_counter::set(store, counter.credential(), left).is_err() {
+                return ApduResponse::err(SW_MEMORY_FAILURE);
             }
             // The failure is on flash already.  Whatever else a failed
             // handler touched in RAM goes back to what flash holds.
@@ -1601,12 +1663,26 @@ impl ScHsm {
         );
         let _ = obj.private_key.extend_from_slice(dkek);
         let _ = obj.private_key.push(state.dkek.shares_total());
+        if state.chip_bound() {
+            // For status while the DKEK is locked away.
+            let _ = obj.public_key.push(state.dkek.shares_total());
+            let kcv = state.dkek.compute_kcv().unwrap_or_default();
+            let _ = obj.public_key.extend_from_slice(&kcv);
+        }
         store.save_key(&obj)
     }
 
     /// Restore a persisted DKEK into `state`.
     pub fn load_dkek_from_store(state: &mut ScHsmState, store: &mut dyn crate::storage::KeyStore) {
         if let Ok(Some(obj)) = store.fetch_key(Self::sc_hsm_dkek_key_id()) {
+            if state.chip_bound() && state.vault.secret.is_none() {
+                // Under the chip's storage secret until a PIN is verified.
+                state.vault.dkek = match obj.public_key.as_slice() {
+                    [n, kcv @ ..] => kcv.try_into().ok().map(|kcv| (*n, kcv)),
+                    _ => None,
+                };
+                return;
+            }
             let b = &obj.private_key;
             if let (Some(dkek), Some(&shares)) = (b.get(..32), b.get(32)) {
                 if let Ok(dkek) = <&[u8; 32]>::try_from(dkek) {
