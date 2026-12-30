@@ -257,6 +257,7 @@ On the same parts prices for both factories, the board build plan (section "PCBW
 
 ## Open items
 
+- **Decision before boards go to friends:** whether every stage 2 release carries a rollback version from the first one. Recommended yes, agreed with the firmware thread. A board that starts with rollback builds can never run a release without one, so this can't be added to some boards later without splitting the releases.
 - Price and JLCPCB supply of the SE052F: JLCPCB showed none in stock, so it may need to be ordered in or fitted by hand.
 - Whether the SE052F's FIPS configuration allows a PIN-style login with an attempt limit exactly as planned. If not, the same result is reached with a key-based login derived from the PIN.
 - SEALSQ's answers on the QVault TPM 185.
