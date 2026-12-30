@@ -538,6 +538,7 @@ fn test_ecdsa_p384_sign_verify_roundtrip() {
 }
 
 /// ECDSA K-256 (secp256k1): generate, sign, verify.
+#[cfg(not(feature = "approved-mode"))]
 #[test]
 fn test_ecdsa_k256_sign_verify_roundtrip() {
     let mut rng = DeterministicRng::seeded(0x0102_0304u64);
@@ -801,6 +802,7 @@ fn test_generate_p384_keypair_sizes() {
     );
 }
 
+#[cfg(not(feature = "approved-mode"))]
 #[test]
 fn test_generate_k256_keypair_sizes() {
     let mut rng = DeterministicRng::seeded(0x3333u64);
@@ -816,6 +818,18 @@ fn test_generate_k256_keypair_sizes() {
         65,
         "K-256 uncompressed public key must be 65 bytes"
     );
+}
+
+/// The approved-only build leaves secp256k1 out: no new key, no signature.
+#[cfg(feature = "approved-mode")]
+#[test]
+fn test_k256_refused_in_approved_mode() {
+    let mut rng = DeterministicRng::seeded(0x3333u64);
+    assert!(matches!(
+        generate_ec_keypair(KeyType::EcPrivateK256, &mut rng),
+        Err(CryptoError::UnsupportedAlgorithm)
+    ));
+    assert!(ecdsa_sign(KeyType::EcPrivateK256, &[1u8; 32], &[0x3Cu8; 32], &mut rng).is_err());
 }
 
 #[test]
