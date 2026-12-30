@@ -129,6 +129,7 @@ Follow [version 3's steps](../hsm-board-v3/README.md#first-power-up-what-to-meas
 
 - [ ] The W72 firmware runs on a real chip, on NXP's FRDM-MCXW72 board or on the first board of this version.
 - [ ] A way to get enough W72 chips is settled.
+- [ ] The storage chips (C22396240) are in stock. JLCPCB had 95 on 30 December, too few for a 50 run.
 - [ ] **The W72's angle is checked in JLCPCB's preview.** Pin 1 is at the corner by the small triangle. JLCPCB has no published footprint for this chip, so I couldn't check its angle as was done for the version 3 parts. The file uses KiCad's angle, and the SE052F needed a quarter turn.
 - [ ] NXP's own hardware design guide for the W72 (UG10273) is compared with this circuit. It's behind NXP's sign-in, so I used the data sheet and NXP's public slides.
 
