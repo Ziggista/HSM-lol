@@ -1,0 +1,3 @@
+# The repository builds for the board by default; this is for the PC.
+[build]
+target = "host-tuple"

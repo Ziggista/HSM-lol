@@ -1,0 +1,30 @@
+# On its own, not in the firmware's workspace: PC software, with the
+# standard library and its own Cargo.lock.
+[package]
+name = "pico2hsm-pkcs11"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.77"
+license = "MIT"
+description = "PKCS#11 3.2 module for the ML-DSA-65 keys of a pico2hsm"
+
+[lib]
+name = "pico2hsm_pkcs11"
+crate-type = ["cdylib"]
+
+[dependencies]
+cryptoki-sys = "0.5"
+pcsc = "2.9"
+pico2hsm-pqc = { path = "../pqc" }
+sha2 = "0.10"
+sha3 = "0.10"
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "warn"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+
+[workspace]
