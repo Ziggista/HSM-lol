@@ -3,6 +3,7 @@
 
 mod attacks;
 mod device;
+mod emulated;
 mod mutate;
 mod vectors;
 
@@ -38,11 +39,7 @@ pub fn account() -> DerivationPath {
 
 /// The 78 bytes of a public key as the PC would send them.
 pub fn cosigner(w: &Wallet, i: usize) -> w::Cosigner {
-    w::Cosigner::from_xpub(
-        w.prints[i].to_bytes(),
-        &w.accounts[i].encode(),
-    )
-    .unwrap()
+    w::Cosigner::from_xpub(w.prints[i].to_bytes(), &w.accounts[i].encode()).unwrap()
 }
 
 impl Wallet {
@@ -79,10 +76,7 @@ impl Wallet {
             .zip(&self.prints)
             .map(|(x, l)| {
                 let k = x.derive_pub(&self.secp, &step).unwrap().public_key;
-                (
-                    PublicKey::new(k),
-                    (*l, account().extend(step)),
-                )
+                (PublicKey::new(k), (*l, account().extend(step)))
             })
             .collect();
         let mut sorted: Vec<_> = keys.iter().map(|k| k.0).collect();

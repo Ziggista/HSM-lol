@@ -16,8 +16,8 @@ use pico2hsm_firmware::storage::{
 };
 use pico2hsm_firmware::wallet::screen::{mock::user, Page};
 
-const OK: u16 = 0x9000;
-const NOT_APPROVED: u16 = 0x6600;
+pub const OK: u16 = 0x9000;
+pub const NOT_APPROVED: u16 = 0x6600;
 const NOT_NOW: u16 = 0x6985;
 
 /// Keys encrypted as on flash.
@@ -61,6 +61,18 @@ impl KeyStore for Flash {
     }
 }
 
+pub fn apdu(ins: u8, p1: u8, p2: u8, data: &[u8]) -> Vec<u8> {
+    let mut a = vec![0x80, ins, p1, p2];
+    if data.len() > 255 {
+        a.push(0);
+        a.extend((data.len() as u16).to_be_bytes());
+    } else if !data.is_empty() {
+        a.push(data.len() as u8);
+    }
+    a.extend(data);
+    a
+}
+
 pub struct Hsm {
     pub hsm: Box<ScHsm>,
     pub flash: Flash,
@@ -78,14 +90,7 @@ impl Hsm {
         }
     }
     pub fn send(&mut self, ins: u8, p1: u8, p2: u8, data: &[u8]) -> (u16, Vec<u8>) {
-        let mut a = vec![0x80, ins, p1, p2];
-        if data.len() > 255 {
-            a.push(0);
-            a.extend((data.len() as u16).to_be_bytes());
-        } else if !data.is_empty() {
-            a.push(data.len() as u8);
-        }
-        a.extend(data);
+        let a = apdu(ins, p1, p2, data);
         let mut r = self
             .hsm
             .process_apdu_with_store(&a, &mut self.flash)
@@ -96,27 +101,35 @@ impl Hsm {
     pub fn wallet(&mut self, p1: u8, p2: u8, data: &[u8]) -> (u16, Vec<u8>) {
         self.send(0x5A, p1, p2, data)
     }
-    /// What the PC does up to the signing command.
     pub fn load(&mut self, psbt: &[u8], earlier: &[Vec<u8>]) -> u16 {
-        let mut steps = vec![(4, 0, (psbt.len() as u32).to_be_bytes().to_vec())];
-        steps.extend(psbt.chunks(2000).map(|c| (4, 1, c.to_vec())));
-        for (p1, p2, data) in steps {
-            let sw = self.wallet(p1, p2, &data).0;
+        load(psbt, earlier, |p1, p2, data| self.wallet(p1, p2, data))
+    }
+}
+
+/// What the PC does up to the signing command.
+pub fn load(
+    psbt: &[u8],
+    earlier: &[Vec<u8>],
+    mut wallet: impl FnMut(u8, u8, &[u8]) -> (u16, Vec<u8>),
+) -> u16 {
+    let mut steps = vec![(4, 0, (psbt.len() as u32).to_be_bytes().to_vec())];
+    steps.extend(psbt.chunks(2000).map(|c| (4, 1, c.to_vec())));
+    for (p1, p2, data) in steps {
+        let sw = wallet(p1, p2, &data).0;
+        if sw != OK {
+            return sw;
+        }
+    }
+    loop {
+        let (sw, i) = wallet(5, 0, &[]);
+        let &[i] = &i[..] else { return sw };
+        let mut steps = vec![(1, vec![i])];
+        steps.extend(earlier[usize::from(i)].chunks(500).map(|c| (2, c.to_vec())));
+        steps.push((3, vec![]));
+        for (p2, data) in steps {
+            let sw = wallet(5, p2, &data).0;
             if sw != OK {
                 return sw;
-            }
-        }
-        loop {
-            let (sw, i) = self.wallet(5, 0, &[]);
-            let &[i] = &i[..] else { return sw };
-            let mut steps = vec![(1, vec![i])];
-            steps.extend(earlier[usize::from(i)].chunks(500).map(|c| (2, c.to_vec())));
-            steps.push((3, vec![]));
-            for (p2, data) in steps {
-                let sw = self.wallet(5, p2, &data).0;
-                if sw != OK {
-                    return sw;
-                }
             }
         }
     }
@@ -130,21 +143,34 @@ pub fn text(p: &Page) -> String {
 /// `n` devices with a new key each, and the wallet the PC makes of them.
 pub fn devices(m: usize, n: usize) -> (Vec<Hsm>, Wallet, Vec<u8>) {
     let mut all: Vec<_> = (0..n).map(|_| Hsm::new()).collect();
-    let mut wal = Wallet::new(m, n, 1);
-    wal.masters.clear();
-    wal.prints.clear();
-    wal.accounts.clear();
-    let mut description = vec![1, m as u8, n as u8];
-    for d in &mut all {
-        let ((sw, public), pages) = user(1, || d.wallet(0, 1, &[]));
-        assert_eq!((sw, public.len(), pages.len()), (OK, 82, 1));
-        assert_eq!(d.wallet(1, 1, &[]), (OK, public.clone()));
-        wal.prints
-            .push(Fingerprint::from(<[u8; 4]>::try_from(&public[..4]).unwrap()));
-        wal.accounts.push(Xpub::decode(&public[4..]).unwrap());
-        description.extend(public);
-    }
+    let publics = all
+        .iter_mut()
+        .map(|d| {
+            let ((sw, public), pages) = user(1, || d.wallet(0, 1, &[]));
+            assert_eq!((sw, public.len(), pages.len()), (OK, 82, 1));
+            assert_eq!(d.wallet(1, 1, &[]), (OK, public.clone()));
+            public
+        })
+        .collect::<Vec<_>>();
+    let (wal, description) = wallet_of(m, &publics);
     (all, wal, description)
+}
+
+/// The wallet and its description, from each device's answer.
+pub fn wallet_of(m: usize, publics: &[Vec<u8>]) -> (Wallet, Vec<u8>) {
+    let mut wal = Wallet::new(m, publics.len(), 1);
+    wal.masters.clear();
+    wal.prints = publics
+        .iter()
+        .map(|p| Fingerprint::from(<[u8; 4]>::try_from(&p[..4]).unwrap()))
+        .collect();
+    wal.accounts = publics
+        .iter()
+        .map(|p| Xpub::decode(&p[4..]).unwrap())
+        .collect();
+    let mut description = vec![1, m as u8, publics.len() as u8];
+    description.extend(publics.concat());
+    (wal, description)
 }
 
 /// Register the wallet; returns each device's proof.
@@ -164,7 +190,7 @@ fn register(all: &mut [Hsm], description: &[u8]) -> Vec<Vec<u8>> {
 }
 
 /// The PSBT without its earlier transactions, and those.
-fn split(mut psbt: Psbt) -> (Vec<u8>, Vec<Vec<u8>>) {
+pub fn split(mut psbt: Psbt) -> (Vec<u8>, Vec<Vec<u8>>) {
     let earlier = psbt
         .inputs
         .iter_mut()
@@ -173,7 +199,7 @@ fn split(mut psbt: Psbt) -> (Vec<u8>, Vec<Vec<u8>>) {
     (psbt.serialize(), earlier)
 }
 
-fn signatures(mut r: &[u8]) -> Vec<(PublicKey, Vec<u8>)> {
+pub fn signatures(mut r: &[u8]) -> Vec<(PublicKey, Vec<u8>)> {
     let mut out = Vec::new();
     while !r.is_empty() {
         let end = 34 + usize::from(r[33]);

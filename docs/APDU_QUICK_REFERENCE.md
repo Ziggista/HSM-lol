@@ -29,6 +29,7 @@ RESPONSE (C0) is served by the dispatcher for every applet.
 | 50 | INITIALIZE | implemented | — | — | SC-HSM only |
 | 52 | KEY DOMAIN | implemented | — | — | P1=00 status / share import (OpenSC); P1=01–05 pico2hsm-specific |
 | 54 | EXTRAS | implemented | — | — | SC-HSM only; KDF/MAC, device key, DKEK exchange, domains, store recovery, RSA pool (`SC_HSM_APDU_REFERENCE.md` §3.29) |
+| 5A | WALLET | feature `wallet` only | — | — | SC-HSM only; Bitcoin multisig keys and signing (table at the top of `commands/wallet.rs`) |
 | 58 | LIST KEYS | implemented | — | — | P1=P2=00 only (else 6A86) |
 | 60 | BIP32/SLIP-0010 HD DERIVE | implemented | — | — | SC-HSM only |
 | 62 | DECIPHER / DERIVE ASYM | implemented | — | — | P1=01 with P2=00 = derive |

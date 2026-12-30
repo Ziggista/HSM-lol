@@ -105,13 +105,16 @@ impl V4Screen {
     }
 
     /// Send, and wait until the last bit is out.  The state machine runs on
-    /// its own, so both loops end.
+    /// its own, so the loops end.
     fn send(&mut self, bytes: &[u8]) {
         for b in bytes {
             while !self.sm.tx().try_push(u32::from(*b) << 24) {}
         }
-        let _ = self.sm.tx().stalled(); // clears the flag
-        while !self.sm.tx().stalled() {}
+        while !self.sm.tx().empty() {}
+        // At most the last byte is still going out, for 0.6 us.  The
+        // "stalled" flag is no use here: when the state machine is waiting
+        // already, an emulated chip (rp2350sim) doesn't set it again.
+        embassy_time::block_for(embassy_time::Duration::from_micros(2));
     }
 
     fn command(&mut self, command: u8, data: &[u8]) {
