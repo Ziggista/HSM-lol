@@ -13,8 +13,8 @@
 //!   been counted.  It is never taken for a wrong PIN or for a missing chip.
 //! - Calls block.  They run on core1, while core0 serves USB and asks the PC
 //!   for more time, as it does for RSA key generation.  A backend that waits
-//!   polls its chip and calls [`busy`] at least once a second; without that
-//!   the watchdog resets the device.
+//!   polls its chip and calls [`busy`] about once a second; after 30 seconds
+//!   without it the device takes core1 for stuck and restarts.
 //!
 //! [`contract`] in the tests checks what can be checked from outside; run it
 //! on each backend.
