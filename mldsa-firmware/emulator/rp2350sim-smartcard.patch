@@ -119,10 +119,10 @@ index 0000000..a072761
 +}
 diff --git a/cmd/hsmsim/main.go b/cmd/hsmsim/main.go
 new file mode 100644
-index 0000000..a896a03
+index 0000000..d012b17
 --- /dev/null
 +++ b/cmd/hsmsim/main.go
-@@ -0,0 +1,277 @@
+@@ -0,0 +1,292 @@
 +// hsmsim boots a flash image and answers APDUs (hex lines on stdin) through
 +// the emulated USB smart-card reader.  Lines: "apdu <hex>", "reboot", "quit",
 +// "flip <flash|a|b> <offset> <count> <xor hex>" (damage a memory in place),
@@ -140,6 +140,7 @@ index 0000000..a896a03
 +	"flag"
 +	"fmt"
 +	"log/slog"
++	"net"
 +	"os"
 +	"strings"
 +	"time"
@@ -164,6 +165,7 @@ index 0000000..a896a03
 +		flag.String("chip-b", "", "M95P08 on SPI0, CS GPIO5: its content, written back")}
 +	fuses := flag.String("otp", "", "fuses: lines of row and raw value in hex, written back")
 +	uart := flag.String("uart", "", "append what the firmware sends on UART0 to this file")
++	secure := flag.String("se05x", "", "secure chip on I2C0: socket of its model")
 +	flag.Parse()
 +	img, err := os.ReadFile(*flash)
 +	if err != nil {
@@ -218,11 +220,24 @@ index 0000000..a896a03
 +	if ee[1] != nil {
 +		c.OnSPI0 = ee[1].transfer
 +	}
++	var se *se05x
++	if *secure != "" {
++		conn, err := net.Dial("unix", *secure)
++		if err != nil {
++			panic(err)
++		}
++		se = &se05x{conn: conn}
++		c.AttachI2C(0, 0x48, se)
++	}
++	c.Pins.SetExternal(22, true) // the chip's own pull-up
 +	// The APPROVE button (GPIO 16 to ground): pressed 100 ms after the green
 +	// light (GPIO 17, or 25 on a Pico 2) goes off, for 200 ms.
 +	pressing, held, ready, presses, pressAt := true, false, false, 0, uint64(0)
 +	c.Pins.SetExternal(16, true)
 +	c.Pins.OnChange = func(pin int, level bool) {
++		if se != nil && pin == 22 && !level {
++			se.reset()
++		}
 +		if (pin == 17 && (ee[0] != nil || ee[1] != nil) || pin == 25) && !level && pressing && ready && pressAt == 0 {
 +			pressAt = c.Cycles + 100*ms
 +		}
@@ -398,6 +413,56 @@ index 0000000..a896a03
 +			fmt.Println("bye")
 +			return
 +		}
++	}
++}
+diff --git a/cmd/hsmsim/se05x.go b/cmd/hsmsim/se05x.go
+new file mode 100644
+index 0000000..732aa24
+--- /dev/null
++++ b/cmd/hsmsim/se05x.go
+@@ -0,0 +1,44 @@
++package main
++
++import (
++	"io"
++	"net"
++)
++
++// se05x is the SE052F on I2C0, address 0x48, reset on GPIO 22.  The chip
++// itself is the firmware's own test model (firmware/src/secure_chip/se05x/
++// model.rs, test "serve") at the other end of a socket.
++type se05x struct {
++	conn net.Conn
++	out  []byte
++}
++
++func (s *se05x) ask(kind byte, n int, data []byte) (bool, []byte) {
++	if _, err := s.conn.Write(append([]byte{kind, byte(n >> 8), byte(n)}, data...)); err != nil {
++		panic(err)
++	}
++	a := make([]byte, 1)
++	if kind == 'R' {
++		a = make([]byte, 1+n)
++	}
++	if _, err := io.ReadFull(s.conn, a); err != nil {
++		panic(err)
++	}
++	return a[0] == 0, a[1:]
++}
++
++func (s *se05x) reset()               { s.ask('Z', 0, nil) }
++func (s *se05x) Write(b byte)         { s.out = append(s.out, b) }
++func (s *se05x) WriteAck(b byte) bool { s.Write(b); return true }
++func (s *se05x) Read() byte           { b, _ := s.ReadAck(); return b }
++func (s *se05x) ReadAck() (byte, bool) {
++	ok, b := s.ask('R', 1, nil)
++	return b[0], ok
++}
++func (s *se05x) BeginTransaction() { s.out = nil }
++func (s *se05x) EndTransaction() {
++	if len(s.out) > 0 {
++		s.ask('W', len(s.out), s.out)
++		s.out = nil
 +	}
 +}
 diff --git a/internal/rp2350/chip.go b/internal/rp2350/chip.go

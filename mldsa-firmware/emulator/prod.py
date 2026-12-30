@@ -24,7 +24,7 @@ for r in (0x4B,0x4C,0x4D): rows[r]=0x0C03
 for r in range(0x40,0x48): rows[r]=1
 class Board(Dev):
     def __init__(s):
-        s.name,s.f,s.seed,s.chips='P',W+'/P.flash',5,['a','b']
+        s.name,s.f,s.seed,s.chips,s.chip='P',W+'/P.flash',5,['a','b'],False
         for c in s.chips: open(f'{s.f}.{c}','wb').write(b'\xff'*(1<<20))
         open(s.f,'wb').write(flash(0)); open(W+'/fuses','w').write('\n'.join(f'{r:x} {v:x}' for r,v in rows.items())); s.start()
     def start(s):
@@ -37,7 +37,7 @@ def flags(): return [int(l.split()[1],16) for l in open(W+'/fuses') if l.split()
 d=Board(); s=out(d,'status'); assert 'passed' in s and 'signature: good' in s and 'approved mode: yes' in s
 s=out(d,'boot-keys'); assert 'secure boot: on' in s and 'key 0 (working): in use, '+B[0]+', signed the running' in s and 'rollback version: 1' in s and 'TEST' not in s
 init(d); out(d,'keygen','--key','1','--pub','p'); out(d,'root','--key','1','--cn','Lab Root','--out','r.pem')
-typed=[B[0][:8]]; builtins.input=lambda p='': typed[0]
+typed=[B[0][:8]]; ca.input=lambda p='': typed[0]
 s=out(d,'retire-boot-key','0',refused=True); assert '6985' in s
 d.say('quit'); d.p.wait(); assert flags()==[0x0C03]*3
 new=flash(1,open(d.f,'rb').read()); open(d.f,'wb').write(new); print('update signed with the spare installed'); d.start()
