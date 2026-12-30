@@ -483,9 +483,9 @@ def self_test(answer):
 
 def secure_chip(answer):
     """SECURE CHIP STATUS: (report, all well)."""
-    if len(answer) != 3:
+    if len(answer) not in (3, 9):   # 3: firmware before the chip's memory was reported
         raise SystemExit("unknown secure chip report")
-    mode, kind, ours = answer
+    mode, kind, ours = answer[:3]
     text = ("NONE FOUND. PINs and keys rest on the main chip alone",
             "found, but not in use before the board is initialised again",
             "guards the PINs and keys",
@@ -495,6 +495,10 @@ def secure_chip(answer):
         line += f" ({ {1: 'SE052F', 2: 'TPM 2.0', 3: 'MCX W72'}.get(kind, f'type {kind}')})"
     if mode == 2 and not ours:
         line += "\n  its link uses published keys: fine for a bench board only"
+    if kind and len(answer) == 9:
+        used, free = int.from_bytes(answer[3:5], "big"), int.from_bytes(answer[5:], "big")
+        if free != 0xFFFFFFFF:
+            line += f"\n  PINs set so far: {used}; the chip has {free} bytes left, and each new PIN uses some for good"
     return line, mode != 3
 
 

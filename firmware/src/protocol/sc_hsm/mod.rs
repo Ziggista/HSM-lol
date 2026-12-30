@@ -108,6 +108,10 @@ impl RetryCounter {
     const ALL: [Self; 3] = [Self::UserPin, Self::SoPin, Self::Puk];
 }
 
+/// Wrong user PINs in a row, unless INITIALIZE says otherwise.
+const DEFAULT_PIN_LIMIT: u8 = 3;
+const PIN_LIMIT_MARK: u8 = 0x40;
+
 /// A command that changes SC-HSM's objects, numbered by the Lamport
 /// counter (see `ScHsm::numbered_change`).
 #[derive(Clone, Copy, Debug)]
@@ -494,6 +498,8 @@ pub struct ScHsmState {
     pub so_pin_verified: bool,
     /// Remaining User PIN retry attempts (0 = blocked).
     pub pin_retry_count: u8,
+    /// Wrong user PINs in a row that are allowed, from INITIALIZE (1-15).
+    pub pin_limit: u8,
     /// Remaining SO-PIN retry attempts (0 = blocked).
     pub so_pin_retry_count: u8,
 
@@ -649,6 +655,7 @@ impl ScHsmState {
             pin_verified: false,
             so_pin_verified: false,
             pin_retry_count: 3,
+            pin_limit: DEFAULT_PIN_LIMIT,
             so_pin_retry_count: 5,
             current_key_id: None,
             current_algo: None,
@@ -735,6 +742,7 @@ impl ScHsmState {
             addr_of_mut!((*dest).pin_verified).write(false);
             addr_of_mut!((*dest).so_pin_verified).write(false);
             addr_of_mut!((*dest).pin_retry_count).write(3);
+            addr_of_mut!((*dest).pin_limit).write(DEFAULT_PIN_LIMIT);
             addr_of_mut!((*dest).so_pin_retry_count).write(5);
             addr_of_mut!((*dest).current_key_id).write(None);
             addr_of_mut!((*dest).current_algo).write(None);
@@ -1328,7 +1336,8 @@ impl ScHsm {
     ///   [130..146] puk_salt (16 bytes)
     ///   [146]      0 (was puk_retry_count)
     ///   [147]      initialized (1 = true, 0 = false)
-    ///   [148]      reserved (0)
+    ///   [148]      0x40 | user PIN limit, or 0 for the usual limit of 3
+    ///              (once EXTERNAL AUTHENTICATE failures, below 0x40)
     ///
     /// The retry counters live in the retry-counter log
     /// (`storage::retry_counter`).  Records from before it held them in
@@ -1357,7 +1366,10 @@ impl ScHsm {
         let _ = buf.extend_from_slice(&state.puk_salt);
         let _ = buf.push(0);
         let _ = buf.push(state.initialized as u8);
-        let _ = buf.push(0); // reserved (was EXTERNAL AUTHENTICATE failures)
+        let _ = buf.push(match state.pin_limit {
+            DEFAULT_PIN_LIMIT => 0,
+            n => PIN_LIMIT_MARK | n,
+        });
         buf
     }
 
@@ -1592,6 +1604,10 @@ impl ScHsm {
         state.puk_hash = nonzero(b[98..130].try_into().unwrap_or([0u8; 32]));
         state.puk_salt = b[130..146].try_into().unwrap_or([0u8; 16]);
         state.initialized = b[147] != 0;
+        state.pin_limit = match b[148] & 0x0F {
+            n @ 1.. if b[148] & 0xF0 == PIN_LIMIT_MARK => n,
+            _ => DEFAULT_PIN_LIMIT,
+        };
         state.creds_locked = false;
         true
     }

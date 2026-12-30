@@ -59,6 +59,15 @@ pub enum Kind {
     Mock = 0xFF,
 }
 
+/// See [`SecureChip::room`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Room {
+    /// PIN objects made so far.  They stay for the life of the chip.
+    pub used: u16,
+    /// Bytes free for more.
+    pub free: u32,
+}
+
 pub trait SecureChip {
     fn kind(&self) -> Kind;
 
@@ -71,6 +80,11 @@ pub trait SecureChip {
     /// by INITIALIZE.
     fn make_ours(&mut self) -> Result<(), ChipError> {
         Ok(())
+    }
+
+    /// How much of the chip is used up, if it can say.
+    fn room(&mut self) -> Result<Option<Room>, ChipError> {
+        Ok(None)
     }
 
     /// Fill `out` from the chip's generator.  The caller mixes it into its

@@ -559,7 +559,7 @@ Formats the HSM: wipes SC-HSM-owned keys from flash, clears in-memory state, set
 | `0x80` | No | 2 bytes LE | Options bitmask |
 | `0x81` | No | 6–16 bytes | User PIN |
 | `0x82` | Yes | 8 bytes | Init code (SO-PIN) — must always be exactly 8 bytes |
-| `0x91` | No | 1 byte | User PIN retry counter (default: 3) |
+| `0x91` | No | 1 byte | User PIN attempts allowed in a row, 1 to 15 (default: 3). It stays in force after a right PIN, a PIN change and a reset |
 | `0x92` | No | 1 byte | DKEK share count (0 = no DKEK) |
 | `0x93` | No | 8–16 bytes | PUK |
 

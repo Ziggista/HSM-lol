@@ -21,7 +21,7 @@ Every PIN sent to the chip is first turned into a 16-byte key with PBKDF2 and a 
 
 ## Is it working?
 
-`mldsa-ca.py status` says so without a PIN. The command is `80 54 6A 00`, and its answer is `[state, chip type, link keys are this board's own]`.
+`mldsa-ca.py status` says so without a PIN. The command is `80 54 6A 00`, and its answer is 9 bytes: state, chip type, whether the link keys are this board's own, PINs set so far (2 bytes), and the chip's free memory (4 bytes, all `FF` if not known).
 
 | State | Meaning |
 | --- | --- |
@@ -30,11 +30,11 @@ Every PIN sent to the chip is first turned into a 16-byte key with PBKDF2 and a 
 | 2 | The chip guards the board |
 | 3 | The board was set up with a chip that doesn't answer now. Its keys can't be opened. It never falls back to state 0 |
 
-**Check for state 2 after setting up a board.** A chip that is soldered badly and never answers gives state 0, and INITIALIZE still succeeds.
+**Check for state 2 after setting up a board.** A chip that is soldered badly and never answers gives state 0, and INITIALIZE still succeeds. A release built with `require-secure-chip` answers `6400` instead and sets nothing up. **Use that build for boards that go to other people** ([RELEASES_PER_BOARD.md](RELEASES_PER_BOARD.md)).
 
 ## What changes for the user
 
-- **No PUK.** INITIALIZE refuses one (`6A80`). The SO-PIN sets a new user PIN instead.
+- **No PUK.** INITIALIZE refuses one (`6A80`) and changes nothing. The SO-PIN sets a new user PIN instead.
 - **RESET RETRY COUNTER needs a new PIN** (`P1=02`). `P1=00` answers `6985`: the chip can't restart its count for a PIN that nobody has given it.
 - **Importing a DKEK share as `sc-hsm-tool` does needs a login first** (`6982`), and that tool doesn't log in. Use `mldsa-ca.py restore`.
 - **`6400`** means that the chip gave no usable answer. It says nothing about the PIN. The firmware's own count is not touched; the chip may have counted.
@@ -55,8 +55,8 @@ The driver checks the chip's answer before it sends its own proof, because the c
 - **It doesn't sign.** The SE052F has no ML-DSA. While a PIN is verified, keys are used in the RP2354A as before, so someone who controls the running firmware at that moment has them.
 - **Someone with the link keys can break the board, not open it.** They could delete the sealed secrets or use up the attempts. They can't read a secret without the PIN. The link keys come from the fuses.
 - **The chip's own counter isn't used yet.** It is there for detecting an old copy of the key store.
-- Each PIN change or INITIALIZE leaves a used-up PIN object of a few dozen bytes in the chip, because an object that can be deleted could also be forged. How many fit is to be measured on a real chip.
-- If either chip dies, the keys on the board are gone. Backups and shares are what bring them back, on another board.
+- **PIN changes are limited over the life of the chip.** Each PIN change, and INITIALIZE for each PIN it sets, leaves a used-up PIN object of a few dozen bytes in the chip, because an object that can be deleted could also be forged. When the chip is full, both answer `6400` for good; the PINs and keys in use go on working. `status` shows the number set so far and the memory left. How many fit is to be measured on a real chip.
+- **If the secure chip dies, the board is finished,** even as an empty one: INITIALIZE answers `6400` for good, because a board set up with the chip never goes back to working without it. If the main chip dies, the secure chip can't be used with another. Either way the keys on the board are gone. Backups and shares bring them back, on another board.
 
 ## If the power is cut
 
@@ -79,7 +79,7 @@ The model can be wrong where NXP's documents are unclear. On the first board, wi
 3. Wrong PINs count down 2, 1, blocked, also with a power cut between them. A new user PIN set by the SO-PIN works.
 4. The same with the plug pulled during a login: no free attempt.
 5. Time for a login and a PIN change.
-6. 100 PIN changes in a row, and whether the chip still takes a new one.
+6. `status` before and after 100 PIN changes in a row: what one costs, and so how many fit.
 7. A provisioned test board: `status` no longer mentions published keys, also after a restart. A bench build on another board can't talk to that chip.
 
 Points most likely to need a fix in `firmware/src/secure_chip/se05x`: reads sent without a length field, the tag of the attributes answer (42 or 43, both are taken), and how long the chip needs after a reset.

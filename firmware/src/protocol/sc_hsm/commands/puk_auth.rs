@@ -46,7 +46,7 @@ pub fn handle(state: &mut ScHsmState, cmd: &ApduCommand<'_>) -> ApduResponse {
 
     if matches {
         state.puk_retry_count = 10;
-        state.pin_retry_count = 3;
+        state.pin_retry_count = state.pin_limit;
         state.pin_verified = true;
         state.session_pin = None; // stood in for the old PIN
         ApduResponse::ok(&[])

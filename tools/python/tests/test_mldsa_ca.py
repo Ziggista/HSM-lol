@@ -246,3 +246,7 @@ def test_secure_chip_report():
     assert "published" in ca.secure_chip(b"\2\1\0")[0]
     assert "NONE" in ca.secure_chip(bytes(3))[0]
     assert not ca.secure_chip(b"\3\0\0")[1]
+    full = ca.secure_chip(b"\2\1\1\0\7" + (5000).to_bytes(4, "big"))[0]
+    assert "so far: 7" in full and "5000 bytes" in full
+    assert "bytes" not in ca.secure_chip(b"\2\3\1\0\0" + b"\xff" * 4)[0]
+    assert "bytes" not in ca.secure_chip(bytes(9))[0]
