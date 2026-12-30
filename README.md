@@ -182,7 +182,7 @@ See [BUILDING.md](BUILDING.md) for the full reference.
 
 ### Optional capabilities
 - `mldsa` — ML-DSA-65 keys, and DKEK shares encrypted for each holder (`tools/python/mldsa-ca.py`)
-  - `pkcs11/` — PKCS#11 driver, so that OpenSSL, OpenBao and other software can use these keys ([guide](pkcs11/README.md))
+  - `pkcs11/` — PKCS#11 driver, so that OpenSSL, OpenBao and other software can use these keys ([driver](pkcs11/README.md), [running an issuing CA](docs/ISSUING_CA.md))
 - `approved-mode` — leave out or refuse what is not NIST-approved ([docs/APPROVED_MODE.md](docs/APPROVED_MODE.md))
 - `rollback` — older firmware is refused for good; read [docs/RELEASES_PER_BOARD.md](docs/RELEASES_PER_BOARD.md) first
 - `retire-boot-key` — a board with two signing keys can give up one that leaked
