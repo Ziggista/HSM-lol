@@ -250,3 +250,113 @@ def test_secure_chip_report():
     assert "so far: 7" in full and "5000 bytes" in full
     assert "bytes" not in ca.secure_chip(b"\2\3\1\0\0" + b"\xff" * 4)[0]
     assert "bytes" not in ca.secure_chip(bytes(9))[0]
+
+
+def get(cert, kind):
+    return cert.extensions.get_extension_for_class(kind)
+
+
+def test_addresses_and_purposes():
+    root = ca.root(HSM, 1, "Lab Root", 3650, 1)
+    mid = ca.issue(HSM, 1, root, ca.request(HSM, 1, "Lab Issuing CA"), 1825, True, 0,
+                   ca.extras(["http://pki.lab/root.crl"], ["http://pki.lab/root.cer"], ["server", "client"], True))
+    urls = ["http://a.lab/i.crl", "http://b.lab/i.crl"]
+    leaf = ca.issue(HSM, 1, mid, ec_csr("www.lab", ["www.lab"]), 90,
+                    more=ca.extras(urls, ["http://a.lab/i.cer"], ["server"]))
+    leaf.verify_directly_issued_by(mid)
+    point, = get(leaf, x509.CRLDistributionPoints).value
+    assert [n.value for n in point.full_name] == urls
+    where, = get(leaf, x509.AuthorityInformationAccess).value
+    assert where.access_method == x509.AuthorityInformationAccessOID.CA_ISSUERS
+    assert where.access_location.value == "http://a.lab/i.cer"
+    purpose = get(leaf, x509.ExtendedKeyUsage)
+    assert list(purpose.value) == [x509.ExtendedKeyUsageOID.SERVER_AUTH] and not purpose.critical
+    # None of them unless asked for.
+    plain = {e.oid for e in ca.issue(HSM, 1, root, ec_csr("x"), 9).extensions}
+    assert not plain & {point.oid for point in (x509.CRLDistributionPoints, x509.AuthorityInformationAccess,
+                                                x509.ExtendedKeyUsage)}
+    # A CA with purposes limits what it issues.
+    for more in (ca.extras(purposes=["code"]), ()):
+        with pytest.raises(SystemExit):
+            ca.issue(HSM, 1, mid, ec_csr("x"), 9, more=more)
+
+
+def test_purposes_with_rules_of_their_own():
+    root = ca.root(HSM, 1, "Lab Root", 3650)
+    stamp = ca.issue(HSM, 1, root, ec_csr("tsa"), 9, more=ca.extras(purposes=["timestamp"]))
+    assert get(stamp, x509.ExtendedKeyUsage).critical
+    ocsp = ca.issue(HSM, 1, root, ec_csr("ocsp"), 9, more=ca.extras(purposes=["ocsp"]))
+    assert get(ocsp, x509.OCSPNoCheck)
+    with pytest.raises(SystemExit):
+        ca.extras(purposes=["timestamp", "server"])
+
+
+@pytest.mark.parametrize("url", ["https://pki.lab/x.crl", "pki.lab/x.crl", "http://", "http://a b", "http://ä.lab/x",
+                                 "file:///x", "http://a/\n"])
+def test_bad_addresses(url):
+    with pytest.raises(SystemExit):
+        ca.address(url)
+
+
+def run(monkeypatch, *args, answer="yes", pairing=1):
+    """The command line against a device that records what it is sent."""
+    sent = []
+
+    def device(apdu):
+        sent.append(bytes(apdu))
+        if apdu[1] == 0x46:
+            return soft("pub"), 0x9000
+        if apdu[1:3] == b"\x54\x69":
+            now = 1 if any(x[1:4] == b"\x54\x69\1" for x in sent) else pairing
+            return bytes([now, 0x1F, 1, 0]), 0x9000
+        return b"", 0x9000
+    monkeypatch.setattr(ca, "connect", lambda: ca.Hsm(device))
+    monkeypatch.setattr(ca.getpass, "getpass", lambda p: "3537363231383830" if "SO" in p else "648219")
+    monkeypatch.setattr(ca, "input", lambda p: answer, raising=False)
+    monkeypatch.setattr(ca.sys, "argv", ["mldsa-ca.py", *args])
+    try:
+        ca.main()
+        return sent, None
+    except SystemExit as e:
+        return sent, str(e.code)
+
+
+def test_keys_in_the_signing_chip(tmp_path, monkeypatch, capsys):
+    keygen = ("keygen", "--key", "3", "--pub", str(tmp_path / "chip.pub"), "--in-chip")
+    sent, refused = run(monkeypatch, *keygen, "--allow-hash")
+    assert refused and not sent
+    sent, refused = run(monkeypatch, *keygen, answer="no")
+    assert refused and not sent
+    sent, refused = run(monkeypatch, *keygen)
+    assert not refused and sent[-1][1:4] == b"\x46\x03\0" and sent[-1][7:-2] == bytes.fromhex("5F2901D7")
+    assert "no backup" in capsys.readouterr().out
+    sent, refused = run(monkeypatch, "keygen", "--key", "4", "--pub", str(tmp_path / "main.pub"))
+    assert not refused and sent[-1][7:-2] == bytes.fromhex("5F2901D5")
+
+
+def test_signing_chip_pairing(monkeypatch, capsys):
+    sent, refused = run(monkeypatch, "signing-chip")
+    assert not refused and [s[1:4] for s in sent] == [b"\x54\x69\0"]      # looks only, no PIN
+    assert "paired" in capsys.readouterr().out
+    assert run(monkeypatch, "signing-chip", pairing=0)[1]
+    sent, refused = run(monkeypatch, "signing-chip", "--pair")
+    assert refused == "already paired" and [s[1:4] for s in sent] == [b"\x54\x69\0"]
+    sent, refused = run(monkeypatch, "signing-chip", "--pair", answer="no", pairing=0)
+    assert refused and [s[1:4] for s in sent] == [b"\x54\x69\0"]
+    sent, refused = run(monkeypatch, "signing-chip", "--pair", pairing=0)
+    assert not refused
+    assert [s[1:4] for s in sent] == [b"\x54\x69\0", b"\x20\0\x88", b"\x54\x69\1", b"\x54\x69\0"]
+
+
+def test_a_refusal_is_explained():
+    """The device library raises; the tool says what happened."""
+    import sys
+    sys.path.insert(0, str(_path.parent))
+    from pico2hsm.errors import APDUError, PINError
+    for error, text in ((APDUError(0x6600), "nobody pressed"), (APDUError(0x6F10), "W72"),
+                        (APDUError(0x6A88), "6A88"), (PINError(retries_remaining=2), "2 attempts left"),
+                        (PINError(retries_remaining=0), "blocked")):
+        def fail(apdu):
+            raise error
+        with pytest.raises(SystemExit, match=text):
+            ca.Hsm(ca.refusals(fail)).command(0x80, 0x68, 1, 0xD5)
