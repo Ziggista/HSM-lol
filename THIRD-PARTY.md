@@ -9,6 +9,8 @@ Keep these notices with any copy you pass on, including firmware images and boar
 | [mldsa-native](https://github.com/pq-code-package/mldsa-native) | Copied inside `mldsa-firmware/pico2hsm-mldsa.patch`, built into the images | [Apache-2.0, ISC or MIT](licenses/mldsa-native.txt) |
 | [RP2354A v1.1](https://github.com/jenschr/RP2354A), commit `c6c1781`, © 2026 Jens Chr Brynildsen | `hsm-board/`, `hsm-board-v2/`, `hsm-board-v3/`, `hsm-board-v4/`, `hsm-board-v5/` | MIT, in each folder's `LICENSE` |
 | [rp2350sim](https://github.com/akhenakh/rp2350sim), commit `1587281` | `mldsa-firmware/emulator/rp2350sim-smartcard.patch` | [Apache-2.0](licenses/rp2350sim-Apache-2.0.txt) |
+| [OpenBao](https://github.com/openbao/openbao) 2.7.4 and its [go-kms-wrapping](https://github.com/openbao/go-kms-wrapping) `kms/pkcs11` 2.3.0 | `openbao/patches/`. The patches are changes to MPL files, so they are under the MPL too, not this project's MIT License | [MPL-2.0](licenses/openbao-MPL-2.0.txt) |
+| PKCS#11 3.2 header from [pkcs11-headers](https://github.com/latchset/pkcs11-headers) | Inside `openbao/patches/go-kms-wrapping.patch` | Public domain |
 
 ## Only on other branches
 

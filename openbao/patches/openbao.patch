@@ -1,0 +1,350 @@
+From 0a4e54ad4cbe72b6df6e973bd127886b35cb95b7 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 31 Dec 2026 03:57:55 +0000
+Subject: [PATCH] pki: OCSP for ML-DSA issuers, ML-DSA-87 by default
+
+x/crypto/ocsp can't sign with ML-DSA, so an ML-DSA issuer answered every
+OCSP request with an internal error.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01DWQN1KbiJV2ciLZvLptgmd
+---
+ internal/builtin/logical/pki/backend_test.go  |  4 +-
+ internal/builtin/logical/pki/fields.go        |  2 +-
+ .../builtin/logical/pki/path_issue_sign.go    |  4 +-
+ .../builtin/logical/pki/path_manage_keys.go   |  2 +-
+ internal/builtin/logical/pki/path_ocsp.go     | 73 +++++++++++++++++++
+ .../builtin/logical/pki/path_ocsp_test.go     | 48 ++++++++++++
+ internal/builtin/logical/pki/path_roles.go    |  4 +-
+ sdk/helper/certutil/helpers.go                |  2 +-
+ website/content/docs/api/secret/pki.mdx       | 18 ++---
+ .../docs/configuration/seal/pkcs11.mdx        |  3 +
+ 10 files changed, 142 insertions(+), 18 deletions(-)
+
+diff --git a/internal/builtin/logical/pki/backend_test.go b/internal/builtin/logical/pki/backend_test.go
+index 9c85326..82fa8d5 100644
+--- a/internal/builtin/logical/pki/backend_test.go
++++ b/internal/builtin/logical/pki/backend_test.go
+@@ -5411,8 +5411,8 @@ func TestBackend_Roles_KeySizeRegression(t *testing.T) {
+ 
+ 		// ML-DSA should accept same or larger parameters.
+ 		/* 15 */ {"mldsa", []int{44}, []int{0}, false, []string{"mldsa", "mldsa", "mldsa"}, []int{44, 65, 87}, false},
+-		/* 16 */ {"mldsa", []int{0, 65}, []int{0}, false, []string{"mldsa", "mldsa"}, []int{65, 87}, false},
+-		/* 17 */ {"mldsa", []int{87}, []int{0}, false, []string{"mldsa"}, []int{87}, false},
++		/* 16 */ {"mldsa", []int{65}, []int{0}, false, []string{"mldsa", "mldsa"}, []int{65, 87}, false},
++		/* 17 */ {"mldsa", []int{0, 87}, []int{0}, false, []string{"mldsa"}, []int{87}, false},
+ 		// ML-DSA 44 should reject RSA, EC, Ed25519
+ 		/* 18 */ {"mldsa", []int{0}, []int{0}, false, []string{"rsa", "ec", "ed25519"}, []int{2048, 256, 0}, true},
+ 	}
+diff --git a/internal/builtin/logical/pki/fields.go b/internal/builtin/logical/pki/fields.go
+index 746cc1d..0371378 100644
+--- a/internal/builtin/logical/pki/fields.go
++++ b/internal/builtin/logical/pki/fields.go
+@@ -334,7 +334,7 @@ the private key!`,
+ 		Description: `The number of bits to use. Allowed values are
+ 0 (universal default); with rsa key_type: 2048 (default), 3072, or
+ 4096; with ec key_type: 224, 256 (default), 384, or 521; ignored with
+-ed25519; with mldsa key_type: 44 (default), 65, or 87.`,
++ed25519; with mldsa key_type: 44, 65, or 87 (default).`,
+ 		DisplayAttrs: &framework.DisplayAttributes{
+ 			Value: 0,
+ 		},
+diff --git a/internal/builtin/logical/pki/path_issue_sign.go b/internal/builtin/logical/pki/path_issue_sign.go
+index d41db28..d7663f2 100644
+--- a/internal/builtin/logical/pki/path_issue_sign.go
++++ b/internal/builtin/logical/pki/path_issue_sign.go
+@@ -50,7 +50,7 @@ func pathCelIssue(b *backend) *framework.Path {
+ 		Description: `The number of bits to use. Allowed values are
+ 0 (universal default); with rsa key_type: 2048 (default), 3072, or
+ 4096; with ec key_type: 224, 256 (default), 384, or 521; ignored with
+-ed25519; with mldsa key_type: 44 (default), 65, or 87.`,
++ed25519; with mldsa key_type: 44, 65, or 87 (default).`,
+ 		DisplayAttrs: &framework.DisplayAttributes{
+ 			Value: 0,
+ 		},
+@@ -235,7 +235,7 @@ func buildPathIssue(b *backend, pattern string, displayAttrs *framework.DisplayA
+ 		Description: `The number of bits to use. Allowed values are
+ 0 (universal default); with rsa key_type: 2048 (default), 3072, or
+ 4096; with ec key_type: 224, 256 (default), 384, or 521; ignored with
+-ed25519; with mldsa key_type: 44 (default), 65, or 87.`,
++ed25519; with mldsa key_type: 44, 65, or 87 (default).`,
+ 		DisplayAttrs: &framework.DisplayAttributes{
+ 			Value: 0,
+ 		},
+diff --git a/internal/builtin/logical/pki/path_manage_keys.go b/internal/builtin/logical/pki/path_manage_keys.go
+index 187ce4e..57a62a6 100644
+--- a/internal/builtin/logical/pki/path_manage_keys.go
++++ b/internal/builtin/logical/pki/path_manage_keys.go
+@@ -47,7 +47,7 @@ func pathGenerateKey(b *backend) *framework.Path {
+ 				Description: `The number of bits to use. Allowed values are
+ 0 (universal default); with rsa key_type: 2048 (default), 3072, or
+ 4096; with ec key_type: 224, 256 (default), 384, or 521; ignored with
+-ed25519; with mldsa key_type: 44 (default), 65, or 87.`,
++ed25519; with mldsa key_type: 44, 65, or 87 (default).`,
+ 			},
+ 			externalKeyRefParam: {
+ 				Type:        framework.TypeString,
+diff --git a/internal/builtin/logical/pki/path_ocsp.go b/internal/builtin/logical/pki/path_ocsp.go
+index fdc89da..63703f2 100644
+--- a/internal/builtin/logical/pki/path_ocsp.go
++++ b/internal/builtin/logical/pki/path_ocsp.go
+@@ -7,6 +7,10 @@ import (
+ 	"bytes"
+ 	"context"
+ 	"crypto"
++	"crypto/ecdsa"
++	"crypto/elliptic"
++	"crypto/mldsa"
++	"crypto/rand"
+ 	"crypto/x509"
+ 	"crypto/x509/pkix"
+ 	"encoding/asn1"
+@@ -477,9 +481,78 @@ func genResponse(cfg *crlConfig, caBundle *certutil.ParsedCertBundle, info *ocsp
+ 		template.RevocationReason = ocsp.Unspecified
+ 	}
+ 
++	if pub, ok := caBundle.PrivateKey.Public().(*mldsa.PublicKey); ok {
++		return createMLDSAOcspResponse(caBundle.Certificate, template, caBundle.PrivateKey, pub)
++	}
+ 	return ocsp.CreateResponse(caBundle.Certificate, caBundle.Certificate, template, caBundle.PrivateKey)
+ }
+ 
++// ocspPlaceholderSigner takes the place of an ML-DSA key in x/crypto/ocsp.
++type ocspPlaceholderSigner struct{}
++
++func (ocspPlaceholderSigner) Public() crypto.PublicKey {
++	return &ecdsa.PublicKey{Curve: elliptic.P256()}
++}
++
++func (ocspPlaceholderSigner) Sign(io.Reader, []byte, crypto.SignerOpts) ([]byte, error) {
++	return nil, nil
++}
++
++// createMLDSAOcspResponse is ocsp.CreateResponse for ML-DSA keys, which
++// x/crypto/ocsp does not support. The latter still encodes the response data;
++// only the signature and its algorithm are put in here.
++func createMLDSAOcspResponse(issuer *x509.Certificate, template ocsp.Response, key crypto.Signer, pub *mldsa.PublicKey) ([]byte, error) {
++	// RFC 9881, section 2. The algorithms have no parameters.
++	oid := asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 3, 0}
++	switch pub.Parameters() {
++	case mldsa.MLDSA44():
++		oid[8] = 17
++	case mldsa.MLDSA65():
++		oid[8] = 18
++	case mldsa.MLDSA87():
++		oid[8] = 19
++	default:
++		return nil, fmt.Errorf("unknown ML-DSA parameter set: %s", pub.Parameters())
++	}
++
++	template.SignatureAlgorithm = x509.UnknownSignatureAlgorithm
++	der, err := ocsp.CreateResponse(issuer, issuer, template, ocspPlaceholderSigner{})
++	if err != nil {
++		return nil, err
++	}
++
++	// RFC 6960, section 4.2.1.
++	var response struct {
++		Status asn1.Enumerated
++		Bytes  struct {
++			Type     asn1.ObjectIdentifier
++			Response []byte
++		} `asn1:"explicit,tag:0"`
++	}
++	if _, err := asn1.Unmarshal(der, &response); err != nil {
++		return nil, err
++	}
++	var basic struct {
++		Data      asn1.RawValue
++		Algorithm pkix.AlgorithmIdentifier
++		Signature asn1.BitString
++	}
++	if _, err := asn1.Unmarshal(response.Bytes.Response, &basic); err != nil {
++		return nil, err
++	}
++
++	signature, err := key.Sign(rand.Reader, basic.Data.FullBytes, crypto.Hash(0))
++	if err != nil {
++		return nil, err
++	}
++	basic.Algorithm = pkix.AlgorithmIdentifier{Algorithm: oid}
++	basic.Signature = asn1.BitString{Bytes: signature, BitLength: 8 * len(signature)}
++	if response.Bytes.Response, err = asn1.Marshal(basic); err != nil {
++		return nil, err
++	}
++	return asn1.Marshal(response)
++}
++
+ const pathOcspHelpSyn = `
+ Query a certificate's revocation status through OCSP'
+ `
+diff --git a/internal/builtin/logical/pki/path_ocsp_test.go b/internal/builtin/logical/pki/path_ocsp_test.go
+index 2d53363..8754d9e 100644
+--- a/internal/builtin/logical/pki/path_ocsp_test.go
++++ b/internal/builtin/logical/pki/path_ocsp_test.go
+@@ -7,7 +7,9 @@ import (
+ 	"bytes"
+ 	"context"
+ 	"crypto"
++	"crypto/mldsa"
+ 	"crypto/x509"
++	"encoding/asn1"
+ 	"encoding/base64"
+ 	"fmt"
+ 	"io"
+@@ -741,3 +743,49 @@ func sendOcspPostRequest(ctx context.Context, b *backend, s logical.Storage, ocs
+ 
+ 	return resp, err
+ }
++
++// x/crypto/ocsp can't check ML-DSA signatures, so this does it by itself.
++func TestOcsp_MLDSA(t *testing.T) {
++	t.Parallel()
++
++	for _, bits := range []int{44, 65, 87} {
++		t.Run(strconv.Itoa(bits), func(t *testing.T) {
++			b, s, env := setupOcspEnvWithCaKeyConfig(t, "mldsa", bits, 0, 12*time.Hour)
++
++			check := func(reqType string, status int) {
++				resp, err := SendOcspRequest(t, b, s, reqType, env.leafCertIssuer1, env.issuer1, crypto.SHA256)
++				requireSuccessNonNilResponse(t, resp, err, "ocsp request")
++				require.Equal(t, 200, resp.Data["http_status_code"])
++				der := resp.Data["http_raw_body"].([]byte)
++
++				got, err := ocsp.ParseResponse(der, nil)
++				require.NoError(t, err)
++				require.Equal(t, status, got.Status)
++				require.Equal(t, env.leafCertIssuer1.SerialNumber, got.SerialNumber)
++
++				pub := env.issuer1.PublicKey.(*mldsa.PublicKey)
++				require.Len(t, got.Signature, pub.Parameters().SignatureSize())
++				require.NoError(t, mldsa.Verify(pub, got.TBSResponseData, got.Signature, nil))
++
++				// The response names the same algorithm as the issuer's own
++				// signature does.
++				var cert struct {
++					TBS       asn1.RawValue
++					Algorithm asn1.RawValue
++					Signature asn1.BitString
++				}
++				_, err = asn1.Unmarshal(env.issuer1.Raw, &cert)
++				require.NoError(t, err)
++				require.True(t, bytes.Contains(der, append(got.TBSResponseData, cert.Algorithm.FullBytes...)))
++			}
++
++			check("get", ocsp.Good)
++			check("post", ocsp.Good)
++			resp, err := CBWrite(b, s, "revoke", map[string]any{
++				"serial_number": serialFromCert(env.leafCertIssuer1),
++			})
++			requireSuccessNonNilResponse(t, resp, err, "revoke")
++			check("get", ocsp.Revoked)
++		})
++	}
++}
+diff --git a/internal/builtin/logical/pki/path_roles.go b/internal/builtin/logical/pki/path_roles.go
+index 282bfce..1dcbe49 100644
+--- a/internal/builtin/logical/pki/path_roles.go
++++ b/internal/builtin/logical/pki/path_roles.go
+@@ -262,7 +262,7 @@ protection use. Defaults to false. See also RFC 5280 Section 4.2.1.12.`,
+ 			Description: `The number of bits to use. Allowed values are
+ 0 (universal default); with rsa key_type: 2048 (default), 3072, or
+ 4096; with ec key_type: 224, 256 (default), 384, or 521; ignored with
+-ed25519; with mldsa key_type: 44 (default), 65, or 87.`,
++ed25519; with mldsa key_type: 44, 65, or 87 (default).`,
+ 		},
+ 		"signature_bits": {
+ 			Type:     framework.TypeInt,
+@@ -682,7 +682,7 @@ protection use. Defaults to false. See also RFC 5280 Section 4.2.1.12.`,
+ 				Description: `The number of bits to use. Allowed values are
+ 0 (universal default); with rsa key_type: 2048 (default), 3072, or
+ 4096; with ec key_type: 224, 256 (default), 384, or 521; ignored with
+-ed25519; with mldsa key_type: 44 (default), 65, or 87.`,
++ed25519; with mldsa key_type: 44, 65, or 87 (default).`,
+ 			},
+ 
+ 			"signature_bits": {
+diff --git a/sdk/helper/certutil/helpers.go b/sdk/helper/certutil/helpers.go
+index e56b1f7..d9986d8 100644
+--- a/sdk/helper/certutil/helpers.go
++++ b/sdk/helper/certutil/helpers.go
+@@ -41,7 +41,7 @@ const rsaMinimumSecureKeySize = 2048
+ var defaultAlgorithmKeyBits = map[string]int{
+ 	"rsa":   2048,
+ 	"ec":    256,
+-	"mldsa": 44,
++	"mldsa": 87,
+ }
+ 
+ // Mapping of NIST P-Curve's key length to expected signature bits.
+diff --git a/website/content/docs/api/secret/pki.mdx b/website/content/docs/api/secret/pki.mdx
+index ce993f4..8d66086 100644
+--- a/website/content/docs/api/secret/pki.mdx
++++ b/website/content/docs/api/secret/pki.mdx
+@@ -705,7 +705,7 @@ key from the response, you will need to request a new certificate.
+   0 (universal default); with `key_type=rsa`, allowed values are:
+   2048 (default), 3072, or 4096; with `key_type=ec`, allowed values are:
+   224, 256 (default), 384, or 521; with `key_type=mldsa`, allowed values are:
+-  44 (default), 65, 87; ignored with `key_type=ed25519`. Ignored
++  44, 65, 87 (default); ignored with `key_type=ed25519`. Ignored
+   when the role has an explicit key type specified.
+ 
+ #### Sample payload
+@@ -2348,8 +2348,8 @@ be retrieved later_.
+   generated keys. Allowed values are 0 (universal default); with
+   `key_type=rsa`, allowed values are: 2048 (default), 3072, or
+   4096; with `key_type=ec`, allowed values are: 224, 256 (default),
+-  384, or 521; with `key_type=mldsa`, allowed values are 44 (default),
+-  65, or 87; ignored with `key_type=ed25519`. Ignored when `type=kms`.
++  384, or 521; with `key_type=mldsa`, allowed values are 44,
++  65, or 87 (default); ignored with `key_type=ed25519`. Ignored when `type=kms`.
+ 
+ - `external_key_ref` `(string: "")` - When `type=kms`, this specifies the
+   reference to the external key to use for operations. This takes the
+@@ -2505,8 +2505,8 @@ everything](#delete-all-issuers-and-keys).
+   generated keys. Allowed values are 0 (universal default); with
+   `key_type=rsa`, allowed values are: 2048 (default), 3072, or
+   4096; with `key_type=ec`, allowed values are: 224, 256 (default),
+-  384, or 521; with `key_type=mldsa`, allowed values are 44 (default), 65, or
+-  87; ignored with `key_type=ed25519`. Ignored when `type=kms` or
++  384, or 521; with `key_type=mldsa`, allowed values are 44, 65, or
++  87 (default); ignored with `key_type=ed25519`. Ignored when `type=kms` or
+   `type=existing`.
+ 
+ - `max_path_length` `(int: -1)` - Specifies the maximum path length to encode in
+@@ -2752,8 +2752,8 @@ CSR and complete the signing before the signed intermediate certificate is
+   generated keys. Allowed values are 0 (universal default); with
+   `key_type=rsa`, allowed values are: 2048 (default), 3072, or
+   4096; with `key_type=ec`, allowed values are: 224, 256 (default),
+-  384, or 521; with `key_type=mldsa`, allowed values are 44 (default),
+-  65, or 87; ignored with `key_type=ed25519`. Ignored when `type=kms` or
++  384, or 521; with `key_type=mldsa`, allowed values are 44,
++  65, or 87 (default); ignored with `key_type=ed25519`. Ignored when `type=kms` or
+   `type=existing`.
+ 
+ - `key_name` `(string: "")` - When a new key is created with this request,
+@@ -3798,8 +3798,8 @@ allowing update of specific fields. Note that `bao write` uses `POST`.
+   generated keys. Allowed values are 0 (universal default); with
+   `key_type=rsa`, allowed values are: 2048 (default), 3072, or
+   4096; with `key_type=ec`, allowed values are: 224, 256 (default),
+-  384, or 521; with `key_type=mldsa`, allowed values are 44 (default), 65, or
+-  87; ignored with `key_type=ed25519` or in signing operations
++  384, or 521; with `key_type=mldsa`, allowed values are 44, 65, or
++  87 (default); ignored with `key_type=ed25519` or in signing operations
+   when `key_type=any`.
+ 
+ - `signature_bits` `(int: 0)` - Specifies the number of bits to use in
+diff --git a/website/content/docs/configuration/seal/pkcs11.mdx b/website/content/docs/configuration/seal/pkcs11.mdx
+index a76a74f..713333a 100644
+--- a/website/content/docs/configuration/seal/pkcs11.mdx
++++ b/website/content/docs/configuration/seal/pkcs11.mdx
+@@ -128,6 +128,9 @@ These parameters apply to the `seal` stanza in the OpenBao configuration file:
+ 
+   - Names: `AES_GCM`, `CKM_AES_GCM`, Hexadecimal: `0x1087`
+   - Names: `RSA_PKCS_OAEP`, `CKM_RSA_PKCS_OAEP`, Hexadecimal: `0x0009`
++  - Names: `ML_KEM`, `CKM_ML_KEM`, Hexadecimal: `0x0017`. For ML-KEM-768 and
++    ML-KEM-1024 keys. Needs a library with a PKCS#11 v3.2 interface. The shared
++    secret is turned into an AES-256-GCM key by HKDF-SHA-384, in software.
+ 
+   :::warning
+ 
