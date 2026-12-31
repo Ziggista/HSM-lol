@@ -70,7 +70,7 @@ text('Pull-ups for the screen, I2C1',g(114),g(72)); row(['R71','R72'],122,78,8)
 text('Case switch, TAMP_IN1',g(114),g(92)); place('TP1',g(118),g(96)); place('TP2',g(134),g(96)); text('Screw holes',g(146),g(88)); row([f'H{i}' for i in range(1,5)],144,93,3)
 text('NXP W72 signing chip, SPI1. JP5 is open until its supply has been measured. Leave this group off for a box without it',g(60),g(112))
 place('U10',g(74),g(126)); place('J8',g(98),g(119)); row(['JP5','JP6'],98,126,8); row([f'R{i}' for i in range(91,96)],98,132,6); row([f'C{i}' for i in range(20,26)],92,139,6); row([f'C{i}' for i in range(26,32)],92,146,6)
-text('Measuring points',g(130),g(119)); [place(f'TP{i}',g(118+i*4),g(123)) for i in range(3,7)]
+text('Holes for a logic analyser',g(114),g(128)); place('J9',g(118),g(134)); place('J10',g(130),g(133)); text('Measuring points',g(130),g(119)); [place(f'TP{i}',g(118+i*4),g(123)) for i in range(3,7)]
 for i,n in enumerate(('VBUS','VDD11',G,'VBUS_USB','VLX','W72_3V3','VBAT','VBUS_SER','W_CORE','W_SYS')):
     p=(g(114+i*5),g(106)); sym('power:PWR_FLAG',f'#FLG{i+1:02d}','PWR_FLAG','',*p,bom=False,hide=True); power(n,p) if n==G else label(n,p,False)
 text('Tells KiCad these nets are powered',g(114),g(101))

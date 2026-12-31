@@ -6,15 +6,15 @@ W,H=85.0,48.0; DX,DY=21.2,8.0; P=d5.P
 for k in ('J5','Q1','R80','R81','C80','SW1','SW3','SW4','H1','H2','H3','H4','TP1','TP2'): del P[k]
 for k,p in list(P.items()): P[k]=(*p[:5],round(p[5]+DX,3),round(p[6]+DY,3),*p[7:])
 MCU=dict(d5.MCU)
-for n in (9,15,16,17,20,21,22,23,24,25,55): MCU.pop(n)
+for n in (9,15,16,17,20,21,22,23,24,25): MCU.pop(n)
 MCU.update({1:'VBAT',3:'LSE_IN',4:'LSE_OUT',9:'BTN_OK',16:'F_CS',17:'F_SCK',22:'F_IO3',23:'F_IO2',24:'F_IO1',25:'F_IO0',   # 64 MB flash, OCTOSPI port 1
  36:'ROW4',38:'ROW2',39:'ROW3',41:'ROW1',50:'LED',14:'COL1',15:'COL2',61:'COL3', # keys, lights
- 20:'W_CS',21:'W_SCK',56:'W_MISO',57:'W_MOSI',55:'W_IRQ',40:'W_RST',             # W72, SPI1. Drive W_RST low or let it float, never high. Pin 26 is spare
+ 20:'W_CS',21:'W_SCK',56:'W_MISO',57:'W_MOSI',26:'W_IRQ',40:'W_RST',             # W72, SPI1. Drive W_RST low or let it float, never high. Pin 55 is the trace pin, SWO
  42:'SER_TX',43:'SER_RX',58:'SCR_SCL',59:'SCR_SDA'})                             # USART1, I2C1
 def mv(ref,x,y,rot=None): p=P[ref]; P[ref]=(*p[:5],x,y,p[7] if rot is None else rot,*p[8:])
 u=P['U1']; P['U1']=(*u[:8],{str(k):v for k,v in MCU.items()},u[9])
 part('SW1','Switch:SW_Push','BOOT','Button_Switch_SMD:SW_Push_1P1T_XKB_TS-1187A','TS-1187A-B-A-B','C318884',72.05,40.2,0,{1:V,2:'BOOT0'})
-P['J2']=(*P['J2'][:8],{k:v for k,v in P['J2'][8].items() if k!='5'},False); mv('J2',P['J2'][5],44.95); mv('R10',67.55,P['R10'][6])
+mv('J2',P['J2'][5],44.95); mv('R10',67.55,P['R10'][6])
 # 64 MB flash. The IQ version leaves the factory with its four data lines switched on
 part('U7','Memory_Flash:W25Q32JVZP','W25Q512JVEIQ','Package_SON:WSON-8-1EP_8x6mm_P1.27mm_EP3.4x4.3mm','W25Q512JVEIQ','C7389628',48.0,19.0,90,{1:'F_CS',2:'F_IO1',3:'F_IO2',4:G,5:'F_IO0',6:'F_SCK',7:'F_IO3',8:V,9:G})
 c('C70','100nF',43.1,21.5,90,V); r('R70','10k',43.1,17.9,90,V,'F_CS')
@@ -46,6 +46,9 @@ r('R91','10k',67.2,1.6,0,WV,'W_NMI'); r('R92','4.7k',44.5,5.1,0,'W_BOOT',G); r('
 JO='Jumper:SolderJumper-2_P1.3mm_Open_RoundedPad1.0x1.5mm'
 part('JP5','Jumper:SolderJumper_2_Open','W72 POWER',JO,'','',67.2,9.6,180,{1:V,2:WV},False); part('JP6','Jumper:SolderJumper_2_Open','W72 LOADER',JO,'','',44.5,7.6,0,{1:WV,2:'W_BOOT'},False)
 part('J8','Connector:Conn_01x05_Pin','W72 DEBUG','Connector_PinHeader_2.54mm:PinHeader_1x05_P2.54mm_Vertical','','',75.6,13.8,0,{1:WV,2:'W_DIO',3:'W_CLK',4:'W_RST',5:G},False)
+# measuring holes for a logic analyser, on the W72's and SE052F's wires
+part('J9','Connector:Conn_01x06_Pin','W72 WIRES','Connector_PinHeader_2.54mm:PinHeader_1x06_P2.54mm_Vertical','','',33.4,12.85,90,{1:'W_CS',2:'W_SCK',3:'W_MISO',4:'W_MOSI',5:'W_IRQ',6:G},False)
+part('J10','Connector:Conn_01x03_Pin','SE052F WIRES','Connector_PinHeader_2.54mm:PinHeader_1x03_P2.54mm_Vertical','','',57.4,16.9,90,{1:'SE_SDA',2:'SE_SCL',3:G},False)
 def tp(ref,name,x,y,n): part(ref,'HSM:TESTPAD',name,TP,'','',x,y,0,{1:n},False)
 tp('TP3','W72 1.8V',72.3,12.2,'W_SYS'); tp('TP4','W72 1.1V',72.3,9.3,'W_CORE'); tp('TP5','3.3V',80.6,13.4,V); tp('TP6','GND',80.6,10.2,G)
 tp('TP1','CASE SWITCH',5.2,10.0,'CASE'); tp('TP2','CASE GND',7.74,10.0,G)

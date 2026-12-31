@@ -84,14 +84,16 @@ Both processors have SWD, the two-wire version of JTAG. It stops, steps, sets br
 
 | Chip | Deepest access | Load or read flash |
 | --- | --- | --- |
-| Main chip, STM32U5A5 | SWD on the 5-hole row by BOOT: `3V3 DIO CLK RST GND` | SWD, or hold BOOT and use either USB-C port |
-| W72 | SWD on `W72 DEBUG`. The inside of its security part stays closed | SWD. Bridging `LOADER` starts NXP's own loader instead, untested |
-| 64 MB flash and both backup chips | No debug port. Watch their wires with a logic analyser | Through the main chip, with our firmware or a loader written for this board |
-| SE052F | None, by design. Only its I2C wires can be watched | Can't be read or loaded |
+| Main chip, STM32U5A5 | SWD on the row by BOOT: `3V3 DIO CLK RST SWO GND` | SWD, or hold BOOT and use either USB-C port |
+| W72 | SWD on `W72 DEBUG`. The inside of its security part stays closed. Its wires to the main chip are on the row `CS CLK MISO MOSI RDY GND` | SWD. Bridging `LOADER` starts NXP's own loader instead, untested |
+| Both backup chips | No debug port. A test clip fits over their legs | Through the main chip, with our firmware or a loader written for this board |
+| 64 MB flash | No debug port, and no test holes, because extra copper would spoil its fast wires | Through the main chip, with our firmware or a loader written for this board |
+| SE052F | None, by design. Its wires are on `SDA SCL GND` | Can't be read or loaded |
 | CH340C serial chip | None. Its function is fixed | None |
 
 - One 3.3 V probe with loose wires fits both rows, such as the Raspberry Pi Debug Probe. It hasn't been tried with either chip here.
-- Log messages can come out over SWD or the `SERIAL USB` port. The separate trace pin (SWO) isn't connected, because the W72's ready line uses it.
+- Log messages can come out over SWD or the `SERIAL USB` port. `SWO` sends a live trace, with a probe that reads it, such as ST's STLINK-V3MINIE. The Raspberry Pi probe doesn't.
+- `RDY` is the W72's ready line. Any cheap logic analyser with 8 inputs covers both wire rows.
 - This works only while the chips are unlocked. See [the locks](#leaving-the-permanent-locks-off).
 
 The `W72 DEBUG` and main debug pins are on 2.54 mm holes. The main board's lower edge sits behind the keys, so use the `W72 DEBUG` holes before joining the boards, or solder wires to them.
@@ -134,8 +136,9 @@ You chose not to burn the one-time locks, which suits a first build: a mistake c
 
 | Use | Main chip pins |
 | --- | --- |
-| W72 | PA5 clock, PB4 in, PB5 out, PA4 select, PB3 ready, PC9 reset (low is reset) |
-| Free | PB2 |
+| W72 | PA5 clock, PB4 in, PB5 out, PA4 select, PB2 ready, PC9 reset (low is reset) |
+| Trace | PB3, `SWO` |
+| Free | None |
 
 Everything else matches [rev A's pin map](../hsm-board-v5a/README.md#pin-map). The screen is the normal way up again. The W72's ready line idles high through its resistor, so its firmware must pull it low when ready.
 
@@ -156,10 +159,10 @@ Everything else matches [rev A's pin map](../hsm-board-v5a/README.md#pin-map). T
 | Check | Result |
 | --- | --- |
 | KiCad circuit check, both boards | 0 errors |
-| KiCad board check, main board | 0 unconnected, 0 spacing errors, circuit and board match. 4 warnings, all printed lines at the USB sockets |
+| KiCad board check, main board, with the test holes | 0 unconnected, 0 spacing errors, circuit and board match. 6 warnings: 4 printed lines at the USB sockets, and the outlines I removed from the two test rows |
 | KiCad board check, key board | 0 errors, 0 warnings |
 | Keys, in a model of both boards joined | All 20 keys read as their own place, and all 190 pairs read correctly. Three at once can misread |
-| JLCPCB placement preview | Every part it could show sits on its pads the right way round, including the 64 MB flash. The main chip and SE052F can't be shown, so their angles are from rev A. The W72 was added after this preview and hasn't been checked |
+| JLCPCB placement preview | Every part it could show sits on its pads the right way round, including the 64 MB flash. The main chip and SE052F can't be shown, so their angles are from rev A. The W72 was added after this preview and hasn't been checked. No fitted part moved when the test holes were added |
 
 **Not checked:** anything on a real board, how both boards fit your case, and whether the W72's own security part runs without the 32 MHz crystal, which is left off as on version 4.
 
@@ -167,6 +170,7 @@ Everything else matches [rev A's pin map](../hsm-board-v5a/README.md#pin-map). T
 
 - Main board: [circuit](schematic.pdf), [KiCad project](kicad/)
 - Key board: [circuit](keys/schematic.pdf), [KiCad project](keys/)
+- [Factory test plan](factory-test.md), a draft
 - [Factory files](fab/): board files for both, and the main board's parts lists and placement
 - [3D files for a case](case/)
-- [Scripts](scripts/): `design5c.py` and `keys5c.py` list the parts, nets and positions. `s1.sh`, `s2.sh`, `s3.sh` and `k.sh` run the rest.
+- [Scripts](scripts/): `design5c.py` and `keys5c.py` list the parts, nets and positions. `s1.sh`, `s2.sh`, `s3.sh` and `k.sh` run the rest, and `s4.sh` redoes the labels, checks and board files without rerouting.
