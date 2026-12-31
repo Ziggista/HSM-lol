@@ -4,14 +4,15 @@
 //! It installs a waiting signed image, checks the installed one and starts
 //! it (`pico2hsm_u5boot::install`).  If nothing may start it blinks the red
 //! light: once = no good image, twice = too old, three times = the flash
-//! failed, four times = this loader wasn't hidden or the chip isn't set up.
+//! failed, four times = this loader wasn't hidden or the chip isn't set up,
+//! five times = the signature check itself doesn't work.
 #![no_std]
 #![no_main]
 
 use cortex_m_rt::{entry, exception};
 use hw_u5::{cache, flash, locks, pac, rng, tamp, watchdog};
 use pico2hsm_u5boot::flash::{PageFlash, PAGE};
-use pico2hsm_u5boot::image::VECTORS;
+use pico2hsm_u5boot::image::{self_test, VECTORS};
 use pico2hsm_u5boot::install::{start, Refused};
 use pico2hsm_u5boot::map;
 
@@ -143,6 +144,10 @@ fn main() -> ! {
     if options.debug_closed && !(options.loader_fixed && options.loader_hides) {
         blink(4);
     }
+    if !self_test() {
+        blink(5);
+    }
+    watchdog::feed();
     let image = start(&flash::Internal, &KEYS, &mut pause, &mut watchdog::feed);
     pause();
     match image {

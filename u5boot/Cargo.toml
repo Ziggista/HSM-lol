@@ -15,7 +15,6 @@ model = []
 [dependencies]
 pico2hsm-pqc = { path = "../pqc", default-features = false }
 sha2 = { version = "0.10", default-features = false }
-p256 = { version = "0.14", default-features = false, features = ["ecdsa", "arithmetic"] }
 
 [dev-dependencies]
 pico2hsm-u5boot = { path = ".", features = ["model"] }

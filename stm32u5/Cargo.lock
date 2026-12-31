@@ -1671,7 +1671,6 @@ dependencies = [
 name = "pico2hsm-u5boot"
 version = "2.3.0"
 dependencies = [
- "p256",
  "pico2hsm-pqc",
  "sha2 0.10.9",
 ]
