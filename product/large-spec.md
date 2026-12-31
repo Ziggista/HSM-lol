@@ -1,6 +1,6 @@
 # "Large" HSM: specification
 
-Version 0.2, 31 December 2026, for board version 5 rev C, code name "Large". **No box has been built, and no firmware has run on a real chip.**
+Version 0.3, 31 December 2026, for board version 5 rev C, code name "Large". **No box has been built, and no firmware has run on a real chip.**
 
 This is what the finished box must do. The [product specification](product-spec.md) covers versions 3 and 4 and the rules shared by all boards, such as signing keys and gates before boards go to friends. Pins, prices and factory files stay in the [rev C README](../hsm-board-v5c/README.md).
 
@@ -36,7 +36,7 @@ This is what the finished box must do. The [product specification](product-spec.
 | F7 | Simple command line with two-letter commands over the serial port, also for issuing-CA certificate import and export | Asked | Not built |
 | F8 | Keys kept on the 64 MB flash as well as the backups, split into blocks that can repair themselves | Asked | Not built |
 | F9 | The most important CA key can live inside the SE052F | Asked | Not built. That chip does classical keys only |
-| F10 | Signing with the W72 | Asked | Separate firmware exists. The main chip can't talk to it yet |
+| F10 | Signing with the W72 | Asked | Separate firmware exists, for ML-DSA-65 only. The main chip can't talk to it yet. [How it keeps keys](#keys-in-the-w72) |
 | F11 | Set and read the clock | Asked | Not built |
 | F12 | Features can be chosen as modules in the web picker | Asked | Built for versions 3 and 5, not yet for "Large" |
 
@@ -134,6 +134,64 @@ The keypad changes only where the PIN is typed. What happens to it next stays as
 - [ ] Cancel, time-out, unplugging and the wipe switch each end entry cleanly
 - [ ] `mldsa-ca.py`, our driver with OpenSSL, and OpenSC each log in and sign, in the emulator
 - [ ] On a real box: the same logins, and a USB recording made with Wireshark
+
+## Keys in the W72
+
+**The W72 has no permanent room for keys.** It makes and uses them inside its secure part, then hands each one back encrypted for the main chip to store. Only that same W72 can open it again.
+
+So the number of keys you can keep depends on the board's flash. The number that can be loaded at one time depends on the W72's memory. **None of this has been tried on a real W72.**
+
+| Fact | Figure | Source |
+| --- | --- | --- |
+| Permanent key storage in the W72 | None. Keys "must be stored in the host non-volatile memory" | [Manual][w72srm], 10.3.1 |
+| Memory for loaded keys | 15,836 bytes, and at most 128 keys. It is lost at power-off | Manual, 10.1 and 10.3.1 |
+| Size of an encrypted key | Key size + 24 bytes | Manual, 10.3.1 |
+| Which chip can open it | Only the one that made it | Manual, 10.3.1 |
+| Size of one ML-DSA-87 key pair | 7,488 bytes: 4,896 private and 2,592 public | [NXP's example][elepqc] |
+| Effect of locking | Keys derived inside the chip "often" differ after a life-cycle change, and differ when the debug port is open | Manual, 2.2 |
+| Moving a key to a second W72 | The manual describes it in general. We found no NXP example or statement that covers ML-DSA | Manual, 10.3 and 10.4 |
+
+**Loaded at one time, by our own sums:**
+
+| Key | How many fit |
+| --- | --- |
+| ML-DSA-87, as a pair, the way NXP's example does it | **2** |
+| ML-DSA-87, private half only, if the chip accepts that | 3 |
+| P-384, as a pair | About 100 |
+
+The link key that pairs the W72 with the main chip also takes a little of this memory.
+
+**Kept on the board:** an encrypted ML-DSA-87 pair takes 7,512 bytes, so the 64 MB flash has room for thousands. That needs F8, which isn't built. The version 4 firmware keeps 4 at most.
+
+### Rules
+
+All of these are proposed.
+
+| # | Rule |
+| --- | --- |
+| W1 | The main chip stores the encrypted keys, loads one when it is needed, and unloads it afterwards. A full W72 must never stop a stored key from being used |
+| W2 | **W72 keys count as not backed up.** The box says so when it makes one. If that W72 dies, its keys are gone, even though the encrypted copies are still there |
+| W3 | A root CA key is never made in the W72. An issuing CA key may be, because the root can replace it |
+| W4 | Making a W72 key on an unlocked chip shows a warning that locking the chip later can lose the key. A box for real keys locks the W72 first, then pairs it, then makes keys |
+| W5 | Each encrypted key is also locked with the SE052F's secret, as in the [version 4 firmware](../w72-firmware/README.md#what-protects-a-w72-key), so it is no use without the right PIN |
+| W6 | Wiping the box also erases every stored W72 key and the pairing, and cuts the W72's power. A copy of an encrypted key taken before the wipe could still open in that W72, which W5 is there to prevent |
+
+**This matters on the first build,** where the locks stay unset (B9). Treat every W72 key made on it as a test key.
+
+**To check on a real W72 before relying on it:**
+
+- [ ] An encrypted ML-DSA-87 key opens again after a power cut
+- [ ] How many ML-DSA-87 keys load at once, as pairs and as private halves
+- [ ] Whether keys survive locking, tried on a spare chip because locking can't be undone
+- [ ] What ML-DSA-87 signing leaves in the W72's ordinary memory. NXP's example has to lend the secure part a buffer there, because its own memory is too small. ML-DSA-65 doesn't need this
+
+**Sources**
+
+- NXP, *MCX W72 Security Reference Manual*, document MCXW72SRM, Rev. 3, 2 December 2025: [PDF][w72srm]. The numbers after "Manual" are its sections.
+- NXP, `ele_pqc.c`, the post-quantum example for this chip's secure part, read 31 December 2026: [source code][elepqc].
+
+[w72srm]: https://www.nxp.com.cn/docs/en/reference-manual/MCXW72SRM.pdf
+[elepqc]: https://github.com/nxp-mcuxpresso/mcuxsdk-examples/blob/main/secure-subsystem_examples/ele_pqc/ele_pqc.c
 
 ## Several boxes on one PC
 
