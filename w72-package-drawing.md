@@ -5,8 +5,8 @@ Checked 31 December 2026 for the MCXW727AMFTBR and MCXW727AMFTBT (same chip, ree
 ## Result
 
 - **The rev C footprint is confirmed against NXP's SOT619-17(DD) drawing.** Pads, centre pad and solder paste all match. The pad mask openings are 0.0125 shorter at each end, which I don't expect to matter.
-- **The footprint needs no change.**
-- **One separate point needs a decision before ordering fitted boards:** all nine ground holes under the W72 sit inside the solder paste openings. See [Ground holes](#ground-holes-under-the-chip).
+- **The footprint's pads need no change.**
+- **The ground holes and centre paste under the chip now follow NXP's own board,** at Ziggista's choice. The positions are measured from a picture, so compare them with NXP's design files before ordering fitted boards. See [Ground holes](#ground-holes-under-the-chip).
 
 ## Sources
 
@@ -37,27 +37,29 @@ Height limits, standoff and flatness are on drawing pages the guide leaves out. 
 | Mask opening, pads | 0.37 x **1.0** | 7 | 0.37 x **0.975** | 0.025 shorter |
 | Mask opening, centre | 5.7 square | 7 | 5.7 square | Yes |
 | Paste, pads | 0.27 x 0.875 | 9 | Same as the pads | Yes |
-| Paste, centre | 9 of 1.46 square, 1.8 apart | 9 | 9 of 1.46 square, 1.8 apart | Yes |
+| Paste, centre | 9 of 1.46 square, 1.8 apart | 9 | 20 of 0.95 x 0.63 | Changed on purpose, see below |
 | Stencil thickness | 0.125 or 0.15 | 8, 9 | Set when ordering | |
 
 The board's mask opening still clears the copper by 0.05 all round. NXP calls these figures a guideline.
 
 ## Ground holes under the chip
 
-| | Rev C | NXP's FRDM-MCXW72 board (UG10273, page 13) |
-|---|---|---|
-| Holes | 9, in a 3 x 3 grid 1.6 apart | 12, in a 3 x 4 grid |
-| Drill | 0.3 | 0.25 (page 4) |
-| Position | All nine inside the paste openings | Between the paste openings |
-| Centre paste | 9 larger squares | 20 smaller rectangles |
+![Ground holes and paste before and after](hsm-board-v5c/renders/w72-ground-pad.png)
 
-- **Solder:** molten solder can run down an open hole that sits in the paste, leaving less under the chip. I found nothing in the board files asking for the holes to be filled.
-- **Radio:** NXP "strongly recommends" copying its own board's centre pad area, hole positions included, and says changes may reduce performance (page 13). This matters if the radio is used.
+| | Rev C before | Rev C now | NXP's FRDM-MCXW72 board (UG10273) |
+|---|---|---|---|
+| Holes | 9, in a 3 x 3 grid 1.6 apart | 12, in a 3 x 4 grid, 1.35 across and 1.11 down | 12, in a 3 x 4 grid (page 13) |
+| Drill | 0.3 | 0.25 | 0.25 (page 4) |
+| Position | All nine inside the paste | All between the paste, at least 0.17 clear | Between the paste (page 13) |
+| Centre paste | 9 of 1.46 square | 20 of 0.95 x 0.63 | 20 rectangles (page 13) |
+| Pad covered by paste | 61% | 38% | About the same as rev C now |
 
-Either of these would deal with the solder:
-
-1. **Order the holes filled and capped.** The layout stays as it is.
-2. **Move the holes between the paste openings.** At 0.34, the gaps in the present paste pattern are narrower than the 0.5 hole pads, though wider than the 0.3 drill. Copying NXP's holes and paste pattern together also follows its radio advice.
+- **Why:** molten solder could have run down holes that sat in the paste, leaving less under the chip.
+- **How the positions were found:** page 13 shows them only as a picture. I measured that picture, using the 0.5 pin pitch as the ruler, so they are good to about 0.05. The holes would clear the paste even at that error.
+- **Still to compare:** the guide says to take exact dimensions from the FRDM-MCXW72 design files (page 11). They are the ZIP under Design Resources on [NXP's board page](https://www.nxp.com/design/design-center/development-boards-and-designs/FRDM-MCXW72) and need an NXP sign-in. This matters mostly for the radio, which rev C doesn't use: its antenna pin isn't connected.
+- **Also moved:** the chip's 1.1 V track on the back now runs between two columns of holes.
+- **Price:** JLCPCB's [capabilities page](https://jlcpcb.com/capabilities/pcb-capabilities) charges more for 0.25 holes only when their copper ring is under 0.45 wide. These are 0.5. Its older [charges page](https://jlcpcb.com/help/article/in-what-cases-will-there-be-charged-extra) says holes under 0.3 cost more, so check the quote.
+- **The change is made by** `hsm-board-v5c/scripts/w72_ground5c.py`. Versions 4 and 5a keep the old holes and paste.
 
 ## Supporting check: a photo of a real chip
 
