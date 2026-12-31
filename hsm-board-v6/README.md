@@ -2,7 +2,7 @@
 
 **Unbuilt, and not ready to order.** The circuit, layout and factory files are complete and pass KiCad's checks. Nobody has built this board. It has no firmware yet, and its memory encryption has [a known fault](#before-anyone-orders) with no fix from ST.
 
-This is ["Large" rev C](../hsm-board-v5c/README.md) with a faster main chip (STM32H7S3V8T6, 600 MHz) and 8 MB of outside working memory. It follows the [family 6 architecture](architecture.md), which is still under review in [PR 27](https://github.com/Ziggista/HSM-lol/pull/27).
+This is ["Large" rev C](../hsm-board-v5c/README.md) with a faster main chip (STM32H7S3V8T6, 600 MHz) and 8 MB of outside working memory. It follows the [family 6 architecture](architecture.md).
 
 ![Front of the main board, without parts](renders/front.jpg)
 
