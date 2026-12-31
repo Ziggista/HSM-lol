@@ -65,7 +65,7 @@ def segd(px,py,a,c):
 rd=lambda x,y,p:math.hypot(max(p[1]-x,0,x-p[3]),max(p[2]-y,0,y-p[4]))
 holes=list(HOLES)+[(x+HX,y+HY) for x,y in SLOT.values()]
 def viaok(n,x,y,own=.32):
-    if not(.7<x<W-.7 and .7<y<H-.7) or any(math.dist((x,y),h)<3.6 for h in holes) or (x>98 and 20.5<y<36): return False
+    if not(.7<x<W-.7 and .7<y<H-.7) or any(math.dist((x,y),h)<3.6 for h in holes) or (x>W-2 and 20.5<y<36): return False
     for p in pads:
         d=rd(x,y,p)
         if d<(own if p[0]==n else VD/2+CL+.02): return False
@@ -78,7 +78,7 @@ def trok(n,a,c,w):
         if any(p[0]!=n and rd(x,y,p)<w/2+CL for p in pads) or any(t[0]!=n and t[1]==F and segd(x,y,t[2],t[3])<w/2+CL+t[4]/2 for t in tracks) or any(v[0]!=n and math.dist((x,y),v[1:])<w/2+CL+VD/2 for v in vias): return False
     return True
 # leave a lane outside the main chip's legs
-def reserved(x,y): m=max(abs(x-73.25),abs(y-27.05)); return 4.6<m<7.3
+def reserved(x,y): m=max(abs(x-P['U1'][5]),abs(y-P['U1'][6])); return 4.6<m<7.3
 for p in sorted(pads,key=lambda p:(p[7]!='U3',p[7])):
     n,c=p[0],p[9]
     if n not in(V3,G) or p[6] or p[7] in('U1','J1') or (p[7],p[8]) in(('U6','21'),('U7','9')) or (p[7],p[8]) in(('BT1','2'),('C15','1'),('U6','12'),('C14','1'),('C15','2'),('C11','2'),('U2','5')): continue
@@ -93,7 +93,7 @@ g=.1; nx,ny=int(W/g)+1,int(H/g)+1; gx,gy=np.meshgrid(np.arange(nx)*g,np.arange(n
 rects=lambda p:np.hypot(np.maximum(np.maximum(p[1]-gx,0),gx-p[3]),np.maximum(np.maximum(p[2]-gy,0),gy-p[4]))
 def sd(a,c):
     dx,dy=c[0]-a[0],c[1]-a[1]; L=dx*dx+dy*dy or 1; t=np.clip(((gx-a[0])*dx+(gy-a[1])*dy)/L,0,1); return np.hypot(gx-a[0]-t*dx,gy-a[1]-t*dy)
-edge=(gx<.4)|(gy<.4)|(gx>W-.4)|(gy>H-.4)|((gx>97.8)&(gy>20.2)&(gy<36.2)); 
+edge=(gx<.4)|(gy<.4)|(gx>W-.4)|(gy>H-.4)|((gx>W-2.2)&(gy>20.2)&(gy<36.2)); 
 for h in holes: edge|=np.hypot(gx-h[0],gy-h[1])<3.4
 PD=[(p,rects(p)) for p in pads]; TD=[(t,sd(t[2],t[3])-t[4]/2) for t in tracks]; VDs=[(v,np.hypot(gx-v[1],gy-v[2])-VD/2) for v in vias]; e=1e-6
 def masks(n):

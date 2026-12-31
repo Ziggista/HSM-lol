@@ -228,7 +228,7 @@ All of these work over serial. Where the table says PIN or APPROVE, the box wait
 
 | Part | New work |
 | --- | --- |
-| Board | **Drawn.** 100 × 100 mm, 4 layers, with two sockets for plug-in security chips |
+| Board | **Drawn.** 85 × 67 mm, 4 layers, with two sockets for plug-in security chips, and a separate 100 × 114 mm keypad board |
 | Firmware | Self-repairing storage, keypad, screen, commands, serial, fast sessions, building certificates, and CA keys in the SE052F |
 | Loader | Taking a waiting update from the 64 MB flash, in a loader area larger than today's 64 KB |
 | Case | New |

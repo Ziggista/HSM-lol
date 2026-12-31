@@ -23,7 +23,7 @@ b+=box(24,80,240,78,'USB-C socket',['5 V in'],'#fff3ea',R5)
 b+=line([(264,119),(306,119)],R5)+head(320,119,R5)+box(320,80,200,78,'F1 fuse',['500 mA'],'#fff3ea',R5)
 b+=line([(520,119),(562,119)],R5)+head(576,119,R5)+box(576,80,260,78,'U2 AP2112K',['5 V to 3.3 V'],'#fff3ea',R5)
 b+=line([(706,158),(706,196),(70,196),(70,1200)],R3,9)+txt(110,184,'3.3 V main line',R3)
-rows=[('U1 STM32U5A5',['main chip']),('U7 W25Q512JV',['64 MB flash']),('U3 M95P08',['backup copy A']),('U4 M95P08',['backup copy B']),('U6 SE052F',['security chip']),('U8 MAX3232',['RS-232 converter']),('Screen and keypad',['through J4 or J7'])]
+rows=[('U1 STM32U5A5',['main chip']),('U7 W25Q512JV',['64 MB flash']),('U3 M95P08',['backup copy A']),('U4 M95P08',['backup copy B']),('U6 SE052F',['security chip']),('U8 MAX3232',['RS-232 converter']),('Screen and keypad',['through J7'])]
 y=226
 for i,(t,l) in enumerate(rows):
     b+=line([(70,y+36),(146,y+36)],R3)+head(160,y+36,R3)+box(160,y,300,72,t,l,'#eef4ff',R3)
@@ -49,7 +49,7 @@ rows=[('usb','USB, high speed','PA11, PA12','USB-C socket',['to the PC, through 
 ('spi','SPI2','PB10, PC2, PC3, PC0','U3 M95P08',['backup copy A'],1),
 ('spi','SPI3','PC10, PC11, PC12, PD2','U4 M95P08',['backup copy B'],1),
 ('i2c','I2C2, and reset','PB13, PB14, PC6','U6 SE052F',['security chip'],1),
-('i2c','I2C1','PB6, PB7','Screen',['on J4 or the keypad board'],1)]
+('i2c','I2C1','PB6, PB7','Screen',['on the keypad board'],1)]
 y=82; H=92; top=y
 for k,n,p,t,l,_ in rows:
     c=C[k]; m=y+36

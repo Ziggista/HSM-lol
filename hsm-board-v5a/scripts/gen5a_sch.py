@@ -62,10 +62,10 @@ text('SE052F secure chip, I2C2. Reset is open-drain: never drive it high',g(60),
 text('Main storage: 64 MB flash, OCTOSPI port 1',g(60),g(95)); place('U7',g(70),g(103)); row(['R70','C70'],86,103)
 text('Front panel cable: keys, APPROVE, screen, lights',g(4),g(108))
 place('J7',g(12),g(121)); row(['D5','D6','D7'],24,113,9)
-text('One pin for both lights: low green, high red, floating off',g(18),g(122)); row(['R61','D1','R62','D2'],20,127)
+text('One pin for both lights on the keypad board: low green, high red, floating off',g(18),g(127))
 text('Clock and coin cell. The cell keeps the time and the case switch working while unplugged',g(4),g(137)); place('BT1',g(9),g(143)); row(['R47','D4','Y2','C47','C48'],16,143,9)
 text('RS-232 console, Cisco pin order',g(114),g(30)); place('U8',g(124),g(46)); row(['C81','C82','C83','C84','C85'],138,40,5); place('D3',g(142),g(50)); place('J3',g(152),g(62))
-text('Plug-in OLED, I2C1. Cut and re-bridge JP1 and JP2 if the module has VCC first',g(114),g(72)); place('J4',g(122),g(78)); place('JP1',g(132),g(78)); place('JP2',g(142),g(78)); row(['R71','R72','C71'],150,78,5)
+text('Pull-ups for the screen on the keypad board, I2C1',g(114),g(72)); row(['R71','R72'],122,78,8)
 text('Case switch, TAMP_IN1',g(114),g(88)); place('TP1',g(118),g(93)); place('TP2',g(134),g(93)); text('Screw holes',g(146),g(88)); row(['H1','H2','H3','H4'],147,93,4)
 text('Daughter board sockets, SPI1. Power is switched, limited to about 0.27 A each. JP3 and JP4 are open: they share the screen bus',g(60),g(112))
 for k in (1,2):

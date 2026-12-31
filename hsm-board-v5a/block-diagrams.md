@@ -33,7 +33,7 @@ The main chip reads 2.31 V and above as high, and 0.99 V and below as low. Its o
 | 64 MB flash, U7 | 3.3 V both ways. High from 2.31 V | Fits |
 | Backup chips, U3 and U4 | 3.3 V both ways | Fits |
 | SE052F, U6 | 3.3 V, with 4.7 kΩ pull-ups to 3.3 V | Fits. Its reset must never be driven high |
-| Screen, J4 | 3.3 V, with 4.7 kΩ pull-ups to 3.3 V | Fits a module fed with 3.3 V |
+| Screen, on the keypad board | 3.3 V, with 4.7 kΩ pull-ups to 3.3 V | Fits a module fed with 3.3 V |
 | Console converter, U8 | High from 2.0 V in, at least 2.7 V out | Fits |
 | RJ45 jack | About ±5.4 V out, accepts ±25 V | Fits RS-232. **Not** for 3.3 V or 5 V serial leads |
 | Socket switches, U9 and U10 | On from 1.1 V, off below 0.66 V | Fits. 10 kΩ holds them off at start-up |

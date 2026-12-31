@@ -23,7 +23,7 @@ Checked 31 December 2026. **These are worked-out prices, not binding quotes.** B
 
 | US$ | JLCPCB | PCBWay |
 | --- | --- | --- |
-| 10 main boards, 4 layers, gold finish | 33 | 87 |
+| 10 main boards, 4 layers, gold finish | 32 | 87 |
 | Assembling all 10 | 78 | 188 (estimate) |
 | Main chips, 11 | 242 | 170 |
 | 64 MB flash, 11 | 91 | 91 |
@@ -34,7 +34,7 @@ Checked 31 December 2026. **These are worked-out prices, not binding quotes.** B
 | 10 bare keypad boards, 2 layers | 17 | 46 |
 | Shipping to Australia by DHL | 32 (allowance) | 42 |
 | GST, 10% | 66 | 81 |
-| **From the maker, US$** | **730** | **892** |
+| **From the maker, US$** | **729** | **892** |
 
 | A$ | JLCPCB | PCBWay |
 | --- | --- | --- |
@@ -56,11 +56,11 @@ Cases aren't included, because none is designed for this board yet.
 | Figure | Source | How firm |
 | --- | --- | --- |
 | Bare boards | Each maker's own calculator | Firm |
-| PCBWay assembly and shipping | Its [calculator](https://www.pcbway.com/orderonline.aspx): 30 part types, 100 parts, 0.85 kg. The clock and the keypad change make it 33 types and 95 parts, for which I added US$10 without asking the calculator again. A US$30 order discount it showed isn't counted | Subject to its review |
-| JLCPCB assembly | Its [published fees](https://jlcpcb.com/help/article/pcb-assembly-price), Economic service: setup 8.18, stencil 1.53, 3,460 joints 5.54, 15 non-basic part types 46.05, X-ray of 20 chips 16.40, placement check 0.45 | Worked out. Its Standard service costs more |
+| PCBWay assembly and shipping | Its [calculator](https://www.pcbway.com/orderonline.aspx): 30 part types, 100 parts, 0.85 kg. The clock and the keypad change make it 31 types and 90 parts, for which I added US$10 without asking the calculator again. A US$30 order discount it showed isn't counted | Subject to its review |
+| JLCPCB assembly | Its [published fees](https://jlcpcb.com/help/article/pcb-assembly-price), Economic service: setup 8.18, stencil 1.53, 3,360 joints 5.38, 15 non-basic part types 46.05, X-ray of 20 chips 16.40, placement check 0.45 | Worked out. Its Standard service costs more |
 | JLCPCB parts | Its live parts pages. The crystal's price is a guess of 10 cents | Firm, except the two pre-order chips |
 | PCBWay parts | Mouser's price for the main chip, JLCPCB's for the rest | **Estimate.** PCBWay prices parts after upload |
-| Shipping | JLCPCB showed US$16.00 by DHL for the bare main boards and US$22.58 for the keypad boards alone. I allowed for both in one parcel. PCBWay's figure has US$8 added for the keypad boards | Allowance |
+| Shipping | JLCPCB showed US$16.00 by DHL for the bare main boards alone and US$22.58 for the keypad boards alone. I allowed for both in one parcel. PCBWay's figure has US$8 added for the keypad boards | Allowance |
 | W72 chips | DigiKey, US$7.45 each at 10, read 30 December. Small parts are an allowance of US$20 | Mostly firm |
 | Coin cell holders | [DigiKey](https://www.digikey.com/en/products/detail/keystone-electronics/3034/4499289), about US$0.40 each at 10. JLCPCB had only 21, so you fit them | Listed price |
 | Screens | [AuscomTech](https://www.auscomtech.com.au/product/1-3-oled-module-1-3-inch-display-module-white-blue-128x64spi-iic-i2c), up to A$11.66 each for 10 to 19. [Kobee](https://kobee.com.au/products/monochrome-1-3-inch-i2c-oled-display-module) has one at A$9.99 | Listed prices |
@@ -79,7 +79,11 @@ Both makers were closing for 1 January.
 
 ## The board
 
-100 × 100 mm, four layers, all parts on top. The factory fits 95 parts of 33 kinds. **You solder six parts by hand:** the console jack, the screen socket, the two daughter board sockets, the keypad cable header and the coin cell holder. Keep solder off the holder's big round gold pad.
+85 × 67 mm, four layers, all parts on top. That is 43% less area than the first 100 × 100 mm version, because the keys, screen and lights are now only on the [keypad board](#keypad). The two boards don't need to match in size.
+
+The USB-C socket is on one short side and the console jack is on the other. Fit the main board's screws before the daughter boards, because two of them sit underneath.
+
+The factory fits 90 parts of 31 kinds. **You solder five parts by hand:** the console jack, the two daughter board sockets, the keypad cable header and the coin cell holder. Keep solder off the holder's big round gold pad.
 
 | Part | Job |
 | --- | --- |
@@ -90,7 +94,6 @@ Both makers were closing for 1 January.
 | MAX3232 (U8) and RJ45 (J3) | Console port with Cisco's pinout |
 | Cable header (J7) and three BAV99 (D5 to D7) | The [keypad board](#keypad) plugs in here |
 | Coin cell (BT1) and crystal (Y2) | Keeps the time and watches the case switch while unplugged |
-| Screen socket (J4) | A plug-in 1.3 inch OLED |
 | Two daughter board sockets (J5, J6) | Plug-in post-quantum security chips. [Details](#daughter-boards) |
 
 **The move to ML-DSA-87 doesn't change the parts on this board.** It fits the main chip in builds and on an emulated chip ([PR 8](https://github.com/Ziggista/HSM-lol/pull/8)), not yet on a real one. The SE052F can't hold ML-DSA keys, so those stay in the main chip and encrypted storage. [More](requirements-review.md#where-each-key-lives)
@@ -105,7 +108,7 @@ Both makers were closing for 1 January.
 - **An 8-key code has about 4.3 billion combinations,** against 100 million with digits only.
 - **Two keys at once read correctly. Three can misread,** so the firmware must ignore more than two. This comes from working through the wiring by script for all 20 keys, 190 pairs and 1,140 sets of three.
 - **No extra chip pins.** Three double diodes let 3 of the pins do the work of 6. The firmware has to scan both ways: pull each column low and read the rows, then pull each row low and read the columns. Four more keys would still fit.
-- **Fit one screen,** on this board or on the main board, not both.
+- **The main board needs this board.** It has no screen socket, lights or keys of its own.
 - You solder 21 sockets, the cable header, the screen socket, two lights and two resistors on each board.
 
 | Parts for 8 boxes | A$ | Source |
@@ -124,7 +127,7 @@ JLCPCB had no stock of the socket on 31 December, so it can't fit them for you.
 
 Buy the **1.3 inch, 128 × 64, 4-pin I2C** kind with an SH1106 driver, one per box.
 
-**Check the pin order printed on the module.** Some are sold with ground first and some with power first. The board is set for `GND VCC SCL SDA`. For `VCC GND SCL SDA`, cut the left bridge and join the right one on **both** JP1 and JP2 before plugging it in. The wrong setting feeds the module power backwards.
+**Check the pin order printed on the module.** Some are sold with ground first and some with power first. The board is set for `GND VCC SCL SDA`. For `VCC GND SCL SDA`, cut the left bridge and join the right one on **both** JP1 and JP2 on the keypad board before plugging it in. The wrong setting feeds the module power backwards.
 
 The firmware should use a font with a slashed zero, so 0 and O can't be confused.
 
@@ -208,7 +211,7 @@ The jack is Amphenol's 54602-908LF, 12.7 mm tall, not the sunk "Lenovo" kind, wh
 | --- | --- |
 | Circuit rules, all five boards | No errors |
 | Layout rules, all five boards | No errors, nothing unconnected, circuits and boards match. The main board has a few warnings about printed text |
-| Factory files read back with a second program | 100 × 100 mm, 100 × 114 mm and 40 × 25 mm, all layers present. On the main board the thinnest track is 0.15 mm and the smallest hole 0.3 mm |
+| Factory files read back with a second program | 85 × 67 mm, 100 × 114 mm and 40 × 25 mm, all layers present. On the main board the thinnest track is 0.15 mm and the smallest hole 0.3 mm |
 | Connections | Socket and daughter board connections compared by hand, pin by pin. The keypad cable is compared by script, `scripts/keypad_check.py` |
 
 **Not checked:** the USB pair by simulation, the fit of a real screen, jack, switch socket, coin cell holder or daughter board, whether the time crystal starts reliably, the burn-out protection, part angles in JLCPCB's preview, and anything on real hardware.

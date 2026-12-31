@@ -16,7 +16,7 @@ with open(f'{o}/bom-jlcpcb.csv','w',newline='') as h:
 with open(f'{o}/bom-pcbway.csv','w',newline='') as h:
     w=csv.writer(h); w.writerow(['Line','Designator','Qty per board','Manufacturer part','Package','Fitted by']); n=0
     for (c,m,fp),rs in g.items(): n+=1; w.writerow([n,','.join(rs),len(rs),m,fp,'factory'])
-    w.writerow([n+1,'J3',1,'54602-908LF','RJ45 through hole','by hand']); w.writerow([n+2,'J4',1,'1x4 socket, 2.54 mm','through hole','by hand']); w.writerow([n+3,'J5,J6',2,'2x6 socket, 2.54 mm, 8.5 mm tall','through hole','by hand']); w.writerow([n+5,'J7',1,'2x10 boxed ribbon cable header, 2.54 mm','through hole','by hand']); w.writerow([n+4,'BT1',1,'Keystone 3034, CR2032 holder','surface tabs','by hand'])
+    w.writerow([n+1,'J3',1,'54602-908LF','RJ45 through hole','by hand']); w.writerow([n+2,'J5,J6',2,'2x6 socket, 2.54 mm, 8.5 mm tall','through hole','by hand']); w.writerow([n+4,'J7',1,'2x10 boxed ribbon cable header, 2.54 mm','through hole','by hand']); w.writerow([n+3,'BT1',1,'Keystone 3034, CR2032 holder','surface tabs','by hand'])
 with open(f'{o}/cpl-jlcpcb.csv','w',newline='') as h:
     w=csv.writer(h); w.writerow(['Designator','Mid X','Mid Y','Layer','Rotation'])
     for r in fit:
