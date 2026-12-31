@@ -16,7 +16,7 @@ A thought experiment, 31 December 2026. Nothing was built, bought or changed, an
 | [Threshold ML-DSA prototype](https://github.com/ziggista/hsm-lol/tree/claude/project-thread-up144y/threshold-mldsa) | Runs on a PC. The signers are programs in folders, not boards |
 | Version 3 and 4 boards | Can't do it. One signer needs at least 825 KiB of memory and the chip has 520 KB |
 | Version 5 and "Large" | 2 of 3 fits, and 3 of 5 in its smaller mode. [Tried on an emulated processor only](../rev5-firmware/README.md#threshold-signing) |
-| Commands, share storage and approval on the board | Not written. About 9 KB of program space is left for them by my estimate, now that ML-DSA-87 and ML-KEM are in |
+| Commands, share storage and approval on the board | Not written. About 100 KB of program space is left for them, measured with [PR 24](https://github.com/ziggista/hsm-lol/pull/24) |
 | The method itself | Not peer reviewed, no standard, and pending patents may cover it. Throwaway keys only |
 
 **Two things that are easy to mix up with it:**
@@ -70,7 +70,7 @@ Every board is a separate smart-card reader, and our PKCS#11 driver already give
 | How many | Windows [stops at 10 readers](https://support.microsoft.com/en-us/kb/3144446). Linux has long [stopped at 16](https://ludovicrousseau.blogspot.com/2021/03/a-lot-of-readers-connected-to-computer.html), and [newer versions raise that to 255](https://lists.infradead.org/pipermail/pcsclite-muscle/2026-May/001585.html). Both are plenty for 5 signers |
 | Slot numbers | **They can change** when boards are plugged in a different order. Never use "slot 0" to mean a certain signer |
 | Serial number | Each board has its own from its chip. The driver finds it in the reader's name, which is how Linux shows it. If the name has none, every board reports `0`. I expect that on Windows |
-| `mldsa-ca.py` | Picks a board by serial number, and stops if several are plugged in and none is named ([PR 17](https://github.com/ziggista/hsm-lol/pull/17), after this study). On Windows it goes by reader name instead |
+| `mldsa-ca.py` | Picks a board by serial number, and stops if several are plugged in and none is named ([PR 17](https://github.com/ziggista/hsm-lol/pull/17), after this study). With [PR 22](https://github.com/ziggista/hsm-lol/pull/22) it asks the board for its number, which should also work on Windows |
 
 **The right name for a signer is its public identity key,** which the threshold method already has. The PC should ask each board for it and match that against the group. Ports, slot numbers and even serial numbers are only hints, because a false device can copy them.
 
@@ -104,7 +104,7 @@ Every board is a separate smart-card reader, and our PKCS#11 driver already give
 | Firmware | PIN entry on the keypad, [now specified](../product/large-spec.md#pin-entry-on-the-box) | Keeping PINs off the hub |
 | PC program | Run the steps with several boards at once, and optionally show the group as one PKCS#11 slot | Threshold signing |
 
-The biggest unknown is space: about 9 KB is little for all the firmware rows. Leaving RSA out would free about 121 KB.
+Space was the biggest unknown when this was written, with about 9 KB left by my estimate. [PR 24](https://github.com/ziggista/hsm-lol/pull/24) leaves [about 100 KB](../product/large-spec.md#program-space), with RSA kept.
 
 ## Recommendation
 

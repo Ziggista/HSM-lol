@@ -1,6 +1,6 @@
 # "Large" HSM: specification
 
-Version 0.3, 31 December 2026, for board version 5 rev C, code name "Large". **No box has been built, and no firmware has run on a real chip.**
+Version 0.5, 31 December 2026, for board version 5 rev C, code name "Large". **No box has been built, and no firmware has run on a real chip.**
 
 This is what the finished box must do. The [product specification](product-spec.md) covers versions 3 and 4 and the rules shared by all boards, such as signing keys and gates before boards go to friends. Pins, prices and factory files stay in the [rev C README](../hsm-board-v5c/README.md).
 
@@ -31,9 +31,9 @@ This is what the finished box must do. The [product specification](product-spec.
 | F2 | Every use of a private key needs a press of `APPROVE` or `OK`, unless the security officer turns that off for one key | Existing rule | Built |
 | F3 | The screen names what is waiting for a press | Existing rule | Built: operation, key number and algorithm. It doesn't show what is inside the data being signed |
 | F4 | Wiping keys takes a switch and a 10 second hold | Asked | Built, except for the W72 |
-| F5 | **PINs are typed on the box, never on the PC** | Asked | **Not built. [Details below](#pin-entry-on-the-box)** |
+| F5 | **PINs are typed on the box, never on the PC** | Asked | **Built** ([PR 22](https://github.com/ziggista/hsm-lol/pull/22)), tested on a PC and an emulator only. [Details below](#pin-entry-on-the-box) |
 | F6 | Fast signing through PKCS#11 | Asked | Driver built. Speed not measured |
-| F7 | Simple command line with two-letter commands over the serial port, also for issuing-CA certificate import and export | Asked | Not built |
+| F7 | Simple command line with two-letter commands over the serial port, also for issuing-CA certificate import and export | Asked | Not built. [Which commands are missing](large-commands.md) |
 | F8 | Keys kept on the 64 MB flash as well as the backups, split into blocks that can repair themselves | Asked | Not built |
 | F9 | The most important CA key can live inside the SE052F | Asked | Not built. That chip does classical keys only |
 | F10 | Signing with the W72 | Asked | Separate firmware exists, for ML-DSA-65 only. The main chip can't talk to it yet. [How it keeps keys](#keys-in-the-w72) |
@@ -44,7 +44,7 @@ This is what the finished box must do. The [product specification](product-spec.
 
 **Why:** a PIN typed on the PC can be read by a hacked PC, or by [a bad device on the same USB hub](../usb-multi-signing/README.md#security). A PIN typed on the box never crosses USB.
 
-The key board and its wiring are already right for this. Only firmware and PC software change.
+The key board and its wiring were already right for this. The firmware and PC software are in [PR 22](https://github.com/ziggista/hsm-lol/pull/22). **It has not run on a real box, and the emulator doesn't include USB itself.**
 
 ### What the person sees
 
@@ -55,7 +55,7 @@ The key board and its wiring are already right for this. Only firmware and PC so
    ENTER USER PIN
    ******
    3 tries left
-   ENTER=ok BACK=del
+   ENT=ok BACK=del
    ```
 
 3. The person types the PIN on the keys and presses `ENTER`.
@@ -64,7 +64,7 @@ The key board and its wiring are already right for this. Only firmware and PC so
 
 ### Rules
 
-All of these are proposed.
+All of these were proposed here, and are what was built.
 
 | # | Rule |
 | --- | --- |
@@ -72,7 +72,7 @@ All of these are proposed.
 | P2 | A user PIN has 6 to 16 characters and is checked as typed. The security officer's PIN is exactly 16 characters, which the box turns into 8 bytes. Both match today's stored form, so a PIN set from the PC still works if it uses only these keys |
 | P3 | The screen shows one star for each character. No character is ever shown, logged, sent to the PC or put on the debug lights |
 | P4 | A character counts when its key goes down alone and all keys were up before it. Two or more keys together count as nothing |
-| P5 | Entry ends without using up a try on cancel, after 60 seconds, if USB disconnects, or if the wipe switch is turned on |
+| P5 | Entry ends without using up a try on cancel, after 60 seconds without a key, if USB disconnects, or if the wipe switch is turned on |
 | P6 | A try is used up before the PIN is checked, as today, so pulling the plug never gives a free guess |
 | P7 | The typed PIN is erased from memory as soon as it has been checked |
 | P8 | Setting or changing a PIN asks for the new one twice, on the box. This includes first set-up. If the two don't match, nothing goes to the secure chip, because each stored PIN uses up some of its memory for good |
@@ -81,22 +81,45 @@ All of these are proposed.
 | P11 | A box can be set to take PINs from the PC instead, for one without a key board or one that serves OpenBao. That is chosen at first set-up. Changing it later needs the security officer's PIN and a press of `APPROVE`, and the screen says so |
 | P12 | The `APPROVE` lights stay off while a PIN is being typed, and `APPROVE` does nothing |
 | P13 | If the secure chip doesn't answer, the screen says `CHIP NO ANSWER`, never `WRONG PIN`. The box's own count of tries stays as it was |
-| P14 | There is no PUK. A forgotten or blocked user PIN is replaced on the box, after the security officer's PIN |
+| P14 | The HSM's own PINs have no PUK (PIV has its own). A forgotten or blocked user PIN is replaced on the box, after the security officer's PIN |
 
-**If DIP switches 1 to 3 are off, no PIN can be typed.** The box can't tell this apart from nobody typing, so the screen should say `Check DIP 1-3` when entry times out with no key pressed.
+**If DIP switches 1 to 3 are off, no PIN can be typed.** The box can't tell this apart from nobody typing, so the screen says `Check DIP 1-3` when entry times out with no key pressed.
 
-### What the PC needs
+### Commands
 
-| Part | Change |
+The full description is in the firmware's `docs/SC_HSM_APDU_REFERENCE.md`.
+
+| Command | What it does |
 | --- | --- |
-| USB reader description | Say that the box has its own PIN pad, and handle the standard "ask for the PIN on the reader" command. Today the firmware says it has none |
-| Our PKCS#11 driver | Report that login happens on the device, and accept a login without a PIN |
-| `mldsa-ca.py` | Stop asking for a PIN when the box has a keypad. Add first set-up and "set a new user PIN", which has no command today |
-| OpenSC | Nothing expected. It [uses a PIN pad by default](https://man.archlinux.org/man/opensc.conf.5.en) when a reader has one, though its makers warn that [PIN pads tend to be buggy](https://www.github.com/OpenSC/OpenSC/wiki/Pinpad-Readers) |
+| `80 5C 00 00` | Runs a PIN command, with its PINs typed on the box |
+| `80 5C 01 00` | Says where PINs may come from |
+| `80 5C 02 nn` | Changes that: `00` for the keys only, `01` for the PC too. It needs a press, and the security officer's PIN once there is one |
+| `80 54 6C 00` | Gives the box's USB serial number, without a PIN |
+
+| Answer | Meaning |
+| --- | --- |
+| `6400` | The secure chip didn't answer |
+| `6401` | Cancelled on the box |
+| `6402` | The two new PINs differ. Nothing was changed |
+| `6408` | No key for 60 seconds |
+| `6985` | A PIN came over USB while only the keys are allowed, or the wipe switch was turned on |
+
+**After changing where PINs come from, unplug the box once.** The PC sees the change only then.
+
+### On the PC
+
+| Part | State |
+| --- | --- |
+| USB reader description | Built. It says the box has its own PIN pad, and handles the standard "ask for the PIN on the reader" command |
+| Our PKCS#11 driver | Built. It logs in without a PIN, and doesn't send one to a box that takes PINs from its keys only |
+| `mldsa-ca.py` | Built. It has `set-up`, `new-user-pin`, `change-pin` and `pins-from` |
+| OpenSC | Works unchanged: login, signing and changing the PIN |
+
+All four were tested with the emulated box, through a stand-in for USB.
 
 **Known cost:** in keypad-only mode nothing can log in unattended, and programs that insist on their own PIN box won't work.
 
-- **OpenBao stores the PIN and logs in by itself,** so [the way we set it up](../diagrams/7-pkcs11.md) needs a box that takes PINs from the PC (P11). `sc-hsm-tool` sends PINs over USB at first set-up, so it won't work in keypad-only mode either.
+- **OpenBao stores the PIN and logs in by itself,** so [the way we set it up](../diagrams/7-pkcs11.md) needs a box that takes PINs from the PC (P11), set with `mldsa-ca.py pins-from pc`. Programs on that PC can then read the PIN. `sc-hsm-tool` sends PINs over USB at first set-up, so it won't work in keypad-only mode either. Use `mldsa-ca.py set-up`.
 - Whether GnuPG and Windows' own smart-card sign-in cope has to be tested.
 
 ### How this fits the secure chip and a TPM
@@ -118,21 +141,23 @@ The keypad changes only where the PIN is typed. What happens to it next stays as
 
 **Two older pages differ from this one, and this page counts:**
 
-- The [rev C FIPS re-check](../review/rev-c-fips-recheck-2026-12-31.md) says the keys and screen already keep the PIN off the PC. That is true only once F5 is built.
+- The [rev C FIPS re-check](../review/rev-c-fips-recheck-2026-12-31.md) says the keys and screen already keep the PIN off the PC. That is true only with the firmware from [PR 22](https://github.com/ziggista/hsm-lol/pull/22).
 - The [rev A requirements review](../hsm-board-v5a/requirements-review.md) lists a wipe command, `WZ`. Rev C's switch and 10 second hold replace it. The review's other two-letter commands are the starting point for F7, and ask for PINs on the box only.
 
 ### Done when
 
-- [ ] All 16 characters, `BACK` and `ENTER` work from emulated keys, scanned the way rev C is wired
-- [ ] Two and three keys held together never type a character
-- [ ] A recording of everything sent to the PC during login contains no PIN, in any form
-- [ ] A PIN sent over USB is refused in keypad-only mode, and the number of tries doesn't change
-- [ ] Wrong PINs lock the box after the set number of tries, also with the power cut during the check
-- [ ] A silent secure chip shows its own message and costs no try on the main chip
-- [ ] Typing two different new PINs stores nothing in the secure chip
-- [ ] A security officer's PIN set from the PC works from the keypad, and the other way round
-- [ ] Cancel, time-out, unplugging and the wipe switch each end entry cleanly
-- [ ] `mldsa-ca.py`, our driver with OpenSSL, and OpenSC each log in and sign, in the emulator
+Ticked means it passed on a PC or the emulator, as [PR 22](https://github.com/ziggista/hsm-lol/pull/22) reports.
+
+- [x] All 16 characters, `BACK` and `ENTER` work from emulated keys, scanned the way rev C is wired
+- [x] Two and three keys held together never type a character
+- [x] A recording of everything sent to the PC during login contains no PIN, in any form
+- [x] A PIN sent over USB is refused in keypad-only mode, and the number of tries doesn't change
+- [x] Wrong PINs lock the box after the set number of tries, also with the power cut during the check
+- [x] A silent secure chip shows its own message and costs no try on the main chip
+- [x] Typing two different new PINs stores nothing in the secure chip
+- [x] A security officer's PIN set from the PC works from the keypad, and the other way round
+- [x] Cancel, time-out, unplugging and the wipe switch each end entry cleanly
+- [x] `mldsa-ca.py`, our driver with OpenSSL, and OpenSC each log in and sign, in the emulator
 - [ ] On a real box: the same logins, and a USB recording made with Wireshark
 
 ## Keys in the W72
@@ -197,8 +222,8 @@ All of these are proposed.
 
 | # | Requirement | From | State |
 | --- | --- | --- | --- |
-| M1 | PC tools choose a box by serial number, and refuse to guess when more than one is plugged in | Proposed | **Built for the certificate tool, `mldsa-ca.py`** ([PR 17](https://github.com/ziggista/hsm-lol/pull/17)), and tested with simulated readers only. `--serial` picks a box, and with several plugged in it stops until told which. Windows doesn't show serial numbers, so there `--reader` picks by reader name. `hsm-tool.py` is unchanged |
-| M2 | The PKCS#11 driver asks the box for its serial number, so it is also right on Windows | Proposed | Not built. It reads the reader's name |
+| M1 | PC tools choose a box by serial number, and refuse to guess when more than one is plugged in | Proposed | **Built for the certificate tool, `mldsa-ca.py`** ([PR 17](https://github.com/ziggista/hsm-lol/pull/17)), and tested with simulated readers only. `--serial` picks a box, and with several plugged in it stops until told which. With [PR 22](https://github.com/ziggista/hsm-lol/pull/22) the tool asks the box for its number, so it should also work on Windows, where it hasn't been tried. `hsm-tool.py` is unchanged |
+| M2 | The PKCS#11 driver asks the box for its serial number, so it is also right on Windows | Proposed | Not built. The driver still reads the reader's name. The command it needs is in [PR 22](https://github.com/ziggista/hsm-lol/pull/22) |
 | M3 | The screen can show the box's serial number, to match it to a label | Proposed | Not built |
 
 ## Threshold signing, later
@@ -207,10 +232,22 @@ The aim is 2 of 3 first, with up to 5 boxes. It stays out of the normal build un
 
 ## Suggested order
 
-1. PIN entry on the box (F5).
-2. The rest of choosing a box by serial number: the box reports its own, for Windows and the PKCS#11 driver (M2), and shows it on the screen (M3).
+1. PIN entry on the box (F5): built, waiting for a real box.
+2. The rest of choosing a box by serial number: the PKCS#11 driver asks the box (M2), and the screen shows it (M3).
 3. Serial command line and certificate export (F7).
 4. Keys on the 64 MB flash (F8), then the W72 (F10).
 5. Threshold signing.
 
-**Program space is limited.** About 180 KB is free today by adding up, before threshold signing's code. That code alone would leave about 9 KB, so PIN entry has to stay small.
+### Program space
+
+**Threshold signing now fits, with RSA kept.** [PR 24](https://github.com/ziggista/hsm-lol/pull/24) takes the old curves and the second copy of SHA-2 out of the program. Measured on the release build with every module, after the firmware's own signatures:
+
+| | Before | With PR 24 |
+| --- | --- | --- |
+| The program | 643,276 bytes | 551,116 bytes |
+| Free | 192,244 bytes | **284,404 bytes** |
+| Free with one threshold signer's code added | about 10 KB, by subtraction | **102,320 bytes, about 100 KB** |
+
+- **What saved it:** the P-256 and secp256k1 code 51,976 bytes, one SHA-2 version in place of two 29,208, and its compact form 10,976.
+- **Still to come out of the 100 KB:** the commands, screens and share storage for threshold signing. None of them is written.
+- The threshold code was built into the program to measure it, not run on a chip.

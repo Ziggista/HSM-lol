@@ -1,0 +1,284 @@
+--- a/threshold-mldsa/vendor/gauss/src/lib.rs
++++ b/threshold-mldsa/vendor/gauss/src/lib.rs
+@@ -50,6 +50,12 @@
+         assert!(blocks.len() == self.blocks() && one.len() == self.l && two.len() == self.k);
+         !sampler::sample(&self.one, &self.two, blocks, one, two)
+     }
++    /// As sample, with block m written by fill(m, block), so that the caller need not store them all.
++    #[must_use]
++    pub fn sample_from(&self, fill: &mut dyn FnMut(usize, &mut Block), one: &mut [Poly], two: &mut [Poly]) -> bool {
++        assert!(one.len() == self.l && two.len() == self.k);
++        !sampler::sample_from(&self.one, &self.two, fill, one, two)
++    }
+ }
+ 
+ /// The tables for l polynomials of one variance, drawn from bit planes: word p holds bit p of 64 random strings, string
+--- a/threshold-mldsa/vendor/gauss/src/sampler.rs
++++ b/threshold-mldsa/vendor/gauss/src/sampler.rs
+@@ -16,16 +16,14 @@
+ /// The most bits of a string: seven blocks.
+ pub(crate) const PLANES: usize = 7616;
+ type Planes = [u64; PLANES];
+-/// The bytes of stack that a draw overwrites when it ends. Its frames hold a copy of the empty Work and 8 KiB more.
+-/// At the optimization levels 0 and z, and at s with such settings as one codegen unit, fat LTO or lto = "off", they hold more than 128 KiB, and only debug assertions raise the depth.
++/// The bytes of stack that a draw overwrites when it ends. The planes are on the heap, and the frames hold the rest of Work.
++/// On a Cortex-M33 a whole Commit step was measured at 48 KiB.
+ #[cfg(not(lean))]
+-const STACK: usize = if cfg!(debug_assertions) { 256 * 1024 } else { 128 * 1024 };
++const STACK: usize = if cfg!(debug_assertions) { 256 * 1024 } else { 64 * 1024 };
+ 
+ /// The working memory of one call, which holds secrets and is wiped when it is dropped.
+ #[repr(C, align(64))]
+ struct Work {
+-    /// Bit i of planes[p] is bit p of string i.
+-    planes: Planes,
+     /// cells[c] says whether the index is c.
+     cells: [Four; 256],
+     /// sets[k][s] says whether the index is 4 k + c for a bit c of s.
+@@ -37,11 +35,10 @@
+     fill: [u64; 5],
+ }
+ #[cfg(test)]
+-const _: () = assert!(size_of::<Work>() == 8 * (PLANES + 4 * (256 + 1024 + ENTRY_BITS) + 8));
++const _: () = assert!(size_of::<Work>() == 8 * (4 * (256 + 1024 + ENTRY_BITS) + 8));
+ 
+ impl Drop for Work {
+     fn drop(&mut self) {
+-        self.planes.zeroize();
+         self.cells.zeroize();
+         self.sets.zeroize();
+         self.entry.zeroize();
+@@ -110,30 +107,6 @@
+     u64::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3], b[at + 4], b[at + 5], b[at + 6], b[at + 7]])
+ }
+ 
+-/// Reads word k of each string. String i is the per blocks from block per i on, of 17 words each.
+-fn words(blocks: &[Block], per: usize, k: usize, a: &mut [u64; 64]) {
+-    let (block, at) = (k / 17, 8 * (k % 17));
+-    for i in 0..64 {
+-        a[i] = word(&blocks[per * i + block], at);
+-    }
+-}
+-
+-fn put(a: &[u64; 64], k: usize, planes: &mut Planes) {
+-    for j in 0..64 {
+-        planes[64 * k + j] = a[j];
+-    }
+-}
+-
+-fn lay(blocks: &[Block], per: usize, planes: &mut Planes) {
+-    let mut a = [0u64; 64];
+-    for k in 0..17 * per {
+-        words(blocks, per, k, &mut a);
+-        transpose(&mut a);
+-        put(&a, k, planes);
+-    }
+-    a.zeroize();
+-}
+-
+ /// Splits the first n cells by one more bit x of the index.
+ #[inline(always)]
+ fn split(cells: &mut [Four; 256], n: usize, x: Four) {
+@@ -360,23 +333,32 @@
+ }
+ 
+ /// The values of the lanes g to g + 3, whose ladder bits lie from plane p on, step apart.
+-fn four_lanes(work: &mut Work, w: &Width, lanes: usize, g: usize, p: usize, step: usize, out: &mut Poly) {
+-    find(&work.planes, lanes, g, &mut work.cells);
++fn four_lanes(
++    work: &mut Work,
++    planes: &Planes,
++    w: &Width,
++    lanes: usize,
++    g: usize,
++    p: usize,
++    step: usize,
++    out: &mut Poly,
++) {
++    find(planes, lanes, g, &mut work.cells);
+     join(&work.cells, &mut work.sets);
+     look_up(&work.sets, w, &mut work.entry);
+-    let low = compare_low(&work.planes, lanes, g, &work.entry);
+-    let (below, tie) = compare_high(&work.planes, lanes, g, &work.entry, low);
++    let low = compare_low(planes, lanes, g, &work.entry);
++    let (below, tie) = compare_high(planes, lanes, g, &work.entry, low);
+     work.ties.count(tie[0]);
+     work.ties.count(tie[1]);
+     work.ties.count(tie[2]);
+     work.ties.count(tie[3]);
+-    let sign = read(&work.planes, 8 * lanes + g, 1);
++    let sign = read(planes, 8 * lanes + g, 1);
+     let mut y = [ZERO; 24];
+-    magnitude(&work.planes, lanes, g, &work.entry, below, sign, w.levels, &mut y);
++    magnitude(planes, lanes, g, &work.entry, below, sign, w.levels, &mut y);
+     // Flipping the bits and adding 2^j negates mag 2^j.
+     let mut x = [ZERO; 24];
+     x[w.levels] = sign;
+-    climb(&work.planes, w, p, step, &mut x);
++    climb(planes, w, p, step, &mut x);
+     add(&mut y, &x);
+     add(&mut y, &constant(w.offset));
+     write(&y, out);
+@@ -385,49 +367,81 @@
+ }
+ 
+ /// The polynomials of one part, whose lanes start at g and whose ladder bits start at plane p.
+-fn part(work: &mut Work, w: &Width, lanes: usize, g: usize, p: usize, out: &mut [Poly]) {
++fn part(work: &mut Work, planes: &Planes, w: &Width, lanes: usize, g: usize, p: usize, out: &mut [Poly]) {
+     let step = 4 * out.len();
+     for k in 0..out.len() {
+-        four_lanes(work, w, lanes, g + 4 * k, p + 4 * k, step, &mut out[k]);
++        four_lanes(work, planes, w, lanes, g + 4 * k, p + 4 * k, step, &mut out[k]);
+     }
+ }
+ 
+-/// Writes both parts from the blocks of 64 strings, and says whether the draw failed.
+-pub(crate) fn sample(w1: &Width, w2: &Width, blocks: &[Block], one: &mut [Poly], two: &mut [Poly]) -> bool {
++/// The bit planes, on the heap and wiped when dropped.
++struct Laid(Vec<u64>);
++impl Drop for Laid {
++    fn drop(&mut self) {
++        self.0.zeroize();
++    }
++}
++/// Makes the planes in place from blocks that fill gives one at a time, so that the blocks are never stored beside
++/// them. It goes through the first block of each string, then the second, so that it works on 8 KiB at a time.
++fn lay_from(per: usize, fill: &mut dyn FnMut(usize, &mut Block)) -> Laid {
++    let mut laid = Laid(vec![0; PLANES]);
++    let mut block = [0; 136];
++    for b in 0..per {
++        for i in 0..64 {
++            fill(per * i + b, &mut block);
++            for w in 0..17 {
++                laid.0[64 * (17 * b + w) + i] = word(&block, 8 * w);
++            }
++        }
++        for w in 17 * b..17 * (b + 1) {
++            transpose((&mut laid.0[64 * w..64 * w + 64]).try_into().unwrap());
++        }
++    }
++    block.zeroize();
++    laid
++}
++fn work() -> Work {
++    Work {
++        cells: [ZERO; 256],
++        sets: [[ZERO; 16]; 64],
++        entry: [ZERO; ENTRY_BITS],
++        ties: Ties { low: 0, high: 0, four: 0 },
++        fill: [0; 5],
++    }
++}
++/// As sample, with the blocks given one at a time. Its tables stay on the stack, which is inside the chip.
++pub(crate) fn sample_from(
++    w1: &Width,
++    w2: &Width,
++    fill: &mut dyn FnMut(usize, &mut Block),
++    one: &mut [Poly],
++    two: &mut [Poly],
++) -> bool {
+     ct::wiped!(STACK, {
+         let lanes = 4 * (one.len() + two.len());
+         let first = 48 * lanes + 177;
+-        let mut work = Box::new(Work {
+-            planes: [0; PLANES],
+-            cells: [ZERO; 256],
+-            sets: [[ZERO; 16]; 64],
+-            entry: [ZERO; ENTRY_BITS],
+-            ties: Ties { low: 0, high: 0, four: 0 },
+-            fill: [0; 5],
+-        });
+-        lay(blocks, lanes / 8, &mut work.planes);
+-        part(&mut work, w1, lanes, 0, first, one);
+-        part(&mut work, w2, lanes, 4 * one.len(), first + 4 * one.len() * w1.bits, two);
++        let laid = lay_from(lanes / 8, fill);
++        let planes: &Planes = laid.0[..].try_into().unwrap();
++        let mut work = work();
++        part(&mut work, planes, w1, lanes, 0, first, one);
++        part(&mut work, planes, w2, lanes, 4 * one.len(), first + 4 * one.len() * w1.bits, two);
+         work.ties.four != 0
+     })
+ }
+ 
++/// Writes both parts from the blocks of 64 strings, and says whether the draw failed.
++pub(crate) fn sample(w1: &Width, w2: &Width, blocks: &[Block], one: &mut [Poly], two: &mut [Poly]) -> bool {
++    sample_from(w1, w2, &mut |m, out| *out = blocks[m], one, two)
++}
++
+ /// Writes one part from words that are already bit planes, and says whether the draw failed.
+ pub(crate) fn sample_planes(w: &Width, words: &[u64], out: &mut [Poly]) -> bool {
+     ct::wiped!(STACK, {
+         let lanes = 4 * out.len();
+-        let mut work = Box::new(Work {
+-            planes: [0; PLANES],
+-            cells: [ZERO; 256],
+-            sets: [[ZERO; 16]; 64],
+-            entry: [ZERO; ENTRY_BITS],
+-            ties: Ties { low: 0, high: 0, four: 0 },
+-            fill: [0; 5],
+-        });
+-        for p in 0..words.len() {
+-            work.planes[p] = words[p];
+-        }
+-        part(&mut work, w, lanes, 0, 48 * lanes + 177, out);
++        let mut laid = Laid(vec![0; PLANES]);
++        laid.0[..words.len()].copy_from_slice(words);
++        let mut work = work();
++        part(&mut work, laid.0[..].try_into().unwrap(), w, lanes, 0, 48 * lanes + 177, out);
+         work.ties.four != 0
+     })
+ }
+--- a/threshold-mldsa/vendor/gauss/tests/freed.rs
++++ b/threshold-mldsa/vendor/gauss/tests/freed.rs
+@@ -4,8 +4,8 @@
+ use std::alloc::{GlobalAlloc, Layout, System};
+ use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+ 
+-/// The size of the working memory of a draw.
+-const WORK: usize = 8 * (7616 + 4 * (256 + 1024 + 104) + 8);
++/// The size of a draw's bit planes, its only working memory on the heap.
++const WORK: usize = 8 * 7616;
+ static SEEN: AtomicU64 = AtomicU64::new(0);
+ static LEFT: AtomicU64 = AtomicU64::new(0);
+ 
+@@ -17,7 +17,7 @@
+     }
+ 
+     unsafe fn dealloc(&self, old: *mut u8, layout: Layout) {
+-        if (layout.size(), layout.align()) == (WORK, 64) {
++        if (layout.size(), layout.align()) == (WORK, 8) {
+             let words = unsafe { std::slice::from_raw_parts(old.cast::<u64>(), WORK / 8) };
+             LEFT.fetch_or(words.iter().fold(0, |all, word| all | word), Relaxed);
+             SEEN.fetch_add(1, Relaxed);
+--- a/threshold-mldsa/vendor/rime/src/hash.rs
++++ b/threshold-mldsa/vendor/rime/src/hash.rs
+@@ -34,3 +34,15 @@
+     crate::wipe::noted::bytes(out.0.as_flattened());
+     out
+ }
++
++/// The blocks of f one at a time, for a reader that need not store them.
++pub(crate) fn each(key: &Key, purpose: u8, label: &Digest) -> impl Fn(usize, &mut Block) {
++    let keyed = Xof::kmac256(key, b"rime");
++    let mut input = [purpose; 69];
++    input[5..].copy_from_slice(label);
++    move |m, out| {
++        let mut input = input;
++        input[1..5].copy_from_slice(&(m as u32).to_le_bytes());
++        keyed.clone().with(&input).finish_kmac_xof().squeeze(out);
++    }
++}
+--- a/threshold-mldsa/vendor/rime/src/sample.rs
++++ b/threshold-mldsa/vendor/rime/src/sample.rs
+@@ -38,9 +38,9 @@
+     purpose: u8,
+     label: &Digest,
+ ) -> (Wiped<Pair>, bool) {
+-    let blocks = f(key, purpose, 0, shape.blocks(), label);
++    let blocks = crate::hash::each(key, purpose, label);
+     let mut out = zero(level);
+-    let good = shape.sample(&blocks.0, &mut out.0.one, &mut out.0.two);
++    let good = shape.sample_from(&mut |m, b| blocks(m, b), &mut out.0.one, &mut out.0.two);
+     let mask = black_box(i32::from(good).wrapping_neg());
+     keep(mask, &mut out.0.one);
+     keep(mask, &mut out.0.two);

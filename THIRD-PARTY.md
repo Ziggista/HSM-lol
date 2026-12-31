@@ -11,6 +11,7 @@ Keep these notices with any copy you pass on, including firmware images and boar
 | [rp2350sim](https://github.com/akhenakh/rp2350sim), commit `1587281` | `mldsa-firmware/emulator/rp2350sim-smartcard.patch`, `containers/emulator/rp2350sim-container.patch` | [Apache-2.0](licenses/rp2350sim-Apache-2.0.txt) |
 | [OpenBao](https://github.com/openbao/openbao) 2.7.4 and its [go-kms-wrapping](https://github.com/openbao/go-kms-wrapping) `kms/pkcs11` 2.3.0 | `openbao/patches/`. The patches are changes to MPL files, so they are under the MPL too, not this project's MIT License | [MPL-2.0](licenses/openbao-MPL-2.0.txt) |
 | PKCS#11 3.2 header from [pkcs11-headers](https://github.com/latchset/pkcs11-headers) | Inside `openbao/patches/go-kms-wrapping.patch` | Public domain |
+| `gauss` and `rime` from [crypto-notes](https://github.com/anthropics/crypto-notes), commit `a9d52cd`, © 2026 Anthropic PBC | `hsm-board-v6/sealed-pages/signer.patch` holds changes to them, with some of their lines. The rest is fetched from the branch below | MIT or CC0-1.0, your choice. Texts beside the code on that branch |
 
 ## Only on other branches
 
