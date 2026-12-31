@@ -1,0 +1,18 @@
+# A PKCS#11 3.2 token in software, for testing only. Not an HSM.
+[package]
+name = "test-token"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+cryptoki-sys = "0.5"
+getrandom = "0.3"
+ml-dsa = "0.1"
+ml-kem = "0.3"
+
+[workspace]
