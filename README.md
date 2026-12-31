@@ -21,6 +21,7 @@ A home-built hardware security module on the RP2350/RP2354A, with ML-DSA-65 cert
 | [hsm-tools/](hsm-tools/) | Scripts that made board version 3 |
 | [mldsa-firmware/](mldsa-firmware/) | Firmware images, patch, certificate tool and emulator changes |
 | [containers/](containers/) | Two emulated HSMs in Docker, one as a CA and one for other software through PKCS#11. No hardware needed |
+| [openbao/](openbao/) | Patch for OpenBao, a CA server, to use the HSM's ML-DSA-87 and ML-KEM-1024 keys |
 | [w72-firmware/](w72-firmware/) | How version 4's W72 firmware works. A README only; the code is on a branch, below |
 | [bitcoin-multisig/](bitcoin-multisig/) | Plan and first test for Bitcoin multisig signing (PSBT), as a separate firmware build |
 | [pqc-chips-at-distributors.md](pqc-chips-at-distributors.md) | Survey of post-quantum chips you can buy |
