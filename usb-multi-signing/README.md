@@ -70,7 +70,7 @@ Every board is a separate smart-card reader, and our PKCS#11 driver already give
 | How many | Windows [stops at 10 readers](https://support.microsoft.com/en-us/kb/3144446). Linux has long [stopped at 16](https://ludovicrousseau.blogspot.com/2021/03/a-lot-of-readers-connected-to-computer.html), and [newer versions raise that to 255](https://lists.infradead.org/pipermail/pcsclite-muscle/2026-May/001585.html). Both are plenty for 5 signers |
 | Slot numbers | **They can change** when boards are plugged in a different order. Never use "slot 0" to mean a certain signer |
 | Serial number | Each board has its own from its chip. The driver finds it in the reader's name, which is how Linux shows it. If the name has none, every board reports `0`. I expect that on Windows |
-| `mldsa-ca.py` | Always uses the first reader. With two boards plugged in, it may talk to the wrong one |
+| `mldsa-ca.py` | Picks a board by serial number, and stops if several are plugged in and none is named ([PR 17](https://github.com/ziggista/hsm-lol/pull/17), after this study). On Windows it goes by reader name instead |
 
 **The right name for a signer is its public identity key,** which the threshold method already has. The PC should ask each board for it and match that against the group. Ports, slot numbers and even serial numbers are only hints, because a false device can copy them.
 
@@ -96,7 +96,7 @@ Every board is a separate smart-card reader, and our PKCS#11 driver already give
 
 | Where | Needed | For |
 | --- | --- | --- |
-| PC tool | Choose a board by serial number, and refuse to guess when several are plugged in | Any use of a hub, even without threshold signing |
+| PC tool | Choose a board by serial number, and refuse to guess when several are plugged in. **Done for `mldsa-ca.py`** | Any use of a hub, even without threshold signing |
 | PKCS#11 driver | Ask the board for its serial number instead of reading it from the reader's name | The same, mainly on Windows |
 | Firmware | Commands to make a group key and to sign, with long messages sent in pieces | Threshold signing |
 | Firmware | Store the share, count every signing session in storage before answering, and wipe a half-done one on unplug or reset | Threshold signing |
@@ -109,7 +109,7 @@ The biggest unknown is space: about 9 KB is little for all the firmware rows. Le
 ## Recommendation
 
 1. **When the boards arrive,** plug them straight into the PC. Buy a powered 7-port hub with switches if you run out of ports. It is useful for testing several boards whatever happens with threshold signing.
-2. **First code change, if you want one:** let the PC tool choose a board by serial number. It is small and avoids mistakes such as wiping or signing with the wrong board.
+2. **First code change, now done:** the certificate tool chooses a board by serial number ([PR 17](https://github.com/ziggista/hsm-lol/pull/17)). It avoids mistakes such as signing with the wrong board.
 3. **Before any threshold firmware,** try the idea with no hardware: three emulated boards and the PC program, passing messages in 4 KB pieces.
 4. **Wait before trusting it.** NIST expects the full threshold proposals in March 2027, and the method may change.
 5. **For a real 2 of 3,** use three boxes, three places and three computers, not one hub.
