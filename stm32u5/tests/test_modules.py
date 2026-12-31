@@ -112,15 +112,15 @@ def test_piv():
         answer = d.ok(0x00, 0x87, ref, 0x9B, bytes([0x7C, len(body)]) + body)
         assert answer[4:] == cipher.encryptor().update(challenge)
         made = d.ok(0x00, 0x47, 0, 0x9A, bytes.fromhex("AC03800114"))
+        # P-256, in another slot.
+        assert d.send(0x00, 0x47, 0, 0x9C, bytes.fromhex("AC03800111"))[1] == (0x9000 if OLD else 0x6A81)
         public = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP384R1(), find(made, b"\x86"))
         d.ok(0x00, 0x20, 0, 0x80, b"123456\xff\xff")
         digest = hashlib.sha384(b"module test").digest()
         got = d.ok(0x00, 0x87, 0x14, 0x9A, b"\x7c\x34\x82\x00\x81\x30" + digest)
         public.verify(find(got, b"\x82"), digest, ec.ECDSA(HASH))
         got = report(d)
-        assert got["piv"] & HAS_DATA and not got["deprecated"] & HAS_DATA
-        d.ok(0x00, 0xA4, 4, 0, PIV)
-        assert (d.send(0x00, 0x47, 0, 0x9A, bytes.fromhex("AC03800111"))[1] == 0x9000) == OLD
+        assert got["piv"] & HAS_DATA and bool(got["deprecated"] & HAS_DATA) == OLD
         clean(d)
 
 
