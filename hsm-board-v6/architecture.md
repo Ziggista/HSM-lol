@@ -1,6 +1,6 @@
 # HSM board family 6: architecture
 
-Version 0.1, 31 December 2026. **A design on paper, for review. Nothing is drawn, ported, ordered or tested on this chip.**
+Version 0.1, 31 December 2026. **A design on paper, for review. Nothing is ported, ordered or tested on this chip.** The board has since been [drawn](README.md), which corrected a few figures here.
 
 Family 6 is ["Large" rev C](../hsm-board-v5c/README.md) with a new main chip, ST's STM32H7S3V8T6, and 8 MB of outside working memory. It keeps every feature in the ["Large" specification](../product/large-spec.md). Family 5a carries on unchanged beside it.
 
