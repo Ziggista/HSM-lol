@@ -7,8 +7,8 @@ for f in kids(b,'footprint'):
     r={p[1]:p[2] for p in kids(f,'property')}['Reference']; J[r]=len([p for p in kids(f,'pad') if p[1]])
 key=lambda r:(re.sub(r'\d','',r),int(re.sub(r'\D','',r)))
 fit=sorted((r for r in P if P[r][9]),key=key); assert set(fit)==set(pos),set(fit)^set(pos)
-# KiCad angle to JLCPCB library angle, carried over from version 5. U1, U7, U8, U9, U10, D3 to D7, Y2 and Y1 must be checked in the preview.
-JR={u:270 for u in('U2','U3','U4','U5','U6','U7','U8','U9','U10')}; JO={'J1':(-1.57,0)}
+# KiCad angle to JLCPCB library angle, set from JLCPCB's own preview. U6 couldn't be shown there, because the chip has to be bought first.
+JR={**{u:270 for u in('U1','U2','U3','U4','U5','U6','U8','D4')},**{u:180 for u in('U9','U10','D3','D5','D6','D7')}}; JO={'J1':(-1.57,0)}
 g={}
 for r in fit: g.setdefault((P[r][4],P[r][3],P[r][2].split(':')[1]),[]).append(r)
 with open(f'{o}/bom-jlcpcb.csv','w',newline='') as h:
