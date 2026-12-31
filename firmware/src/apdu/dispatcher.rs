@@ -219,6 +219,12 @@ impl Dispatcher {
         };
     }
 
+    /// The secure chip keeps this device's PINs.
+    #[cfg(feature = "mldsa")]
+    pub fn chip_bound(&self) -> bool {
+        self.sc_hsm.state.chip_bound()
+    }
+
     /// Return the total number of entries in SC-HSM's key_index (keys and
     /// files), clamped to u8.  The display counts user keys only
     /// ([`Self::display_snapshot`]).

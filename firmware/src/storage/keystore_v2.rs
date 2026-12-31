@@ -319,6 +319,12 @@ impl<F: StoreFlash, B: CounterFlash, L: RetryCounterBackend> FlashKeyStoreV2<F, 
         Some(h)
     }
 
+    /// Write-protect the external copies, or let them be written again.
+    /// After the second, a scrub brings them up to date.
+    pub fn lock_copies(&mut self, on: bool) {
+        self.store.flash_mut().lock_copies(on);
+    }
+
     /// Hooks for core1 (SD-card boards).
     pub fn set_hooks(&mut self, hooks: Hooks) {
         self.hooks = Some(hooks);

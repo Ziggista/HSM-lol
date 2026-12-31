@@ -15,7 +15,10 @@ pub const IMAGE_PAGES: u32 = 103;
 pub const STAGING: u32 = IMAGE + IMAGE_PAGES;
 /// Binding ring, PIN counters, RSA key pool, tag log.
 pub const STORE: u32 = STAGING + IMAGE_PAGES;
-/// The key store, all in bank 2.  (Page 256 is spare.)
+/// Says that a wipe was confirmed and isn't finished (the firmware's
+/// `port::zeroise`); blank in normal use.
+pub const WIPE: u32 = 256;
+/// The key store, the rest of bank 2.
 pub const KEYSTORE: u32 = 257;
 pub const END: u32 = 512;
 
