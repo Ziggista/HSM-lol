@@ -191,6 +191,8 @@ snow = { version = "0.10", default-features = false }
 
 [dev-dependencies]
 pico2hsm-u5boot = { path = "../u5boot", features = ["model"] }
+# The mock secure chip and the update tests sign with it, also without `mldsa`.
+pico2hsm-pqc = { path = "../pqc" }
 hex = { version = "0.4" }
 # Display preview images (host render harness only).
 png = { version = "0.17" }

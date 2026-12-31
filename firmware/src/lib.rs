@@ -50,7 +50,6 @@ pub mod protocol;
 /// RSA key pool: idle-time pre-generation, rotation and issue (`rsa`).
 #[cfg(feature = "rsa")]
 pub mod rsa_pool;
-#[cfg(feature = "mldsa")]
 pub mod secure_chip;
 pub mod security;
 pub mod serial_debug;
