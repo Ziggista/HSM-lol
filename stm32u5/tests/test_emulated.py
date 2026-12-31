@@ -108,7 +108,7 @@ MODULES = os.environ.get("HSM_MODULES", "rsa").split("+")
 
 @pytest.mark.parametrize("algorithm", [MLDSA, MLDSA65, MLKEM768, MLKEM1024, P256, P384, K256, RSA2048])
 def test_keys_sign_and_survive_a_restart(algorithm):
-    if (algorithm == RSA2048 and "rsa" not in MODULES) or (algorithm == K256 and "approved" in MODULES):
+    if (algorithm == RSA2048 and "rsa" not in MODULES) or (algorithm in (P256, K256) and "deprecated" not in MODULES):
         pytest.skip("not in this build; test_modules.py checks that it is refused")
     with ready() as d:
         public = generate(d, 1, algorithm)
@@ -132,10 +132,10 @@ def test_self_tests_pass_and_the_image_is_signed():
 
 def test_a_session_ends_with_the_plug():
     with ready() as d:
-        generate(d, 1, P256)
+        generate(d, 1, P384)
         d.replug()
         d.select()
-        assert d.send(0x80, 0x68, 1, P256, bytes(32))[1] == 0x6982
+        assert d.send(0x80, 0x68, 1, P384, bytes(48))[1] == 0x6982
 
 
 def test_a_restart_loses_the_command_it_interrupts():
@@ -148,11 +148,11 @@ def test_a_restart_loses_the_command_it_interrupts():
 
 def test_nothing_is_signed_without_the_button():
     with ready() as d:
-        public = generate(d, 1, P256)
+        public = generate(d, 1, P384)
         d.button(0)
-        assert d.send(0x80, 0x68, 1, P256, bytes(32))[1] == 0x6600
+        assert d.send(0x80, 0x68, 1, P384, bytes(48))[1] == 0x6600
         d.button(1)
-        check(d, 1, P256, public)
+        check(d, 1, P384, public)
 
 
 def tries(d):
@@ -205,7 +205,7 @@ def test_a_power_cut_never_gives_a_pin_try_back():
 def test_a_power_cut_while_making_a_key_loses_nothing_else(part):
     """Cut in the middle of the 1st, 2nd, ... write of making a key."""
     with ready() as d:
-        old = generate(d, 1, P256)
+        old = generate(d, 1, P384)
         finished = 0
         for n in range(1 + part, 400, 4):
             d.cut_after(n)
@@ -215,7 +215,7 @@ def test_a_power_cut_while_making_a_key_loses_nothing_else(part):
                 d.cut_after(0)
             except Dead:
                 back(d)
-                check(d, 1, P256, old)
+                check(d, 1, P384, old)
                 if new:  # the cut hit the stock of RSA keys, written in the background
                     check(d, 2, P384, new)
                 continue
@@ -229,19 +229,19 @@ def test_a_power_cut_while_making_a_key_loses_nothing_else(part):
 @pytest.mark.parametrize("copy", [0, 1, 2])
 def test_one_lost_copy_costs_nothing(copy):
     with ready() as d:
-        keys = {k: generate(d, k, a) for k, a in ((1, MLDSA), (2, P256))}
+        keys = {k: generate(d, k, a) for k, a in ((1, MLDSA), (2, P384))}
         d.ask(b"D", bytes([copy]))
         d.restart()
         back(d)
         check(d, 1, MLDSA, keys[1])
-        check(d, 2, P256, keys[2])
+        check(d, 2, P384, keys[2])
         d.ok(0x80, 0x54, 0x48, 1)
         # Now another one: only a repaired store survives that.
         d.ask(b"D", bytes([(copy + 1) % 3]))
         d.restart()
         back(d)
         check(d, 1, MLDSA, keys[1])
-        check(d, 2, P256, keys[2])
+        check(d, 2, P384, keys[2])
 
 
 def test_a_key_moves_to_a_second_board_with_two_of_three_shares():
@@ -278,7 +278,7 @@ def keys():
     path = os.environ.get("U5_BOOT_KEY", "/mnt/project-files/keys-test-only/u5-boot-key0")
     if not os.path.exists(path + ".seed"):
         pytest.skip("U5_BOOT_KEY not set")
-    return image.load_key(path), (ec.generate_private_key(ec.SECP256R1()), mldsa.MLDSA87PrivateKey.generate())
+    return image.load_key(path), mldsa.MLDSA87PrivateKey.generate()
 
 
 def update(d, img, dropped=None):
@@ -301,21 +301,20 @@ def officer(d):
 def test_an_update_is_installed_and_never_undone(keys):
     good, foreign = keys
     with ready() as d:
-        public = generate(d, 1, P256)
+        public = generate(d, 1, P384)
         first = next(image.pieces(some_image(3, good)))
         assert d.raw(first)[1] == 0x6982, "the user PIN is not enough"
         officer(d)
         assert update(d, some_image(3, good)) == 0x9000 and d.version == 3
         # The loader refuses these by itself, whatever the firmware took in.
-        for img in (some_image(9, foreign), some_image(9, (good[0], foreign[1])),
-                    some_image(9, (foreign[0], good[1])), some_image(2, good)):
+        for img in (some_image(9, foreign), some_image(2, good)):
             officer(d)
             assert update(d, img) == 0x9000 and d.version == 3
         officer(d)
         assert update(d, some_image(4, good)) == 0x9000 and d.version == 4
         # The key store is where it was.
         back(d)
-        check(d, 1, P256, public)
+        check(d, 1, P384, public)
         clean(d)
 
 

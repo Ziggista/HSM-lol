@@ -8,7 +8,8 @@
     modules.py build OUT [--board v3] [--kind bench] [--only rsa+piv] [--jobs 4]
     modules.py test RESULTS.json [--only rsa+piv] [--jobs 4]
 
-`build` makes every allowed choice for every board (or only the ones named)
+`build` makes every allowed choice for every board (or only the ones named,
+which may have modules that are switched off, such as `deprecated`)
 and OUT/index.json, which the web picker (picker/) reads.  Two kinds:
 
     bench    runs on a new, open board, with a storage key anyone can look up:
@@ -16,12 +17,12 @@ and OUT/index.json, which the web picker (picker/) reads.  Two kinds:
     release  for a locked board; its owner signs it first
 
 `test` runs the unit tests and the emulated board's tests for every choice
-(about an hour; needs qemu-system-arm and pytest).
+and once with the switched-off modules in (about an hour; needs qemu-system-arm and pytest).
 
 `build` needs a clean checkout, `cryptography` 46+, arm-none-eabi-gcc, picotool
 (--picotool, PICOTOOL or the PATH; no signing needed) and two test keys that
 are kept out of git: HSM_RELEASE_SEED (32 bytes, signs the self-check) and
-HSM_U5_TEST_KEY (NAME of NAME.pem and NAME.seed, for version 5's bench images).
+HSM_U5_TEST_KEY (NAME of NAME.seed, for version 5's bench images).
 
 The list itself is firmware/modules.toml; docs/MODULES.md explains it.
 """
@@ -68,11 +69,12 @@ def problems(chosen, kind="release"):
     return out
 
 
-def choices(kind):
-    """Every allowed choice, in the order of modules.toml."""
+def choices(kind, off=False):
+    """Every allowed choice, in the order of modules.toml; `off`: also those
+    with modules that are switched off."""
     for n in range(len(OPTIONAL) + 1):
         for c in itertools.combinations(OPTIONAL, n):
-            if not problems(c, kind):
+            if not problems(c, kind) and (off or not any(MODULES[i].get("off") for i in c)):
                 yield c
 
 
@@ -135,6 +137,7 @@ def check():
     bad += [f"board {i}: no feature {b['feature']}" for i, b in BOARDS.items() if b["feature"] not in cargo]
     for i, p in PRESETS.items():
         bad += [f"preset {i}: {x}" for x in problems(p["modules"], "bench")]
+        bad += [f"preset {i}: {x} is switched off" for x in p["modules"] if MODULES[x].get("off")]
     if bad:
         sys.exit("\n".join(bad))
     print(f"{len(MODULES)} modules, {len(PRESETS)} presets: everything agrees")
@@ -280,7 +283,7 @@ def build(a):
     for w in wanted:
         if problems(w):
             sys.exit("; ".join(problems(w)))
-    jobs = [(b, k, c) for b in a.board or BOARDS for k in a.kind or KINDS for c in choices(k) if not wanted or c in wanted]
+    jobs = [(b, k, c) for b in a.board or BOARDS for k in a.kind or KINDS for c in choices(k, bool(wanted)) if not wanted or c in wanted]
     b = Builder(out, a.picotool)
     with concurrent.futures.ThreadPoolExecutor(a.jobs) as pool:
         builds = [f.result() for f in [pool.submit(b.one, *j) for j in jobs]]
@@ -349,7 +352,7 @@ def test(a):
     clean = not run(["git", "status", "--porcelain"], cwd=ROOT).strip()
     if not clean and os.environ.get("ALLOW_DIRTY") != "1":
         sys.exit("commit your changes first")
-    wanted = [ordered(s.split("+") if s != "base" else []) for s in a.only or []] or list(choices("release"))
+    wanted = [ordered(s.split("+") if s != "base" else []) for s in a.only or []] or [*choices("release"), max(choices("bench", True), key=len)]
     t = Tester()
     with concurrent.futures.ThreadPoolExecutor(a.jobs) as pool:
         results = list(pool.map(t.one, wanted))
@@ -364,7 +367,7 @@ def test(a):
 
 def list_all():
     for i, m in MODULES.items():
-        print(f"{i:12} {m['name']:26} {'always there' if m.get('always') else m['about']}")
+        print(f"{i:12} {m['name']:26} {'always there' if m.get('always') else 'switched off' if m.get('off') else m['about']}")
     print("\nPresets:", *(f"  {i:12} {p['name']}: {label(p['modules'])}" for i, p in PRESETS.items()), sep="\n")
     print("\nBoards:", *(f"  {i:12} {b['name']}, {b['chip']}" for i, b in BOARDS.items()), sep="\n")
 

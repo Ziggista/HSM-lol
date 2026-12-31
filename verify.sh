@@ -297,7 +297,7 @@ check_sign_verify() {
     local keygen_out
     keygen_out=$(timeout 30 env OPENSC_DEFAULT_READER="$READER0" \
         pkcs11-tool --login --pin "$PIN" \
-        --keypairgen --key-type EC:prime256v1 \
+        --keypairgen --key-type EC:secp384r1 \
         --id FE --label "verify-ephemeral" 2>&1) || true
 
     if ! echo "$keygen_out" | grep -qi "key pair generated"; then

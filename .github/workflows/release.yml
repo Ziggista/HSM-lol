@@ -114,7 +114,7 @@ jobs:
           # `cargo build --manifest-path firmware/Cargo.toml` runs inside a
           # Cargo workspace, cargo writes to the workspace's shared target/.
           ELF_SRC=target/thumbv8m.main-none-eabihf/release/pico2hsm
-          FEATURES="${BOARD},rsa,mldsa,applet-piv,applet-openpgp-curve25519"
+          FEATURES="${BOARD},rsa,mldsa,applet-piv,applet-openpgp"
           for VARIANT in prod dev; do
             if [ "$VARIANT" = prod ]; then
               BASE="pico2hsm-${BOARD}-unsigned"; EXTRA=""
@@ -208,7 +208,7 @@ jobs:
           cargo tree \
             --manifest-path firmware/Cargo.toml \
             --no-default-features \
-            --features pico2_4m,applet-piv,applet-openpgp-curve25519 \
+            --features pico2_4m,applet-piv,applet-openpgp \
             --target thumbv8m.main-none-eabihf \
             --prefix none \
             --format "{p} {l}" \
