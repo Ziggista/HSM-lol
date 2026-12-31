@@ -92,7 +92,7 @@ layout = "rp2354a_2m"
 
 [board.bench]
 steps = [
-  "Hold BOOT while you plug the board into USB. A drive called RP2350 appears.",
+  "Hold `USBDEV1` (the boot button) while you plug the board into USB. A drive called RP2350 appears.",
   "New board only: copy `1-flash-layout.uf2` to the drive. When the drive has gone, unplug the board and do the first step again.",
   "Copy `2-firmware.uf2` to the drive. The board restarts with the new firmware.",
   "Check it: `python3 tools/python/mldsa-ca.py modules`",
@@ -117,7 +117,7 @@ layout = "stm32u5a5"
 [board.bench]
 steps = [
   "New chip only: switch TrustZone on in STM32CubeProgrammer (option byte `TZEN=1`). A full erase takes it back.",
-  "Hold BOOT while you plug the board into USB, and connect with STM32CubeProgrammer over USB.",
+  "Hold `BOOT` while you plug the board into USB, and connect with STM32CubeProgrammer over USB.",
   "Write `firmware.bin` to address `0x08000000`, then unplug the board and plug it in again. The file also replaces the loader.",
   "Check it: `python3 tools/python/mldsa-ca.py modules`",
 ]
