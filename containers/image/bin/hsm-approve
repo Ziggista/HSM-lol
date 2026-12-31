@@ -1,0 +1,5 @@
+#!/bin/sh
+# Press APPROVE once, for the signature that waits or the next one, where
+# HSM_APPROVE=ask.
+[ "$HSM_APPROVE" = ask ] || { echo "HSM_APPROVE is not ask: every signature is approved already" >&2; exit 1; }
+touch /run/hsm/approve-once && echo "one signature approved"

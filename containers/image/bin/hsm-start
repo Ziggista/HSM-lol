@@ -1,0 +1,18 @@
+#!/bin/bash
+# Start the emulated board and the smart-card service; on the first start, set
+# the board up.  HSM_MODE is ca or pkcs11.
+set -eu
+umask 077
+: "${HSM_MODE:?ca or pkcs11}"
+[[ $HSM_MODE == ca || $HSM_MODE == pkcs11 ]] || { echo "HSM_MODE is ca or pkcs11" >&2; exit 2; }
+rm -f /run/pcscd/* /run/hsm/ready
+pcscd --foreground --disable-polkit &
+until [[ -S /run/pcscd/pcscd.comm ]]; do kill -0 $! || exit 1; sleep 0.1; done
+hsm-board &
+hsm-setup            # waits for the board
+[[ $HSM_MODE == ca ]] && ca setup
+touch /run/hsm/ready
+echo "ready: $HSM_MODE"
+wait -n              # the board and the service must both keep running
+echo "the board or the smart-card service stopped" >&2
+exit 1

@@ -1,0 +1,70 @@
+# Two emulated HSMs from one image: a CA, and a PKCS#11 token for other software.
+name: hsm
+
+x-hsm: &hsm
+  image: hsm-lab
+  build: .
+  network_mode: none          # nothing reaches an HSM over a network
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: ["/tmp:mode=1777", "/run/hsm:uid=10001,mode=0700"]
+  restart: unless-stopped
+  mem_limit: 512m
+  pids_limit: 200
+  healthcheck:
+    test: ["CMD", "test", "-e", "/run/hsm/ready"]
+    interval: 5s
+    start_period: 10m         # the first start makes the PINs and, in the CA, its keys
+
+services:
+  ca:
+    <<: *hsm
+    environment:
+      HSM_MODE: ca
+      HSM_APPROVE: ${CA_APPROVE:-auto}
+      CA_NAME: ${CA_NAME:-Lab}
+      # Written into every certificate: where its revocation list will be.
+      CA_URL: ${CA_URL:-http://pki.lab:8080}
+    volumes:
+      - ca-state:/state       # the CA's keys, PINs and records: back this up, share it with nobody
+      - ca-public:/public     # certificates and revocation lists
+    tmpfs: ["/tmp:mode=1777", "/run/hsm:uid=10001,mode=0700", "/run/pcscd:uid=10001,mode=0700"]
+
+  pkcs11:
+    <<: *hsm
+    environment:
+      HSM_MODE: pkcs11
+      HSM_APPROVE: ${PKCS11_APPROVE:-auto}
+    volumes:
+      - pkcs11-state:/state
+      - pkcs11-socket:/run/pcscd    # software that uses the HSM mounts this, and nothing else
+
+  # Software that uses the PKCS#11 HSM: docker compose run --rm -e PIN client
+  client:
+    <<: *hsm
+    profiles: [client]
+    restart: "no"
+    healthcheck: { disable: true }
+    entrypoint: ["tini", "--"]
+    command: bash
+    working_dir: /tmp
+    volumes:
+      - pkcs11-socket:/run/pcscd
+
+  # Serves the CA's certificates and revocation lists: docker compose --profile web up -d
+  web:
+    <<: *hsm
+    profiles: [web]
+    network_mode: bridge
+    healthcheck: { disable: true }
+    entrypoint: ["tini", "--", "python3", "-m", "http.server", "8080", "--directory", "/public"]
+    ports: ["127.0.0.1:8080:8080"]
+    volumes:
+      - ca-public:/public:ro
+
+volumes:
+  ca-state:
+  ca-public:
+  pkcs11-state:
+  pkcs11-socket:
