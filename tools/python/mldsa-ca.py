@@ -29,6 +29,8 @@
   mldsa-ca.py update-mode
   mldsa-ca.py boot-keys
   mldsa-ca.py retire-boot-key 0
+  mldsa-ca.py boards                                     (the boards plugged in, with serial numbers)
+  mldsa-ca.py --serial E66141040396962A status           (or HSM_SERIAL=...: this board and no other)
 
 New keys are ML-DSA-87 unless --algorithm says otherwise; keys of the W72
 signing chip are ML-DSA-65, the only one it has.  Keys that exist go on
@@ -55,6 +57,13 @@ or in person, not through the computer or mail that carried the file.
 in clear, for tests: whoever has T of the files can open every backup.  The
 approved-only firmware refuses to give out or take such shares.
 
+Several boards.  With more than one plugged in, the tool does nothing until
+told which: --serial, or HSM_SERIAL in the environment, with the number that
+`boards` shows.  It is the board's USB serial number, which Linux and macOS
+put in the reader's name.  Windows doesn't: there `boards` shows names only,
+--reader NAME takes one, and since Windows numbers the readers in the order
+it met them, check with one board plugged in which is which.
+
 A board with an APPROVE button waits for one press for every signature,
 decapsulation, backup and split.
 
@@ -66,6 +75,7 @@ import getpass
 import hashlib
 import pathlib
 import os
+import re
 import sys
 import typing
 
@@ -725,10 +735,78 @@ def refusals(transmit):
     return send
 
 
-def connect():
+def reader_serial(name):
+    """The board's USB serial number, where the system puts it in the reader's
+    name: pcsc-lite does, in brackets; Windows doesn't."""
+    m = re.search(r"\(([0-9A-Za-z]+)\)[^()]*$", name)
+    return m.group(1).upper() if m else None
+
+
+def describe(names):
+    return "\n".join(f"  {reader_serial(n) or 'no serial number shown':24}  {n}" for n in names)
+
+
+def find_boards(names, answers=lambda name: False):
+    """Which smart-card readers are HSM boards: those named so, or, where none
+    is (an emulator, a reader in between), those where `answers` finds one."""
+    return [n for n in names if "pico2hsm" in n.lower()] or [n for n in names if answers(n)]
+
+
+def choose(boards, serial=None, reader=None):
+    """The one board to talk to, never a guess: with several plugged in, a key
+    made, a signature or a setting would land on whichever came first."""
+    if not boards:
+        raise SystemExit("no HSM found: is it plugged in, and is the smart-card service running?")
+    if reader:
+        if reader not in boards:
+            raise SystemExit(f"no HSM at a reader named {reader!r}; found:\n{describe(boards)}")
+        return reader
+    if serial:
+        match = [n for n in boards if reader_serial(n) == serial.upper()]
+        if len(match) == 1:
+            return match[0]
+        if match:
+            raise SystemExit(f"{len(match)} boards show serial number {serial}: unplug all but one, "
+                             f"or give --reader NAME\n{describe(match)}")
+        if not any(reader_serial(n) for n in boards):
+            raise SystemExit("this system doesn't show serial numbers in reader names: give --reader NAME\n"
+                             + describe(boards))
+        raise SystemExit(f"no HSM with serial number {serial}; found:\n{describe(boards)}")
+    if len(boards) > 1:
+        raise SystemExit(f"{len(boards)} HSMs are plugged in, and I won't guess which you mean.  "
+                         f"Give --serial NUMBER (or --reader NAME):\n{describe(boards)}")
+    return boards[0]
+
+
+def readers():
+    """The names of the HSM boards at this computer's smart-card readers."""
+    from smartcard.System import readers as pcsc_readers
+
+    def answers(name):
+        try:
+            c = next(r for r in found if str(r) == name).createConnection()
+            c.connect()
+            try:
+                return c.transmit([0x00, 0xA4, 0x04, 0x00, len(AID), *AID, 0x00])[1:] == [0x90, 0x00]
+            finally:
+                c.disconnect()
+        except Exception:      # no card in it, or one in use
+            return False
+    found = pcsc_readers()
+    return find_boards([str(r) for r in found], answers)
+
+
+AID = bytes.fromhex("E82B0601040181C31F0201")     # SC-HSM
+
+
+def connect(serial=None, reader=None):
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from pico2hsm.device import Pico2HSM
-    dev = Pico2HSM()
+    boards = readers()
+    name = choose(boards, serial, reader)
+    if len(boards) > 1:
+        print(f"board: {reader_serial(name) or name}", file=sys.stderr)
+    dev = Pico2HSM(reader_name=name)
     dev.connect()
     dev.select_applet()
     return Hsm(refusals(dev.transmit))
@@ -771,10 +849,18 @@ def modules(r, want=None):
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
+    def which(p, **default):
+        p.add_argument("--serial", metavar="NUMBER", **default,
+                       help="the board with this serial number, as `boards` shows it (or set HSM_SERIAL)")
+        p.add_argument("--reader", metavar="NAME", **default,
+                       help="the board at this smart-card reader, where no serial number shows")
+    which(ap)
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    def cmd(name, *args, key=True):
+    def cmd(name, *args, key=True, board=True):
         p = sub.add_parser(name)
+        if board:
+            which(p, default=argparse.SUPPRESS)     # before or after the command
         if key:
             p.add_argument("--key", type=int, required=True, help="key reference, 1 to 251")
         for flags, kw in args:
@@ -810,20 +896,22 @@ def main():
     holder_key = ("--key", {"required": True, "help": "the holder's .key file"})
     share = ("--share", {"required": True})
     cmd("holder-key", ("--name", {"required": True, "help": "writes NAME.key and NAME.pub"}),
-        key=False)
+        key=False, board=False)
     cmd("split", ("--threshold", {"type": int, "default": 2}),
         ("--holder", {"action": "append", "default": [], "metavar": "PUB",
                       "help": "a holder's .pub file; once for each share"}),
         ("--shares", {"type": int, "help": "instead of --holder: this many shares in clear"}),
         ("--out-prefix", {"default": "share"}), key=False)
-    cmd("check", holder_key, share, ("--backup", {"action": "append", "default": []}), key=False)
+    cmd("check", holder_key, share, ("--backup", {"action": "append", "default": []}), key=False,
+        board=False)
     cmd("reseal", holder_key, share, ("--to", {"required": True, "help": "the board's key"}), out,
-        key=False)
+        key=False, board=False)
     cmd("restore", ("files", {"nargs": "*", "help": "shares in clear"}),
         ("--board-key", {"help": "write the board's key here, then ask for the shares"}), key=False)
     cmd("verify", ("files", {"nargs": "+"}),
-        ("--backup", {"action": "append", "default": []}), key=False)
+        ("--backup", {"action": "append", "default": []}), key=False, board=False)
     cmd("touch", ("state", {"choices": ("on", "off"), "help": "whether signing needs a press"}))
+    cmd("boards", key=False, board=False)
     cmd("status", key=False)
     cmd("modules", ("--want", {"metavar": "MODULES", "help": "the modules of the firmware you want to load, "
                                "such as rsa+piv, or base for none"}), key=False)
@@ -835,7 +923,17 @@ def main():
     cmd("retire-boot-key", ("slot", {"type": int, "choices": (0, 1)}), key=False)
     p = sub.add_parser("health", help="state of the three key store copies")
     p.add_argument("--check", action="store_true", help="check and repair every copy first (user PIN)")
+    which(p, default=argparse.SUPPRESS)
     a = ap.parse_args()
+    if a.serial and a.reader:
+        raise SystemExit("give --serial or --reader, not both")
+    chosen = {"serial": a.serial, "reader": a.reader}
+    if not (a.serial or a.reader) and os.environ.get("HSM_SERIAL"):
+        chosen["serial"] = os.environ["HSM_SERIAL"]
+    if a.cmd == "boards":
+        found = readers()
+        print(describe(found) if found else "no HSM found")
+        return
 
     pem = serialization.Encoding.PEM
     read = lambda path: open(path, "rb").read()
@@ -906,7 +1004,8 @@ def main():
               "or the chip breaks, the CA needs a new key and a new certificate.")
         if input("Make it there? [yes/no] ") != "yes":
             raise SystemExit("nothing done")
-    hsm = connect()
+    # Without a choice, `connect` takes the only board there is, or refuses.
+    hsm = connect(**chosen) if any(chosen.values()) else connect()
     if a.cmd == "signing-chip":
         if a.pair:
             if signing_chip(hsm.command(0x80, 0x54, 0x69, 0))[1]:

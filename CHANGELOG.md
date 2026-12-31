@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - DKEK shares can be sealed with P-384 and ML-KEM-1024. New holder keys are of
   this kind; the older ones still work.
 - `mldsa-ca.py decapsulate`, and `issue --public-key` for ML-KEM certificates.
+- `mldsa-ca.py --serial NUMBER` (or `HSM_SERIAL`) and `boards`, to choose one
+  of several boards by its USB serial number; `--reader NAME` where the system
+  shows none.
 - **Modules.** `firmware/modules.toml` lists the optional parts;
   `tools/modules.py` builds and tests every combination for the two custom
   boards, and `picker/` is a web page to choose and download one
@@ -52,6 +55,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its modules (`--no-default-features --features all-modules`).
 
 ### Fixed
+
+- `mldsa-ca.py` took the first smart-card reader it found, so with several
+  boards plugged in, or another card in front, a key, a signature or a setting
+  could land on the wrong one. It now takes only a board, and with more than one
+  it stops until told which.
 
 - `tools/sign-firmware.py` handles an ELF whose segments leave an address gap
   but no room for it in the file.
