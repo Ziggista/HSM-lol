@@ -237,7 +237,7 @@ All of these work over serial. Where the table says PIN or APPROVE, the box wait
 
 ## Cost for 8
 
-**About A$1,460 through JLCPCB or A$1,690 through PCBWay** for 8 boxes plus spares and the W72 daughter boards, with screens, shipping and GST, but no cases. The [README](README.md#price-for-8) has the breakdown.
+**About A$1,460 through JLCPCB or A$1,690 through PCBWay** for 8 boxes plus spares and the W72 daughter boards, with screens, shipping and GST, but no cases. The [README](README.md#price-8-boxes-plus-spares) has the breakdown.
 
 ## Order of work
 

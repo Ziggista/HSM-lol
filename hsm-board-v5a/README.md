@@ -10,7 +10,7 @@
 
 | Item | Needed | Ordered | Why |
 | --- | --- | --- | --- |
-| Main boards, fully assembled | 8 | **10** | Two complete spares. JLCPCB won't post loose spare chips, so whole boards are the simple spare |
+| Main boards, factory parts fitted | 8 | **10** | Two complete spares. JLCPCB won't post loose spare chips, so whole boards are the simple spare |
 | W72 daughter boards, bare | 8 | **15** | Bare boards cost cents |
 | W72 chips and small parts | 8 | **12** | Four spares for soldering slips and burn-outs |
 | Screens | 8 | **10** | One for each main board |
