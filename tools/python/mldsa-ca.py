@@ -556,6 +556,27 @@ def so_pin(text):
     raise SystemExit("the SO-PIN is 16 hex digits")
 
 
+PIN_PAD_SAYS = {0x6401: "cancelled on the box; no PIN attempt was used up",
+                0x6402: "the two new PINs differ; nothing was changed",
+                0x6408: "nobody typed a PIN on the box in time (are its switches 1 to 3 on?)"}
+
+
+def new_secret(what, check):
+    """A new PIN, typed twice on this computer."""
+    pin = check(getpass.getpass(f"New {what}: "))
+    if pin != check(getpass.getpass(f"New {what} again: ")):
+        raise SystemExit("they differ")
+    return pin
+
+
+def user_pin(text, keys_only=False):
+    if not 6 <= len(text) <= 16:
+        raise SystemExit("the user PIN has 6 to 16 characters")
+    if keys_only and set(text) - set("0123456789ABCDEF"):
+        raise SystemExit("the box has keys for 0 to 9 and A to F only: another PIN could never be typed there")
+    return text.encode()
+
+
 class Hsm:
     def __init__(self, transmit):
         self._transmit = transmit
@@ -575,14 +596,70 @@ class Hsm:
             raise SystemExit(f"wrong PIN, {sw & 15} attempts left")
         if sw == 0x6F10:
             raise SystemExit("no signing chip (W72) that works and is paired; try `signing-chip`")
+        if sw in PIN_PAD_SAYS:
+            raise SystemExit(PIN_PAD_SAYS[sw])
         if sw == 0x6400:
             raise SystemExit("the secure chip did not answer; no PIN attempt was used up by this")
         if sw != 0x9000:
             raise SystemExit(f"device refused INS {ins:02X} P1 {p1:02X}: {sw:04X}")
         return out
 
+    def pin_entry(self):
+        """Where it takes PINs from: "pc" (it has no keys), "box", or "either"."""
+        out, sw = self._transmit(bytes([0x80, 0x5C, 1, 0, 0, 0, 0]))
+        if sw != 0x9000 or out[:1] != b"\1":
+            return "pc"
+        return "either" if out[1] == 1 else "box"
+
+    def on_the_box(self, what, cla, ins, p1, p2, more=b""):
+        """A command whose PINs are typed on the box."""
+        print(f"{what} on the box", file=sys.stderr)
+        self.command(0x80, 0x5C, 0, 0, bytes([cla, ins, p1, p2]) + more)
+
+    def set_up(self, tries=3, dkek_shares=None):
+        tlv = lambda t, v: bytes([t, len(v)]) + v
+        more = tlv(0x80, b"\0\1") + tlv(0x91, bytes([tries]))
+        if dkek_shares is not None:
+            more += tlv(0x92, bytes([dkek_shares]))
+        entry = self.pin_entry()
+        if entry == "box":
+            self.on_the_box("type the SO-PIN and a new user PIN", 0x80, 0x50, 0, 0, more)
+            return
+        so = new_secret("SO-PIN (16 hex digits; for a second set-up the present one)", so_pin)
+        user = new_secret("user PIN", lambda t: user_pin(t, entry == "either"))
+        self.command(0x80, 0x50, 0, 0, more + tlv(0x82, so) + tlv(0x81, user))
+
+    def new_user_pin(self):
+        """After the security officer's login."""
+        entry = self.pin_entry()
+        if entry == "box":
+            self.on_the_box("type the new user PIN", 0x00, 0x2C, 2, 0x81)
+        else:
+            self.command(0x00, 0x2C, 2, 0x81, new_secret("user PIN", lambda t: user_pin(t, entry == "either")))
+
+    def change_pin(self, security_officer):
+        ref = 0x88 if security_officer else 0x81
+        entry, who = self.pin_entry(), "SO-PIN" if security_officer else "user PIN"
+        if entry == "box":
+            self.on_the_box(f"type the old and the new {who}", 0x00, 0x24, 1, ref)
+            return
+        check = so_pin if security_officer else lambda t: user_pin(t, entry == "either")
+        # The old one may be from before the box had keys.
+        old = so_pin(getpass.getpass(f"Old {who}: ")) if security_officer else getpass.getpass(f"Old {who}: ").encode()
+        new = new_secret(who, check)
+        self.command(0x00, 0x24, 1, ref, bytes([0x80, len(old)]) + old + bytes([0x81, len(new)]) + new)
+
+    def take_pins_from(self, where):
+        if self.pin_entry() == "pc":
+            raise SystemExit("this box has no keys: its PINs always come from the computer")
+        print("press APPROVE on the device", file=sys.stderr)
+        self.command(0x80, 0x5C, 2, int(where == "pc"))
+
     def login(self, security_officer=False):
         who = "SO-PIN" if security_officer else "User PIN"
+        if self.pin_entry() == "box":
+            self.on_the_box(f"type the {who}", 0x00, 0x20, 0x00, 0x88 if security_officer else 0x81)
+            return
         pin = getpass.getpass(f"{who}: ")
         pin = so_pin(pin) if security_officer else pin.encode()
         self.command(0x00, 0x20, 0x00, 0x88 if security_officer else 0x81, pin)
@@ -830,6 +907,14 @@ def main():
     cmd("signing-chip", ("--pair", {"action": "store_true",
                                     "help": "tie this board and its W72 together, once and for good"}),
         key=False)
+    cmd("set-up", ("--tries", {"type": int, "default": 3, "choices": range(1, 16), "metavar": "1-15",
+                                "help": "wrong user PINs until it is blocked (default 3)"}),
+        ("--dkek-shares", {"type": int, "help": "for backups in the SmartCard-HSM's way"}),
+        ("--pins-from", {"choices": ("box", "pc"), "help": "for a box with keys: only those (as it comes), "
+                         "or the computer too, which OpenBao needs"}), key=False)
+    cmd("new-user-pin", key=False)
+    cmd("change-pin", ("--so", {"action": "store_true", "help": "the SO-PIN"}), key=False)
+    cmd("pins-from", ("where", {"choices": ("box", "pc")}), key=False)
     cmd("update-mode", key=False)
     cmd("boot-keys", key=False)
     cmd("retire-boot-key", ("slot", {"type": int, "choices": (0, 1)}), key=False)
@@ -960,6 +1045,29 @@ def main():
         print(text)
         if not good:
             raise SystemExit("needs attention: make a backup now")
+        return
+    if a.cmd == "set-up":
+        print("A set-up wipes every key of the HSM applet, for good (not PIV's and OpenPGP's).")
+        if input("Go on? [yes/no] ") != "yes":
+            raise SystemExit("nothing done")
+        if a.pins_from:
+            hsm.take_pins_from(a.pins_from)
+        hsm.set_up(a.tries, a.dkek_shares)
+        print("set up")
+        return
+    if a.cmd == "change-pin":
+        hsm.change_pin(a.so)
+        print("changed")
+        return
+    if a.cmd in ("new-user-pin", "pins-from"):
+        hsm.login(True)
+        if a.cmd == "new-user-pin":
+            hsm.new_user_pin()
+            print("changed")
+        else:
+            hsm.take_pins_from(a.where)
+            print("from now on PINs come from " + ("the box's keys only" if a.where == "box" else
+                  "the computer too: a program there can read them.  Unplug the box once"))
         return
     hsm.login(a.cmd in ("split", "restore", "touch", "update-mode", "retire-boot-key"))
     if a.cmd == "keygen":

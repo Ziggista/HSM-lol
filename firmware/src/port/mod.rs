@@ -10,6 +10,7 @@
 //! - `run`: start-up, the command loop and the USB side (`cfg(port)`);
 //! - `panel`, `screen`, `zeroise`: a front panel, and the wipe that is
 //!   started there (host-tested);
+//! - `keypad`, `pin_pad`: PINs typed on the front panel (host-tested);
 //! - `update`: a new image over USB, for the loader to install (host-tested).
 //!
 //! One processor core instead of two.  What ran on the RP2350's core1 runs
@@ -18,7 +19,9 @@
 //! mailboxes, the stall detector) means "thread mode" here.
 
 pub mod flash;
+pub mod keypad;
 pub mod panel;
+pub mod pin_pad;
 #[cfg(port)]
 pub mod run;
 pub mod screen;

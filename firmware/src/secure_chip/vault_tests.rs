@@ -19,7 +19,7 @@ const NEW_SO: &[u8] = b"11223344";
 
 /// A chip the test keeps a hand on.  `.1`: calls it still answers.
 #[derive(Clone, Default)]
-struct Shared(Arc<Mutex<(mock::Mock, usize, u32)>>);
+pub(crate) struct Shared(Arc<Mutex<(mock::Mock, usize, u32, usize)>>);
 
 impl Shared {
     fn ask<R>(
@@ -30,7 +30,7 @@ impl Shared {
         c.1 = c.1.checked_sub(1).ok_or(ChipError::Link)?;
         f(&mut c.0)
     }
-    fn silent(&self, yes: bool) {
+    pub(crate) fn silent(&self, yes: bool) {
         self.answers(if yes { 0 } else { usize::MAX });
     }
     fn answers(&self, calls: usize) {
@@ -40,7 +40,11 @@ impl Shared {
     fn taken_over(&self) -> u32 {
         self.0.lock().unwrap().2
     }
-    fn fitted() -> Self {
+    /// PINs stored in it so far.
+    pub(crate) fn seals(&self) -> usize {
+        self.0.lock().unwrap().3
+    }
+    pub(crate) fn fitted() -> Self {
         let c = Self::default();
         c.silent(false);
         vault::install(Box::leak(Box::new(c.clone())), Zeroizing::new([3; 32]));
@@ -66,6 +70,7 @@ impl SecureChip for Shared {
         n: u8,
         s: &[u8; 32],
     ) -> Result<(), ChipError> {
+        self.0.lock().unwrap().3 += 1;
         self.ask(|c| c.seal(g, p, n, s))
     }
     fn open(&mut self, g: Gate, p: &[u8; PIN_KEY_LEN]) -> Result<Secret, ChipError> {
@@ -96,7 +101,7 @@ impl Device {
         me.replug();
         me
     }
-    fn blank() -> Box<Dispatcher> {
+    pub(crate) fn blank() -> Box<Dispatcher> {
         let mut b = Box::new(core::mem::MaybeUninit::<Dispatcher>::uninit());
         Dispatcher::init_in_place(&mut b);
         // SAFETY: just initialised.
