@@ -53,29 +53,30 @@ def usb_c(p):
     shell=shell.union(join(legs).cut(slot(ow,oh,f-1,bk+1)))
     inner=slot(ow-.02,oh-.02,bk-p['back_wall']-1.2,bk-p['back_wall'])
     tongue=cbox(p['tongue_width'],p['tongue_length'],z-p['tongue_thickness']/2,z+p['tongue_thickness']/2,0,bk-p['back_wall']-1.2-p['tongue_length']/2)
-    base=cbox(w-2,2.2,.0,b+.3,0,bk-1.3).cut(shell); pegs=join([cyl(p['peg_diameter'],-p['peg_depth'],b+.2,s*p['peg_spacing']/2,p['peg_y']) for s in(-1,1)])
+    base=cbox(w-2,2.2,.0,b+.3,0,bk-1.3).cut(shell).cut(cbox(w,2,-1,.12,0,bk+.7)); pegs=join([cyl(p['peg_diameter'],-p['peg_depth'],b+.2,s*p['peg_spacing']/2,p['peg_y']) for s in(-1,1)])
     ty=bk-p['back_wall']-1.2; con=[]
     for i in range(12):
         x=(i-5.5)*.5
         for s in(-1,1): con.append(cbox(.25,3.4,z+s*p['tongue_thickness']/2-.02,z+s*p['tongue_thickness']/2+.02,x,ty-2.2))
-    pins=[cbox(q[1],p['pin_length'],0,.12,q[0],p['pin_y']) for q in p['pins_x_w']]
+    pins=[cbox(p['tail_width'],p['tail_out']+.3,0,.12,q*x,bk+(p['tail_out']-.3)/2) for x in p['tails_x'] for q in(-1,1)]
     return [('shell',shell,METAL),('insulator',join([inner,tongue,base,pegs]),DARK),('contacts',join(con+pins),GOLD)]
 
 def tact(p):
-    w,t,k=p['body'],p['body_height'],p['corner']; body=cbox(w,w,p['standoff'],t).edges('|Z').chamfer(k)
-    cover=cbox(w-.5,w-.5,t,t+p['cover']).edges('|Z').chamfer(k)
-    btn=cyl(p['button_diameter'],t+p['cover'],p['height']); leads=join([cbox((p['lead_span']-w)/2+.4,p['lead_width'],0,p['lead_thickness'],sx*(p['lead_span']/2-((p['lead_span']-w)/2+.4)/2),sy*p['lead_y']) for sx in(-1,1) for sy in(-1,1)])
-    return [('body',body.cut(leads),BLACK),('cover',cover,METAL),('button',btn,BRASS),('leads',leads,METAL)]
+    w,c=p['body'],p['corner']; h1,h2=p['base_height'],p['step_height']; e=(p['lead_span']-w)/2+.04   # the foot is flat outside the body only
+    base=cbox(w,w,.03,.35).edges('|Z').chamfer(c); cover=cbox(w,w,.35,h1).edges('|Z').chamfer(c).union(cbox(p['step_width'],p['step_width'],h1,h2).edges('|Z').chamfer(p['step_corner']))
+    leads=join([cbox(e,p['lead_width'],0,p['lead_thickness'],a*(p['lead_span']-e)/2,b*p['lead_y']) for a in(-1,1) for b in(-1,1)])
+    return [('base',base.cut(leads),BLACK),('cover',cover,METAL),('button',cyl(p['button_diameter'],h2,p['height']),BRASS),('leads',leads,METAL)]
 
 def oled(p):
     """Module only. Origin: header pin 1, underside of the module's board. Pins point down."""
     w,h,t=p['board_width'],p['board_height'],p['board_thickness']; x0,y1=-p['pin1_from_left'],p['pins_from_top']; y0=y1-h
     b=box(x0,y0,0,x0+w,y1,t); ix,iy=p['hole_inset']; hx,hy=p['hole_spacing']; H=[(x0+ix+i*hx,y1-iy-j*hy) for i in(0,1) for j in(0,1)]
     for c in H: b=b.cut(cyl(p['hole_diameter'],-1,9,*c))
+    nw,nh=p['notch']; b=b.cut(box(x0+(w-nw)/2,y0-1,-1,x0+(w+nw)/2,y0+nh,9))   # room for the glass's flat cable
     P=[i*2.54 for i in range(4)]
     for x in P: b=b.cut(cyl(1,-1,9,x))
     rings=join([cyl(p['hole_pad_diameter'],t,t+.03,*c).cut(cyl(p['hole_diameter'],0,9,*c)) for c in H]+[cyl(1.7,t,t+.35,x) for x in P])
-    pins=join([cbox(.64,.64,-p['header_plastic']-p['pin_length'],t+.9,x) for x in P]); hdr=box(-1.27,-1.27,-p['header_plastic'],8.89,1.27,0).cut(pins)
+    pins=join([cbox(.64,.64,-p['header_plastic']-p['pin_length'],t+p['pin_front'],x) for x in P]); hdr=box(-1.27,-1.27,-p['header_plastic'],8.89,1.27,0).cut(pins)
     gx=x0+(w-p['glass_width'])/2; gy=y1-p['glass_from_top']; g=box(gx,gy-p['glass_height'],t,gx+p['glass_width'],gy,t+p['glass_thickness'])
     ax=x0+(w-p['active_width'])/2; ay=y1-p['active_from_top']; z=t+p['glass_thickness']; a=box(ax,ay-p['active_height'],z-.02,ax+p['active_width'],ay,z+.005)
     return [('board',b.cut(pins),BLUE),('metal',rings.cut(pins),METAL),('pins',pins,GOLD),('header',hdr,DARK),('glass',g.cut(a),GLASS),('active_area',a,LIT)]
@@ -101,12 +102,10 @@ def keycap(p):
 
 def hotswap(p):
     """Origin: switch centre. Sits under the board: z = 0 is the board's lower face, the body hangs below. Contacts at (-3.81, 2.54) and (2.54, 5.08)."""
-    t=p['height']; (ax,ay),(bx,by)=(-3.81,2.54),(2.54,5.08); wa,wb=p['width_a'],p['width_b']; x0,x1=p['body_x']
-    a=box(x0,ay-wa/2,-t,ax+wa/2+1.2,ay+wa/2,0); c=box(ax+.5,by-wb/2,-t,x1,by+wb/2,0)
-    m=join([a,c]+[cyl(p['boss_diameter'],-t,p['boss_height'],*q) for q in((ax,ay),(bx,by))])
-    m=m.cut(join([cyl(1.7,-t-1,9,*q) for q in((ax,ay),(bx,by))])); tw=p['tab_width']
-    tabs=join([box(p['tab_x'][0],ay-tw/2,-t*.7,x0,ay+tw/2,0),box(x1,by-tw/2,-t*.7,p['tab_x'][1],by+tw/2,0)])
-    return [('body',m,BLACK),('tabs',tabs,METAL)]
+    t=p['height']; C=((-3.81,2.54),(2.54,5.08)); (x0,x1),(y0,y1)=p['body_x'],p['body_y']; tw=p['tab_width']
+    body=join([box(x0,y0,-t,x1,y0+p['low_part'],0),box(p['step_x'],y0,-t,x1,y1,0)]+[cyl(p['boss_diameter'],-t,p['boss_height'],*q) for q in C]).cut(join([cbox(1.2,.6,-t-1,9,*q) for q in C]))
+    ca,cb=C; tabs=join([box(p['tab_x'][0],ca[1]-tw/2,-p['contact_height'],x0,ca[1]+tw/2,0),box(x1,cb[1]-tw/2,-p['contact_height'],p['tab_x'][1],cb[1]+tw/2,0)])
+    return [('body',body,BLACK),('tabs',tabs,METAL)]
 
 def build(name):
     p=D[name]; a=cq.Assembly(name=name)

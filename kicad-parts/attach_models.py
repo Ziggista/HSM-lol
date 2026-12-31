@@ -9,7 +9,6 @@ M='${HSM_PARTS_3D}/'
 # footprint name: (keep the footprint's own model?, [(model, offset, rotation)])
 MAP={
  'USB_C_Receptacle_HRO_TYPE-C-31-M-12':(0,[('USB_C_HRO_TYPE-C-31-M-12',(0,0,0),(0,0,0))]),
- 'USB_C_HRO_TYPE-C-31-M-12':(0,[('USB_C_HRO_TYPE-C-31-M-12',(0,0,0),(0,0,0))]),
  'SW_Push_1P1T_XKB_TS-1187A':(0,[('SW_XKB_TS-1187A-B-A-B',(0,0,0),(0,0,0))]),
  'L_Murata_DFE201610P':(0,[('L_Murata_DFE201612P',(0,0,0),(0,0,0))]),
  'NXP_SOT619-17_HVQFN48':(0,[('NXP_SOT619-17_HVQFN48',(0,0,0),(0,0,0))]),
