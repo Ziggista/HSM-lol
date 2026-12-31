@@ -900,3 +900,20 @@ fn a_device_lives_with_it() {
     // The current two secrets are there as well.
     assert_eq!(s[5..], (100_000 - 9 * OBJECT).to_be_bytes());
 }
+
+/// Zeroise, down to the frames on the bus.
+#[cfg(all(feature = "secure-chip", feature = "mldsa"))]
+#[test]
+fn a_wipe_deletes_the_sealed_secrets() {
+    use std::boxed::Box;
+    vault::install(Box::leak(Box::new(chip())), Zeroizing::new([3; 32]));
+    let free = || vault::status(true)[5..].to_vec();
+    let empty = free();
+    for gate in [Gate::User, Gate::SecurityOfficer] {
+        assert!(vault::seal(gate, b"648219", 3, &Secret::new([5; 32])).is_ok());
+    }
+    assert_ne!(free(), empty);
+    assert_eq!(vault::wipe(), Ok(()));
+    let r = vault::check_pin(Gate::User, b"648219", &vault::new_salt(true), &[0; 32]);
+    assert!(matches!(r, vault::Check::NoAnswer), "nothing to open");
+}

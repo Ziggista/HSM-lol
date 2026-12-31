@@ -11,6 +11,10 @@
 //!
 //! Button: GPIO 16 to ground.  Green light (three-copy board GPIO 17, Pico 2
 //! GPIO 25) blinks while waiting; the red one (GPIO 18) flashes on refusal.
+//!
+//! A board with a front panel (`port::panel`) also has a light beside the
+//! button: on exactly while a press would approve something.  And while its
+//! ZEROISE ARM switch is on, nothing can be approved.
 
 #[cfg(all(
     feature = "approve-button",
@@ -53,7 +57,12 @@ pub struct Press {
 }
 
 impl Press {
-    const STABLE: u8 = 5;
+    pub const STABLE: u8 = 5;
+
+    /// The button has been seen released, so a press would count now.
+    pub fn live(&self) -> bool {
+        self.armed
+    }
 
     /// One sample; `true` once the button has been pressed.
     pub fn sample(&mut self, down: bool) -> bool {
@@ -81,7 +90,13 @@ fn pressed() -> bool {
     let end = Instant::now() + Duration::from_secs(TIMEOUT_S);
     let mut press = Press::default();
     let mut tick = 0u32;
+    hw::ask();
     let approved = loop {
+        // Before the button is looked at: a hold meant for the wipe must
+        // not approve this.
+        if hw::zeroise_armed() {
+            break false;
+        }
         if press.sample(!hw::button_high()) {
             break true;
         }
@@ -91,11 +106,14 @@ fn pressed() -> bool {
             break false;
         }
         hw::set(hw::GREEN, tick / 25 % 2 == 0); // 4 Hz
+        hw::live(press.live());
         tick += 1;
         WATCHDOG_HEARTBEAT.fetch_add(1, Relaxed);
         block_for(Duration::from_millis(5));
     };
+    hw::live(false);
     hw::set(hw::GREEN, true);
+    hw::answered(approved);
     if !approved {
         let before = hw::is_on(hw::RED);
         for i in 0..6 {
@@ -133,6 +151,14 @@ mod hw {
     #[cfg(not(feature = "mirror"))]
     pub const RED: u32 = GREEN;
 
+    // No front panel on these boards.
+    pub fn ask() {}
+    pub fn answered(_: bool) {}
+    pub fn live(_: bool) {}
+    pub fn zeroise_armed() -> bool {
+        false
+    }
+
     pub fn button_high() -> bool {
         SIO.gpio_in(0).read() & BUTTON != 0
     }
@@ -154,6 +180,13 @@ mod hw {
     pub const GREEN: Light = Light::Green;
     pub const RED: Light = Light::Red;
 
+    pub use crate::port::panel::{approve_light as live, armed as zeroise_armed, ask};
+
+    pub fn answered(approved: bool) {
+        use crate::port::{panel, screen::lines};
+        let word = if approved { "Approved" } else { "NOT approved" };
+        panel::show(&lines([word, "", "", ""]));
+    }
     pub fn button_high() -> bool {
         !chip().button_down()
     }

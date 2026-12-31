@@ -20,6 +20,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`docs/MODULES.md`). EXTRAS `6B` and `mldsa-ca.py modules` say what a board
   has, and warn before an update that puts stored keys out of reach.
 
+- **"Large" rev C board** (`stm32u5/app`, feature `large`): text screen, lights
+  beside both APPROVE buttons that are on only while a press would count, a backup
+  lock switch, and **zeroise**: a switch, then APPROVE held for 10 seconds, wipes
+  the keys in the main chip, both backup chips and the SE052F (`docs/STM32U5.md`).
+  Never run on a real board.
+
 ### Changed
 
 - **What NIST lists as deprecated is switched off**: every curve but P-384 and

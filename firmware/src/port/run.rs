@@ -11,6 +11,7 @@
 //! missing is the hand-over of flash work between two cores.
 
 use super::flash::{PageFlash, Region};
+use super::{panel, screen, zeroise};
 use crate::apdu::dispatcher::Dispatcher;
 use crate::mailbox::{Mailbox, Taken};
 use crate::security::key_management::KeyObject;
@@ -73,6 +74,8 @@ pub struct Parts {
     pub chip_a: Wires,
     pub chip_b: Wires,
     pub secure_chip: ChipWires,
+    /// A big memory chip that the firmware doesn't use, for the wipe.
+    pub bulk: Option<&'static mut (dyn zeroise::Bulk + Send)>,
     /// What the storage key is made from: a value only this chip can
     /// compute (once locked).  `None`: the hardware failed.
     pub hardware_key: Option<Zeroizing<[u8; 32]>>,
@@ -135,6 +138,7 @@ fn open_store(
         defmt::panic!("storage: the tag log cannot be written");
     };
     use crate::storage::store_v2::StoreFlash as _;
+    mirrored.lock_copies(panel::switches().is_some_and(|s| s.backup_lock));
     if mirrored.scrub_step(0, u32::MAX).is_err() {
         defmt::error!("storage: the check of the copies failed");
     }
@@ -187,6 +191,7 @@ fn boot_health(ks_ok: bool, key_present: bool, store: &BoardKeyStore) -> u8 {
 }
 
 pub struct Device {
+    flash: &'static dyn PageFlash,
     dispatcher: &'static mut Dispatcher,
     store: &'static mut BoardKeyStore,
 }
@@ -231,6 +236,9 @@ pub fn boot(parts: Parts) -> Device {
             pin_secret,
         );
     }
+    if let Some(job) = zeroise::requested(parts.flash) {
+        wipe_and_restart(job, parts.flash, parts.chip_a, parts.chip_b, parts.bulk);
+    }
     let (ks, r) = open_store(parts.flash, parts.chip_a, parts.chip_b, key);
     let whole = ks.health().is_some_and(|h| h.whole());
     chip().light(Light::Red, r.is_err() || !whole);
@@ -248,7 +256,224 @@ pub fn boot(parts: Parts) -> Device {
     dispatcher.set_boot_health(boot_health(r.is_ok(), key_present, store));
     dispatcher.note_session(crate::SESSION_EPOCH.load(SeqCst));
     crate::display_snapshot::publish(&dispatcher.display_snapshot());
-    Device { dispatcher, store }
+    Device {
+        flash: parts.flash,
+        dispatcher,
+        store,
+    }
+}
+
+// ─── Zeroise ─────────────────────────────────────────────────────────────────
+
+/// Overwrite the unused part of the stack, where the start before this one
+/// may have left keys.  (Statics and the heap are zeroed at every start.)
+#[inline(never)]
+fn clear_stack() {
+    extern "C" {
+        static _stack_end: u8;
+    }
+    let mut at = core::ptr::addr_of!(_stack_end) as u32;
+    let here = cortex_m::register::msp::read() - 256;
+    while at < here {
+        // SAFETY: free stack below this function's frame.
+        unsafe { (at as *mut u32).write_volatile(0) };
+        at += 4;
+    }
+}
+
+/// Carry a confirmed wipe through, before anything else has started.
+#[inline(never)]
+fn wipe_and_restart(
+    job: zeroise::Job,
+    flash: &'static dyn PageFlash,
+    a: Wires,
+    b: Wires,
+    mut bulk: Option<&'static mut (dyn zeroise::Bulk + Send)>,
+) -> ! {
+    use super::{chip, Light};
+    let pause = || {
+        watchdog::progress();
+        embassy_time::block_for(Duration::from_millis(5));
+    };
+    defmt::warn!("zeroise: wiping");
+    panel::approve_light(false);
+    clear_stack();
+    let (mut a, mut b) = (M95p(a), M95p(b));
+    loop {
+        let report = zeroise::wipe(
+            job,
+            &mut zeroise::Targets {
+                flash,
+                a: &mut a,
+                b: &mut b,
+                // Its link needs random numbers, and without them the chip
+                // would restart here for ever instead of saying so.
+                secure_chip: &mut || {
+                    crate::crypto::rng::reseed().is_ok()
+                        && crate::secure_chip::vault::wipe().is_ok()
+                },
+                bulk: bulk.as_mut().map(|b| &mut **b as &mut dyn zeroise::Bulk),
+            },
+            &mut |lines| {
+                watchdog::progress();
+                chip().light(Light::Red, Instant::now().as_millis() % 500 < 250);
+                panel::show(lines);
+            },
+        );
+        let done = report.complete() && zeroise::finish(flash);
+        defmt::warn!("zeroise: {}", defmt::Debug2Format(&report));
+        chip().light(Light::Red, !done);
+        chip().light(Light::Green, done);
+        if done {
+            let w72_on = panel::switches().is_some_and(|s| s.w72_on);
+            let text = report.text(w72_on);
+            while panel::armed() {
+                panel::show(&text);
+                pause();
+            }
+            chip().reset();
+        }
+        // Another try for a press; or whoever holds the box takes the power
+        // away, and the next start tries again.
+        let text = if report.complete() {
+            screen::lines([
+                "WIPE NOT DONE",
+                "Keys are gone,",
+                "mark is not.",
+                "APPROVE: retry",
+            ])
+        } else {
+            report.text(false)
+        };
+        let mut press = crate::presence::Press::default();
+        while !press.sample(chip().button_down()) {
+            panel::show(&text);
+            panel::approve_light(press.live());
+            pause();
+        }
+        panel::approve_light(false);
+    }
+}
+
+/// The front panel between commands.
+struct Front {
+    flash: &'static dyn PageFlash,
+    arming: zeroise::Arming,
+    next_look: Instant,
+    /// The backup lock as last acted on.
+    lock: Option<bool>,
+    /// What the screen says, and since when.
+    said: screen::Lines,
+    since: Instant,
+}
+
+/// The screen goes dark when nothing has changed for this long.
+const SCREEN_ON: Duration = Duration::from_secs(300);
+
+impl Front {
+    fn new(flash: &'static dyn PageFlash) -> Self {
+        Front {
+            flash,
+            arming: zeroise::Arming::default(),
+            next_look: Instant::now(),
+            lock: panel::switches().map(|s| s.backup_lock),
+            said: screen::Lines::default(),
+            since: Instant::now(),
+        }
+    }
+
+    /// Look at the switches.  `true`: zeroise is armed, so come back within
+    /// milliseconds.
+    fn look(&mut self, store: &mut BoardKeyStore, dispatcher: &mut Dispatcher) -> bool {
+        if !panel::fitted() || (Instant::now() < self.next_look) {
+            return false;
+        }
+        if panel::armed() {
+            self.arm(dispatcher);
+            return true;
+        }
+        self.arming
+            .step(Instant::now().as_millis(), false, false, false);
+        self.next_look = Instant::now() + Duration::from_millis(100);
+        // Off, should an earlier "off" not have got through.
+        panel::approve_light(false);
+        if let Some(s) = panel::switches() {
+            if self.lock != Some(s.backup_lock) {
+                self.lock = Some(s.backup_lock);
+                store.lock_copies(s.backup_lock);
+                if !s.backup_lock && Store(store).scrub().is_err() {
+                    defmt::error!("storage: the check of the copies failed");
+                }
+            }
+        }
+        self.status(store);
+        false
+    }
+
+    fn arm(&mut self, dispatcher: &mut Dispatcher) {
+        use zeroise::Step;
+        let locked = panel::switches().is_some_and(|s| s.backup_lock);
+        let down = super::chip().button_down();
+        let step = self
+            .arming
+            .step(Instant::now().as_millis(), true, locked, down);
+        panel::approve_light(match step {
+            Step::Armed(live) => live,
+            // Blinking: something is happening.
+            Step::Counting(_) => Instant::now().as_millis() % 250 < 125,
+            _ => false,
+        });
+        panel::show(&zeroise::text(step));
+        self.said = screen::Lines::default();
+        watchdog::progress();
+        if step != Step::Go {
+            embassy_time::block_for(Duration::from_millis(5));
+            return;
+        }
+        let job = zeroise::Job {
+            secure_chip: dispatcher.chip_bound() || crate::secure_chip::vault::answered(),
+        };
+        // This drops every key in use.
+        dispatcher.clear_session();
+        dispatcher.reset_in_place();
+        if zeroise::request(self.flash, job) {
+            super::chip().reset();
+        }
+    }
+
+    fn status(&mut self, store: &BoardKeyStore) {
+        use super::{chip, Light};
+        let broken = crate::crypto::selftest::failed();
+        let up = store.status() == StoreStatus::Up;
+        let health = store.health().unwrap_or_default();
+        chip().light(Light::Red, !up || !health.whole() || broken);
+        let locked = self.lock == Some(true);
+        let copies = match (health.chip_ok, locked) {
+            ([true, true], _) => "",
+            (_, true) => "Backups behind",
+            ([false, true], _) => "Backup A fault",
+            ([true, false], _) => "Backup B fault",
+            _ => "Backups fault",
+        };
+        let lines = screen::lines([
+            match (broken, up) {
+                (true, _) => "SELF-TEST FAILED",
+                (_, false) => "KEY STORE FAULT",
+                _ => "HSM ready",
+            },
+            copies,
+            if locked { "Backups locked" } else { "" },
+            "",
+        ]);
+        if lines != self.said {
+            (self.said, self.since) = (lines.clone(), Instant::now());
+        }
+        if self.since.elapsed() < SCREEN_ON {
+            panel::show(&lines);
+        } else {
+            panel::show(&screen::Lines::default());
+        }
+    }
 }
 
 // ─── Thread mode: commands ───────────────────────────────────────────────────
@@ -360,11 +585,19 @@ fn pool_slice(store: &mut BoardKeyStore) -> bool {
     act == crate::rsa_pool::Activity::Worked
 }
 
-fn next_apdu(store: &mut BoardKeyStore) -> Taken<'static, 4096> {
-    let _ = &store;
+fn next_apdu(
+    store: &mut BoardKeyStore,
+    dispatcher: &mut Dispatcher,
+    front: &mut Front,
+) -> Taken<'static, 4096> {
     loop {
+        // First, so that a busy host can't keep a person from wiping.
+        let armed = front.look(store, dispatcher);
         if let Some(apdu) = APDU_BOX.try_take() {
             return apdu;
+        }
+        if armed {
+            continue;
         }
         #[cfg(feature = "rsa")]
         if pool_slice(store) {
@@ -405,7 +638,11 @@ impl Device {
     /// Run commands for good.  [`feeder`] must be running.
     pub fn serve(self) -> ! {
         use crate::display_snapshot::publish;
-        let Device { dispatcher, store } = self;
+        let Device {
+            flash,
+            dispatcher,
+            store,
+        } = self;
         STARTING.store(false, SeqCst);
 
         // On any failure here every command is refused (`selftest::failed`).
@@ -419,9 +656,10 @@ impl Device {
         meet_chip();
 
         let mut session = crate::SESSION_EPOCH.load(SeqCst);
+        let mut front = Front::new(flash);
         loop {
             crumb(0x0210_0000);
-            let apdu = next_apdu(store);
+            let apdu = next_apdu(store, dispatcher, &mut front);
             crumb(0x0211_0000 | u32::from(apdu.get(1).copied().unwrap_or(0)));
             // Authentication ends with the session it was made in, and a
             // command belongs to the session it was *sent* in.
@@ -448,6 +686,15 @@ impl Device {
                 drop(apdu);
                 fill_response(|out| {
                     let _ = out.extend_from_slice(&[0x6F, 0x00]);
+                });
+                answer();
+                continue;
+            }
+            if panel::armed() {
+                // "Conditions of use not satisfied": a wipe is being set off.
+                drop(apdu);
+                fill_response(|out| {
+                    let _ = out.extend_from_slice(&[0x69, 0x85]);
                 });
                 answer();
                 continue;

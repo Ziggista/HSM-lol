@@ -12,7 +12,7 @@ The same firmware on ST's STM32U5A5RJT6Q (Cortex-M33 at 160 MHz, 2,496 KB of RAM
 | `u5boot/` | The loader's decisions: image format, install, rollback log. No hardware, tested on a PC |
 | `stm32u5/hw` | Registers that the loader and the firmware both use |
 | `stm32u5/loader` | The first-stage loader (60 KB of its 64 KB, 22 KB of it the ML-DSA-87 check) |
-| `stm32u5/app` | The firmware for the board: pins, clocks, USB (655 KB of its 824 KB) |
+| `stm32u5/app` | The firmware for the board, or for ["Large" rev C](#large-rev-c): pins, clocks, USB (655 KB of its 824 KB) |
 | `stm32u5/emu`, `stm32u5/tests` | The firmware in QEMU, and the tests that drive it |
 | `stm32u5/threshold` | Measures whether threshold signing fits; not part of the firmware |
 | `stm32u5/image.py` | Makes, signs and checks images |
@@ -55,7 +55,7 @@ Red light instead of a start: one blink = no good image, two = too old, three = 
 | 10–112 | Installed image, 824 KB | Running |
 | 113–215 | Waiting image, 824 KB | Written by an update |
 | 216–255 | PIN counters, binding, RSA key pool, tag log | |
-| 256 | Spare | |
+| 256 | Mark of a wipe that isn't finished | Blank |
 | 257–511 | Key store, copy C | Copies A and B are in the M95P08 chips |
 
 The flash takes 16 bytes at a time, once per erase, and a write cut short makes those bytes unreadable for good. `port/flash.rs` puts one 4 KB store sector in each 8 KB page and uses the other half for bytes that the store writes again.
@@ -100,6 +100,48 @@ A locked chip also watches the case switch (PC13 to ground = open), its supply, 
 
 High speed (480 Mbit/s), smart-card reader and log port as on the other boards. The firmware offers 512-byte packets only, which a port or hub limited to 12 Mbit/s can't use. embassy-usb has no way to describe both.
 
+## "Large" rev C
+
+```sh
+cargo build --release -p hsm-u5 --features large
+```
+
+The same firmware with this board's pins, in `app/src/large.rs`. **Don't load the version 5 build on it, or this one on version 5:** two wires of the 64 MB flash are version 5's lights.
+
+### The screen and the APPROVE lights
+
+The screen says what waits for a press, such as `Sign`, `Key 1`, `ML-DSA`. The lights beside both `APPROVE` buttons are on exactly while a press would count. They stay dark if the button was already held down when the request came, until it is let go. They go out when the request is approved, refused or times out.
+
+### Zeroise
+
+1. Turn DIP switch 5 on. The screen says `ZEROISE ARMED` and the lights come on. From here every command is refused with `6985`, and a request that was waiting for a press is refused.
+2. Hold `APPROVE` for 10 seconds. The screen counts down. Let go, or turn the switch off, and nothing has happened.
+3. The board restarts and wipes: key store, PIN counters, binding, RSA key stock and all of both backup chips, then the secrets in the SE052F. It reads everything back. The 64 MB flash is checked too, and erased if it isn't blank, which can take 17 minutes. This firmware stores nothing there yet.
+4. At `ALL KEYS WIPED`, turn switch 5 off. The board starts as a new one.
+
+- **Pulling the plug doesn't stop it.** A mark in flash makes every start carry on until all of it is gone. There is no USB until then.
+- **It never says "wiped" while a copy is left.** It says `WIPE NOT DONE` and names what is left: `Main`, `A`, `B` or `SE052F`. `APPROVE` tries again. If a memory chip is dead for good, the board stays like this until the chip is replaced, because nobody can say what is still on it.
+- **With the backup lock on (switch 8), the countdown doesn't start.** The screen says to turn it off. If it goes on later, the wipe ends in `WIPE NOT DONE`.
+- **The W72 isn't wiped**, because this firmware can't talk to it yet. If it has power, the last screen says `W72 NOT wiped`.
+- The firmware itself stays, and so does an update that waits. Neither is secret.
+- A long command, such as making an RSA-4096 key, has to end before the switch is noticed.
+- It works without a screen too. The lights blink during the countdown. Then red blinks during the wipe, steady red means not done, and steady green means done.
+
+### Backup lock
+
+Turn DIP switch 8 on at any time. The firmware then sets both chips' write protection, and the switch holds it: nothing can be written or erased there until the switch is off. Keys made meanwhile are only on the main chip, and the screen says `Backups behind`, with the red light. Turning it off brings both chips up to date within seconds.
+
+### What this board has that the firmware doesn't use yet
+
+| Part | State |
+| --- | --- |
+| 64 MB flash | Checked and erased by a wipe. No keys are stored there |
+| 20 keys | Not read, so no PIN entry at the box |
+| `SERIAL USB` port | No command line, no certificate export |
+| W72 | No link to it, not even a wipe |
+| Clock and coin cell | Not set or read |
+| Debug lights, switch 7 | Stay dark, not read |
+
 ## Size, and threshold signing
 
 The slot takes a program of up to 842,752 bytes. The firmware with every module is about 655,000, and both signatures take 7,232. With one threshold ML-DSA signer's code linked in, about 27 KB was left before ML-DSA-87 and ML-KEM came in; now it is about 9 KB (added up, not built). That build has no commands, share storage or prompts for threshold signing yet.
@@ -126,7 +168,9 @@ Both fetch the threshold code from its own branch. `ram` checks every answer aga
 | USB on this chip | No | No | No |
 | Flash, SAES, noise source, tamper, SPI, I2C, clocks, power | No | No: made-up stand-ins | No |
 | Option bytes, hiding the loader, the jump to the image | No | No | No |
-| Screen and NEXT button | No driver for this board | | |
+| Zeroise, APPROVE lights, backup lock | Yes: hold, mark, power cuts, locked and dead chips, SE052F model | Yes, with a stand-in for the panel | No |
+| "Large" rev C: its pins, light chip, screen, 64 MB flash | Screen text only | No | No |
+| Version 5's screen and NEXT button | No driver | | |
 
 First on a bench chip, in this order: start with `TZEN=1` and blink; clocks and USB; a flash write cut short really gives a failed read and not a crash; noise source and SAES; both memory chips; SE052F; the loader's hiding with protection level 0; then one chip taken through every lock.
 
