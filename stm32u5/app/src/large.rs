@@ -25,6 +25,8 @@ use embassy_time::{block_for, Duration, Instant};
 use pico2hsm_firmware::port::panel::{self, Panel, Switches};
 use pico2hsm_firmware::port::screen::{self, Lines};
 use pico2hsm_firmware::port::zeroise::Bulk;
+use pico2hsm_firmware::port::{flash::PAGE, marker};
+use pico2hsm_u5boot::map;
 use static_cell::StaticCell;
 
 pub struct Pins {
@@ -76,8 +78,10 @@ struct Front {
     rows: [Flex<'static>; 4],
     columns: [Flex<'static>; 3],
     i2c: I2c<'static, Blocking, i2c::Master>,
-    /// The light chip took this, at that time.
-    light: Option<(bool, Instant)>,
+    /// What is wrong, for the debug lights.
+    errors: u8,
+    /// The light chip took this APPROVE light and debug lights, at that time.
+    light: Option<(bool, u8, Instant)>,
     shown: Option<Lines>,
     /// Don't ask a screen that isn't there before this.
     next_try: Instant,
@@ -85,7 +89,8 @@ struct Front {
 
 const EXPANDER: u8 = 0x20;
 const SCREENS: [u8; 2] = [0x3C, 0x3D];
-/// Light chip, second port: the only leg of it that is an output.
+/// Light chip, second port: the only leg of it that is an output.  All of
+/// the first port are: the debug lights.
 const APPROVE: u8 = 0x10;
 
 impl Front {
@@ -125,18 +130,25 @@ impl Panel for Front {
 
     fn approve_light(&mut self, on: bool) -> bool {
         // Told again every second, in case the chip lost it.
-        if self
-            .light
-            .is_some_and(|(is, at)| is == on && at.elapsed() < Duration::from_secs(1))
-        {
+        if self.light.is_some_and(|(is, errors, at)| {
+            is == on && errors == self.errors && at.elapsed() < Duration::from_secs(1)
+        }) {
             return true;
         }
-        // The level first, then the direction.  The debug lights stay
-        // inputs, and so dark.
+        // The level first, then the direction.  The debug lights are
+        // on when low.
+        let image = (hw_u5::flash::BASE + map::IMAGE * PAGE) as *const u8;
+        // SAFETY: the installed image's header, in flash and page-aligned.
+        let debug = !unsafe { marker::stamp(self.errors, image) };
         let level = if on { 0xFF } else { !APPROVE };
-        let ok = self.registers(2, [0xFF, level]) && self.registers(6, [0xFF, !APPROVE]);
-        self.light = ok.then(|| (on, Instant::now()));
+        let ok = self.registers(2, [debug, level]) && self.registers(6, [0, !APPROVE]);
+        self.light = ok.then(|| (on, self.errors, Instant::now()));
         ok
+    }
+
+    fn errors(&mut self, errors: u8) {
+        // Goes out with the APPROVE light, which is told again all the time.
+        self.errors = errors;
     }
 
     fn show(&mut self, lines: &Lines) {
@@ -240,6 +252,7 @@ pub fn init(p: Pins) -> &'static mut (dyn Bulk + Send) {
         rows: p.rows.map(key),
         columns: p.columns.map(key),
         i2c: I2c::new_blocking(p.i2c, p.scl, p.sda, c),
+        errors: 0,
         light: None,
         shown: None,
         next_try: Instant::MIN,

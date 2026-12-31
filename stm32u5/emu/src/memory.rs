@@ -5,6 +5,7 @@
 use pico2hsm_core::error::StorageError;
 use pico2hsm_firmware::storage::mirror::SpiPort;
 use pico2hsm_u5boot::flash::{PageFlash, PAGE, QUAD};
+use pico2hsm_u5boot::map;
 
 const FLASH: usize = 0x8000_0000;
 const FLASH_LEN: usize = 4 << 20;
@@ -89,6 +90,11 @@ fn cut() -> bool {
 
 fn power_off() -> ! {
     cortex_m::peripheral::SCB::sys_reset()
+}
+
+/// Where the loader leaves the image; the emulator runs its own code.
+pub fn installed_image() -> *const u8 {
+    (FLASH + (map::IMAGE * PAGE) as usize) as *const u8
 }
 
 pub struct RamFlash;

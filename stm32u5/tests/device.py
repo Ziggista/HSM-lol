@@ -126,6 +126,11 @@ class Device:
         lights = self.info()["lights"]
         return bool(lights & 4), bool(lights & 8)
 
+    def debug_lights(self):
+        """Lights 0 to 7, once the firmware has looked again."""
+        time.sleep(0.5)
+        return self.info()["lights"] >> 8
+
     def left(self):
         """Bytes that aren't blank: main chip, backups A and B, big flash."""
         return struct.unpack("<4I", self.ask(b"L"))

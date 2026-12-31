@@ -18,6 +18,8 @@
 //! mailboxes, the stall detector) means "thread mode" here.
 
 pub mod flash;
+#[cfg(port)]
+pub mod marker;
 pub mod panel;
 #[cfg(port)]
 pub mod run;
