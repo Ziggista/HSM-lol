@@ -246,7 +246,7 @@ The aim is 2 of 3 first, with up to 5 boxes. It stays out of the normal build un
 | --- | --- | --- |
 | The program | 643,276 bytes | 551,116 bytes |
 | Free | 192,244 bytes | **284,404 bytes** |
-| Free with one threshold signer's code added | about 10 KB | **102,320 bytes, about 100 KB** |
+| Free with one threshold signer's code added | about 10 KB, by subtraction | **102,320 bytes, about 100 KB** |
 
 - **What saved it:** the P-256 and secp256k1 code 51,976 bytes, one SHA-2 version in place of two 29,208, and its compact form 10,976.
 - **Still to come out of the 100 KB:** the commands, screens and share storage for threshold signing. None of them is written.
