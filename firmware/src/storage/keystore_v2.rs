@@ -1671,9 +1671,9 @@ pub(crate) mod tests {
             "the store refused at {extra}, geometry allows {room}"
         );
         if cap < g::SC_HSM_KEY_REFS {
-            // A capped board: cap + 1 keys (3 objects more) would not fit.
+            // A capped board: cap + 1 keys (3 objects more) would not fit
+            // beside the reserve.  (`extra` can reach 3: see above.)
             assert!(room < g::OBJECTS_PER_KEY);
-            assert!(extra < g::OBJECTS_PER_KEY);
         }
         let (mut ks, r) = Dev::of(&mut ks).boot();
         r.unwrap();

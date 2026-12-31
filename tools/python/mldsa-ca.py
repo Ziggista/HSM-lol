@@ -20,6 +20,7 @@
   mldsa-ca.py verify  share1.bin share3.bin --backup key1.wrapped
   mldsa-ca.py health  --check
   mldsa-ca.py status
+  mldsa-ca.py modules --want rsa+piv                     (before an update: would keys go out of reach?)
   mldsa-ca.py signing-chip
   mldsa-ca.py touch   --key 1 off
   mldsa-ca.py update-mode
@@ -634,6 +635,31 @@ def write(path, data, secret=False):
     print(f"wrote {path}")
 
 
+# The firmware's modules (firmware/modules.toml): code, id, name.
+MODULES = ((0x01, "mldsa", "ML-DSA-65"), (0x02, "rsa", "RSA"), (0x03, "piv", "PIV smart card"),
+           (0x04, "openpgp", "OpenPGP card"), (0x05, "curve25519", "Ed25519 and X25519"),
+           (0x10, "approved", "Approved algorithms only"))
+
+
+def modules(r, want=None):
+    """The device's modules as text; `want`: those of the firmware to come.
+    Returns the text and whether every stored key stays in reach."""
+    if len(r) < 3 or r[0] != 1 or len(r) % 2 == 0:
+        raise SystemExit("unknown form of the module report: get a newer version of this tool")
+    flags, lines, lost = dict(zip(r[1::2], r[2::2])), [], []
+    names = {code: (i, name) for code, i, name in MODULES}
+    for code, f in flags.items():
+        i, name = names.get(code, (f"{code:02x}", f"module {code:02X}, not known to this tool"))
+        there = bool(f & 1) if want is None else i in want or i == "mldsa"
+        lines.append(f"{'yes' if f & 1 else 'no ':3}  {name}{', in use' if f & 2 else ''}")
+        if f & 2 and not there:
+            lost.append(name)
+    if lost:
+        lines.append(f"\n{'This' if want is None else 'That'} firmware can't use what is stored for: {', '.join(lost)}.\n"
+                     "It stays on the device, and works again with a firmware that has the module.")
+    return "\n".join(lines), not lost
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -685,6 +711,8 @@ def main():
         ("--backup", {"action": "append", "default": []}), key=False)
     cmd("touch", ("state", {"choices": ("on", "off"), "help": "whether signing needs a press"}))
     cmd("status", key=False)
+    cmd("modules", ("--want", {"metavar": "MODULES", "help": "the modules of the firmware you want to load, "
+                               "such as rsa+piv, or base for none"}), key=False)
     cmd("signing-chip", ("--pair", {"action": "store_true",
                                     "help": "tie this board and its W72 together, once and for good"}),
         key=False)
@@ -782,6 +810,15 @@ def main():
             text, chip_good = "secure chip: this firmware can't tell", True
         print(text)
         if not (good and chip_good):
+            raise SystemExit(1)
+        return
+    if a.cmd == "modules":
+        want = None if a.want is None else {m for m in a.want.split("+") if m != "base"}
+        if unknown := (want or set()) - {i for _, i, _ in MODULES}:
+            raise SystemExit(f"no module called {', '.join(sorted(unknown))}")
+        text, good = modules(hsm.command(0x80, 0x54, 0x6B, 0), want)
+        print(text)
+        if not good:
             raise SystemExit(1)
         return
     if a.cmd in ("boot-keys", "retire-boot-key"):

@@ -164,6 +164,27 @@ def zip_up(folder, out):
             z.writestr(info, f.read_bytes())
 
 
+def steps(board, kind, chosen):
+    version = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["version"]
+    return [s.replace("{want}", label(chosen)).replace("{version}", version) for s in BOARDS[board][kind]["steps"]]
+
+
+WARNING = {
+    "bench": "**For throwaway keys only.** It runs on an open board, and the key that protects its storage is public.",
+    "release": "Unsigned. It runs only on a locked board, once that board's owner has signed it.",
+}
+
+
+def readme(board, kind, chosen, commit):
+    names = [m["name"] for i, m in MODULES.items() if m.get("always") or i in chosen]
+    return "\n".join([
+        f"# HSM firmware for {BOARDS[board]['name'].lower()} ({BOARDS[board]['chip']})", "",
+        f"With: {', '.join(names)}. Room for {key_room(board, chosen)} CA keys with certificates.", "",
+        WARNING[kind], "", "No image has run on a real board yet, only in emulators.", "",
+        *(f"{n}. {s}" for n, s in enumerate(steps(board, kind, chosen), 1)), "",
+        f"The tools and documents are in the source, commit {commit}.", ""])
+
+
 def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -189,6 +210,12 @@ class Builder:
             self.local.dir.mkdir(parents=True, exist_ok=True)
         return self.local.dir
 
+    @staticmethod
+    def empty(folder):
+        shutil.rmtree(folder, ignore_errors=True)
+        folder.mkdir()
+        return folder
+
     def release_info(self, folder, feats):
         gcc = run(["arm-none-eabi-gcc", "--version"]).splitlines()[0]
         (folder / "build-info.txt").write_text(
@@ -196,24 +223,25 @@ class Builder:
         names = sorted(f for f in folder.iterdir())
         (folder / "SHA256SUMS").write_text("".join(f"{sha256(f)}  {f.name}\n" for f in names))
 
-    def v3(self, kind, chosen, name, work):
+    def v3(self, kind, chosen, work):
         feats = [BOARDS["v3"]["feature"], *features(chosen)]
         if kind == "release":
             env = os.environ | {"FEATURES": ",".join(feats), "BUILD_DIR": str(work / "v3"), "PYTHON": sys.executable}
             made = work / "made"
             shutil.rmtree(made, ignore_errors=True)
             run(["tools/release.sh", made, "--key", self.seed], cwd=ROOT, env=env)
-            zip_up(made, self.out / f"{name}.zip")
-            return f"{name}.zip", (made / f"pico2hsm-{feats[0]}-unsigned.bin").stat().st_size
+            return made, (made / f"pico2hsm-{feats[0]}-unsigned.bin").stat().st_size
         elf = cargo_build(ROOT, "pico2hsm-firmware", [*feats, "insecure-dev-keystore", "bench-log"], work / "v3", "pico2hsm")
         copy = work / "bench.elf"
         shutil.copy(elf, copy)
         run([sys.executable, "tools/sign-firmware.py", copy, "--key", self.seed], cwd=ROOT)
         run([sys.executable, "tools/sign-firmware.py", copy, "--flat", work / "bench.bin"], cwd=ROOT)
-        run([self.picotool, "uf2", "convert", copy, self.out / f"{name}.uf2", "--family", "rp2350-arm-s"])
-        return f"{name}.uf2", (work / "bench.bin").stat().st_size
+        made = self.empty(work / "made")
+        run([self.picotool, "partition", "create", ROOT / "boards/pt_2m.json", made / "1-flash-layout.uf2"])
+        run([self.picotool, "uf2", "convert", copy, made / "2-firmware.uf2", "--family", "rp2350-arm-s"])
+        return made, (work / "bench.bin").stat().st_size
 
-    def v5(self, kind, chosen, name, work):
+    def v5(self, kind, chosen, work):
         feats = [f for f in features(chosen) if f != "mldsa"]  # always on there
         where = ROOT / "stm32u5"
         image = work / "image.bin"
@@ -225,24 +253,24 @@ class Builder:
              "--self-check-seed", self.seed], cwd=where)
         if kind == "bench":
             loader = cargo_build(where, "loader-u5", [], work / "loader", "loader-u5")
-            run([sys.executable, "image.py", "bench", loader, image, self.out / f"{name}.bin"], cwd=where)
-            return f"{name}.bin", image.stat().st_size
-        made = work / "made"
-        shutil.rmtree(made, ignore_errors=True)
-        made.mkdir()
+            made = self.empty(work / "made")
+            run([sys.executable, "image.py", "bench", loader, image, made / "firmware.bin"], cwd=where)
+            return made, image.stat().st_size
+        made = self.empty(work / "made")
         shutil.copy(elf, made / "hsm-u5.elf")
         run([sys.executable, "tools/sign-firmware.py", made / "hsm-u5.elf", "--key", self.seed, "--board", "stm32u5"], cwd=ROOT)
         self.release_info(made, feats)
-        zip_up(made, self.out / f"{name}.zip")
-        return f"{name}.zip", image.stat().st_size
+        return made, image.stat().st_size
 
     def one(self, board, kind, chosen):
         name = f"hsm-{board}-{kind}-{label(chosen).replace('+', '-')}"
-        file, size = getattr(self, board)(kind, chosen, name, self.folder())
-        path = self.out / file
+        made, size = getattr(self, board)(kind, chosen, self.folder())
+        (made / "README.md").write_text(readme(board, kind, chosen, self.commit))
+        path = self.out / f"{name}.zip"
+        zip_up(made, path)
         print(f"{name}: {size} bytes", flush=True)
         return {"board": board, "kind": kind, "modules": list(chosen), "size": size,
-                "file": file, "bytes": path.stat().st_size, "sha256": sha256(path)}
+                "file": path.name, "bytes": path.stat().st_size, "sha256": sha256(path)}
 
 
 def build(a):
@@ -263,15 +291,9 @@ def build(a):
         x["keys"] = room[x["board"], "piv" in x["modules"], "openpgp" in x["modules"]]
         if x["size"] > slot[x["board"]]:
             sys.exit(f"{x['file']}: {x['size']} bytes don't fit the slot of {slot[x['board']]}")
-    if "v3" in {x["board"] for x in builds}:
-        # Both flash layouts: the open one for the bench, the closed one comes
-        # with each release.
-        run([a.picotool, "partition", "create", ROOT / "boards/pt_2m.json", out / "hsm-v3-flash-layout.uf2"])
     version = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["version"]
     index = {"format": 1, "version": version, "commit": b.commit, "modules": CATALOG["module"], "presets": CATALOG["preset"],
              "boards": [x | {"slot": slot[x["id"]]} for x in CATALOG["board"]], "builds": builds}
-    if (out / "hsm-v3-flash-layout.uf2").exists():
-        index["layout"] = {"v3": {"file": "hsm-v3-flash-layout.uf2", "sha256": sha256(out / "hsm-v3-flash-layout.uf2")}}
     (out / "index.json").write_text(json.dumps(index, indent=1) + "\n")
     files = sorted(f for f in out.iterdir() if f.is_file() and f.name != "SHA256SUMS")
     (out / "SHA256SUMS").write_text("".join(f"{sha256(f)}  {f.name}\n" for f in files))

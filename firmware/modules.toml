@@ -87,12 +87,48 @@ chip = "RP2354A"
 feature = "rp2354a_raid"
 layout = "rp2354a_2m"
 
+# `bench` and `release`: how to load each kind, for the picker and the README
+# in each download.  {want} is this image's choice of modules.
+
+[board.bench]
+steps = [
+  "Hold BOOT while you plug the board into USB. A drive called RP2350 appears.",
+  "New board only: copy `1-flash-layout.uf2` to the drive. When the drive has gone, unplug the board and do the first step again.",
+  "Copy `2-firmware.uf2` to the drive. The board restarts with the new firmware.",
+  "Check it: `python3 tools/python/mldsa-ca.py modules`",
+]
+
+[board.release]
+steps = [
+  "Lock a new board first, with its own signing keys: docs/PROVISIONING.md. That burns fuses and can't be undone.",
+  "On a board in use, see whether every stored key stays in reach: `python3 tools/python/mldsa-ca.py modules --want {want}`",
+  "Unpack the ZIP and sign it on an offline computer: `tools/sign-release.py sign --release FOLDER --board board.json --key key0.pem --out signed`",
+  "Restart the board as a USB boot device: `python3 tools/python/mldsa-ca.py update-mode`. It asks for the SO-PIN and a press of APPROVE.",
+  "Load it: `picotool load -x signed/pico2hsm-NAME-key0.uf2`",
+]
+
 [[board]]
 id = "v5"
 name = "Board version 5"
 chip = "STM32U5A5"
 feature = "stm32u5a5"
 layout = "stm32u5a5"
+
+[board.bench]
+steps = [
+  "New chip only: switch TrustZone on in STM32CubeProgrammer (option byte `TZEN=1`). A full erase takes it back.",
+  "Hold BOOT while you plug the board into USB, and connect with STM32CubeProgrammer over USB.",
+  "Write `firmware.bin` to address `0x08000000`, then unplug the board and plug it in again. The file also replaces the loader.",
+  "Check it: `python3 tools/python/mldsa-ca.py modules`",
+]
+
+[board.release]
+steps = [
+  "Lock a new chip first, with a loader built for your own key: docs/STM32U5.md. The last step of that can't be undone.",
+  "On a board in use, see whether every stored key stays in reach: `python3 tools/python/mldsa-ca.py modules --want {want}`",
+  "Unpack the ZIP and sign it on an offline computer: `python3 stm32u5/image.py make hsm-u5.elf hsm.bin --key KEY.pem --security 1 --release {version}`",
+  "Send `hsm.bin` as update commands (`python3 stm32u5/image.py split hsm.bin` prints them). They need the SO-PIN and a press of APPROVE. There is no ready-made tool to send them yet.",
+]
 
 # ── Presets ──────────────────────────────────────────────────────────────────
 
