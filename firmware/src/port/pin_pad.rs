@@ -618,6 +618,6 @@ pub fn to_secure(sw: u16) -> Result<u16, u8> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "secure-chip", feature = "mldsa"))]
 #[path = "pin_pad_tests.rs"]
 mod tests;

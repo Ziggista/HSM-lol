@@ -22,6 +22,10 @@
   mldsa-ca.py import  --key 1 key1.wrapped
   mldsa-ca.py verify  share1.bin share3.bin --backup key1.wrapped
   mldsa-ca.py health  --check
+  mldsa-ca.py set-up                                     (a new box, or one to be wiped: its PINs)
+  mldsa-ca.py new-user-pin                               (after the SO-PIN: a blocked or forgotten one)
+  mldsa-ca.py change-pin
+  mldsa-ca.py pins-from pc                               ("Large": let the computer send PINs too)
   mldsa-ca.py status
   mldsa-ca.py modules --want rsa+piv                     (before an update: would keys go out of reach?)
   mldsa-ca.py signing-chip
@@ -44,7 +48,9 @@ certificate by itself: `issue --public-key` takes your word for whose it is.
 finds that CA's revocation list and certificate.  They can't be added later, and
 this tool does not publish the files.
 
-PINs are asked for, never taken from the command line.
+PINs are asked for, never taken from the command line.  A box with keys
+("Large") asks for them itself: they are typed there and never reach the
+computer.  It types 0 to 9 and A to F.
 
 Shares.  The device encrypts each share for its holder, so the computer that
 runs `split` never sees one it can use.  To restore, the new board makes a key
@@ -1115,6 +1121,8 @@ def main():
         except SystemExit:
             text, chip_good = "secure chip: this firmware can't tell", True
         print(text)
+        print("PINs come from " + {"pc": "the computer (the box has no keys)", "box": "the box's keys only",
+                                   "either": "the box's keys or the computer"}[hsm.pin_entry()])
         if not (good and chip_good):
             raise SystemExit(1)
         return
