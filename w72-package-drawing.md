@@ -6,8 +6,9 @@ Checked 31 December 2026 for the MCXW727AMFTBR and MCXW727AMFTBT (same chip, ree
 
 - **NXP hasn't published the SOT619-17(DD) drawing where I could find it.** The board's W72 footprint is therefore not confirmed against a (DD) drawing.
 - **The footprint does match the drawing NXP tells W72 designers to use for now.** NXP's own [W72 board design page](https://community.nxp.com/t5/Wireless-Connectivity-Knowledge/The-best-way-to-build-a-PCB-first-time-right-with-KW47/ta-p/1899624), last updated 24 August 2026, gives the package as "SOT619-17(D) pending release of SOT619-17(DD)".
+- **A photo of a real MCXW727AMFTBT fits the (D) sizes.** The centre pad measures about 5.63 square and the contacts about 0.45 x 0.28. See [Measured from a photo](#measured-from-a-photo-of-a-real-chip).
 - **No board change is needed on this evidence.**
-- **Before paying for fitted boards,** measure one real chip or get NXP's answer. See [What the gap means for ordering](#what-the-gap-means-for-ordering).
+- **Risk that is left: small.** A photo is not NXP's drawing. See [What the gap means for ordering](#what-the-gap-means-for-ordering).
 
 ## Sizes in the (D) drawing, and the board
 
@@ -59,27 +60,47 @@ This agrees with what was already recorded: 7 x 7 body, 48 pads, 0.5 pitch, grou
 | [AN14802](https://www.nxp.com/docs/en/application-note/AN14802.pdf), rev 2.0, 17 July 2026, section 2 | 48-pin W71 and W72 are pin-to-pin compatible |
 | [UG10146](https://www.nxp.com/docs/en/user-guide/UG10146.pdf), W71 design guide, rev 1.0, 10 September 2024, pages 2 to 4 | The 48-pin W71 is SOT619-17(D), shown with this same drawing and land pattern |
 
+## Measured from a photo of a real chip
+
+JLCPCB's page for the [MCXW727AMFTBT, C49310187](https://jlcpcb.com/partdetail/C49310187) has photos of the top and the underside. The top photo shows the W72 marking and mask set 3P57K. I flattened the perspective of the underside photo and used the 0.5 contact pitch as the ruler.
+
+| | Photo, about | (D) drawing | Fits |
+|---|---|---|---|
+| Contacts | 48, 12 a side | 48, 12 a side | Yes |
+| Centre pad | 5.63 square | 5.45 to 5.75 | Yes |
+| Contact length | 0.45 | 0.35 to 0.55 | Yes |
+| Contact width | 0.28 | 0.18 to 0.30 | Yes |
+| Body, centre to edge | 3.47 | 3.5 | Yes |
+| Dimples in the contact ends | Visible | Shown | Yes |
+
+- I estimate the error at about 0.05. The four sides agreed on the pad size to within about 0.02 when averaged.
+- Contact length assumes the body edge is 3.5 from the centre.
+- JLCPCB says its images are for reference only. The underside carries no marking, so I'm relying on it being the same chip as the top photo.
+- Height, flatness and tolerances can't be read from a photo.
+
 ## Is (DD) likely to differ?
 
-Probably not in any way the board would notice. This is my reading, not a statement by NXP:
+Not in a way the board would notice, going by the photo. The package itself has changed inside, though:
 
+- **The W72's metal frame is not the one in the W71.** NXP's material declarations list 41.2 mg of copper alloy frame with silver plating for the [W72](https://www.nxp.com/webapp/chemical-content/MCXW727AMFTBR.html), and 78.6 mg with nickel, palladium and gold for the [W71](https://www.nxp.com/webapp/chemical-content/MCXW716CMFTAR.html), which uses (D). That could be why it has a new drawing name. It also means "pin-to-pin compatible" was not enough evidence by itself, which is why the photo matters.
 - **The same renaming on a sister package changed no size on the main outline page.** [SOT618-13](https://www.nxp.com/docs/en/package-information/SOT618-13.pdf) and [SOT618-13(DD)](https://www.nxp.com/docs/en/package-information/SOT618-13(DD).pdf) are both drawing 98ASA01025D, at revisions O and A. I compared page 2 of each.
-- **The plain [SOT619-17](https://www.nxp.com/docs/en/package-information/SOT619-17.pdf)** (98ASA00620D, revision B, 13 January 2016) has the same body, pitch and 5.6 nominal centre pad (5.5 to 5.7).
-- **NXP describes the W71, which uses (D), as pin-to-pin compatible.** That covers which pin does what. It doesn't promise identical pad sizes.
 
 **Don't borrow another (DD) drawing.** [SOT619-26(DD)](https://www.nxp.com/docs/en/package-information/SOT619-26(DD).pdf) is also 7 x 7 with 48 contacts at 0.5, but its centre pad is only 4.5 to 4.7 and most of its contacts are 0.75 to 0.85 long.
 
 ## What the gap means for ordering
 
-If (DD) did have a different centre pad or contact length, the chip could solder badly or short underneath, where it can't be seen. The chance looks low, but a fitted board can't be corrected afterwards.
+The danger was a smaller centre pad or longer contacts, which could solder badly or short underneath where it can't be seen. The photo shows neither, so I wouldn't hold the order for the missing drawing.
 
-Either of these closes the gap:
+Two cheap checks are still worth doing, because a fitted board can't be corrected afterwards:
 
-1. **Measure one real MCXW727A.** The chips have to be bought before the order anyway. Check the body is 7.0 square, the centre pad is 5.45 to 5.75 square, and the contacts are 0.35 to 0.55 long and 0.18 to 0.30 wide.
-2. **Ask NXP support** for the SOT619-17(DD) drawing, or for written confirmation that its land pattern is the same as 98ASA01307D.
+1. **Measure one real chip** if any pass through your hands before fitting: centre pad 5.45 to 5.75 square, contacts 0.35 to 0.55 long and 0.18 to 0.30 wide.
+2. **Ask the assembly house** to check the W72 against the footprint, and to X-ray the first board's centre pad.
+
+NXP support could also confirm that the (DD) land pattern is the same as 98ASA01307D.
 
 ## Not checked
 
 - **UG10273, the MCX W72 Hardware Design Guide,** rev 1.1, 10 November 2025. NXP asks for a sign-in, and Chrome on this PC wasn't signed in. The W71 version of this guide prints the package drawing, so this one may too.
-- The files attached to NXP's board design page, including its design checklist.
-- No real chip has been measured.
+- NXP's design checklist, attached to its board design page, was searched. It asks whether the footprint is "strictly similar to the NXP reference" but gives no sizes.
+- No chip has been measured by hand, only from the photo.
+- SnapMagic had no footprint for the MCXW727CMFTBT. Other footprint libraries were not checked one by one.
