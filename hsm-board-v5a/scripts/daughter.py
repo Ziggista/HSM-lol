@@ -42,7 +42,7 @@ if NAME=='KEYPAD':
     W,H=100.0,114.0; BACK=('J1',); HOLES=((3.6,110.4),(96.4,110.4),(21.425,21.625),(78.575,21.625),(21.425,59.725),(78.575,59.725))
     CABLE={1:V,2:G,3:'SCR_SCL',4:G,5:'SCR_SDA',6:G,7:'LED',8:G,9:'BTN_OK',10:G,11:'ROW1',12:'ROW2',13:'ROW3',14:'ROW4',15:'K1A',16:'K1B',17:'K2A',18:'K2B',19:'K3A'}
     part('J1','Connector_Generic:Conn_02x10_Odd_Even','TO MAIN BOARD','Connector_IDC:IDC-Header_2x10_P2.54mm_Vertical','','',64.0,104.0,90,CABLE,False)
-    KEYS=('0 1 2 3 ENTER','4 5 6 7 DOWN','8 9 A B UP','C D E F BACK'); LINES=('K1A','K1B','K2A','K2B','K3A'); MX='hsm:SW_Hotswap_Kailh_MX_1.00u'
+    KEYS=('0 A B C ENTER','1 2 3 D DOWN','4 5 6 E UP','7 8 9 F BACK'); LINES=('K1A','K1B','K2A','K2B','K3A'); MX='hsm:SW_Hotswap_Kailh_MX_1.00u'
     for j,t in enumerate(KEYS):
         for i,k in enumerate(t.split()): part(f'SW{1+j*5+i}','Switch:SW_Push',k,MX,'','',11.9+19.05*i,12.1+19.05*j,0,{1:LINES[i],2:f'ROW{j+1}'},False)
     part('SW21','Switch:SW_Push','APPROVE',MX,'','',88.1,90.0,0,{1:'BTN_OK',2:G},False)

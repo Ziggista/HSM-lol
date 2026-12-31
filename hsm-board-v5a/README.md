@@ -6,84 +6,61 @@
 
 **[Block diagrams, logic levels and conflicts](block-diagrams.md)** show how the chips, power and buses connect.
 
-## Price: 8 boxes plus spares
+## Price
 
-**What the run contains**
+**5 boxes cost about A$995. 8 boxes with 2 spare main boards cost about A$1,565.** Both use JLCPCB, include GST and leave out cases, because none is designed yet.
 
-| Item | Needed | Ordered | Why |
-| --- | --- | --- | --- |
-| Main boards, factory parts fitted | 8 | **10** | Two complete spares. JLCPCB won't post loose spare chips, so whole boards are the simple spare |
-| W72 daughter boards, bare | 8 | **15** | Bare boards cost cents |
-| W72 chips and small parts | 8 | **12** | Four spares for soldering slips and burn-outs |
-| Screens | 8 | **10** | One for each main board |
-| Keypad boards, bare | 8 | **10** | Two spares |
-| Keyboard switches, plug-in sockets, keycaps | 168 of each | **about 180** | 21 for each box, sold in packs |
-
-Checked 31 December 2026. **These are worked-out prices, not binding quotes.** JLCPCB has read the uploaded files and quotes US$31.90, US$16.60 and US$7.00 for the bare main, keypad and W72 boards. The assembly price needs an account and is still an estimate, and nothing has been uploaded to PCBWay.
-
-| US$ | JLCPCB | PCBWay |
+| | 5 boxes | 8 boxes, 10 main boards |
 | --- | --- | --- |
-| 10 main boards, 4 layers, gold finish | 32 | 87 |
-| Assembling all 10 | 78 | 188 (estimate) |
-| Main chips, 11 | 242 | 170 |
-| 64 MB flash, 11 | 91 | 91 |
-| SE052F security chips, 11 | 85 | 85 |
-| Backup storage chips, 22 | 37 | 37 |
-| All other fitted parts, 11 sets | 43 | 43 |
-| 15 bare W72 daughter boards, 2 layers | 7 | 22 |
-| 10 bare keypad boards, 2 layers | 17 | 46 |
-| Shipping to Australia by DHL | 32 (allowance) | 42 |
-| GST, 10% | 66 | 81 |
-| **From the maker, US$** | **729** | **892** |
+| **Whole build** | **A$995** | **A$1,565** |
+| **For each box, spares included** | **A$199** | **A$196** |
+| For each box, not counting the spares | A$182 | A$161 |
+| Spares in the price | 2 W72 chips, 10 bare W72 boards, 5 sets of key parts | 2 complete main boards, 2 keypad boards, 2 screens, 4 W72 chips, 7 bare W72 boards |
 
-| A$ | JLCPCB | PCBWay |
+**5 is a good limit for this design.** Nobody has built it yet, so a mistake costs less, and a box costs about the same as in the larger run.
+
+**Where the money goes**
+
+| US$, read at JLCPCB on 31 December 2026 | 5 boxes | 8 boxes, 10 main boards |
 | --- | --- | --- |
-| **From the maker** | **1,125** | **1,375** |
-| Import declaration charge | none | 50 |
-| 12 W72 chips and their small parts from DigiKey, with GST, before shipping | 185 | 185 |
-| 10 screens, bought in Australia | 117 | 117 |
-| Jacks, sockets, pins, spacers and local postage (allowance) | 70 | 70 |
-| 10 coin cell holders and CR2032 cells (allowance) | 30 | 30 |
-| Keypad parts for 8 boxes, [listed below](#keypad) | 310 | 310 |
-| **Total** | **about 1,840** | **about 2,140** |
+| Bare main boards, gold finish | 25.30 | 31.90 |
+| Fitting the parts, with fees | 53.77 | 56.66 |
+| Main chips from Avnet, through JLCPCB's Global Sourcing | 94.02 (minimum of 7) | 132.38 (10) |
+| SE052F security chips, JLCPCB's own pre-order | 39.92 | 68.30 |
+| All other fitted parts | 75.08 | 147.35 |
+| Bare keypad boards | 10.90 (5) | 16.60 (10) |
+| 15 bare W72 daughter boards | 7.00 | 7.00 |
+| Shipping by DHL, one parcel (allowance) | 30 | 42 |
+| GST, 10% | 34 | 50 |
+| **From JLCPCB** | **370** | **552** |
 
-Cases aren't included, because none is designed for this board yet.
-
-**If you'd rather not solder the W72:** PCBWay's calculator shows US$88 to assemble 10 of those boards, before parts. JLCPCB had only 3 of the chips.
-
-**Where each figure comes from**
-
-| Figure | Source | How firm |
+| A$ | 5 boxes | 8 boxes, 10 main boards |
 | --- | --- | --- |
-| Bare boards | Each maker's own calculator | Firm |
-| PCBWay assembly and shipping | Its [calculator](https://www.pcbway.com/orderonline.aspx): 30 part types, 100 parts, 0.85 kg. The clock and the keypad change make it 31 types and 90 parts, for which I added US$10 without asking the calculator again. A US$30 order discount it showed isn't counted | Subject to its review |
-| JLCPCB assembly | Its [published fees](https://jlcpcb.com/help/article/pcb-assembly-price), Economic service: setup 8.18, stencil 1.53, 3,360 joints 5.38, 15 non-basic part types 46.05, X-ray of 20 chips 16.40, placement check 0.45 | Worked out. Its Standard service costs more |
-| JLCPCB parts | Its live parts pages. The crystal's price is a guess of 10 cents | Firm, except the two pre-order chips |
-| PCBWay parts | Mouser's price for the main chip, JLCPCB's for the rest | **Estimate.** PCBWay prices parts after upload |
-| Shipping | JLCPCB showed US$16.00 by DHL for the bare main boards alone and US$22.58 for the keypad boards alone. I allowed for both in one parcel. PCBWay's figure has US$8 added for the keypad boards | Allowance |
-| W72 chips | DigiKey, US$7.45 each at 10, read 30 December. Small parts are an allowance of US$20 | Mostly firm |
-| Coin cell holders | [DigiKey](https://www.digikey.com/en/products/detail/keystone-electronics/3034/4499289), about US$0.40 each at 10. JLCPCB had only 21, so you fit them | Listed price |
-| Screens | [AuscomTech](https://www.auscomtech.com.au/product/1-3-oled-module-1-3-inch-display-module-white-blue-128x64spi-iic-i2c), up to A$11.66 each for 10 to 19. [Kobee](https://kobee.com.au/products/monochrome-1-3-inch-i2c-oled-display-module) has one at A$9.99 | Listed prices |
+| **From JLCPCB** | **570** | **850** |
+| W72 chips and their small parts from DigiKey, with GST, before shipping | 117 (7) | 185 (12) |
+| Screens, bought in Australia | 58 (5) | 117 (10) |
+| Jacks, sockets, pins, spacers and local postage (allowance) | 45 | 70 |
+| Coin cell holders and CR2032 cells (allowance) | 18 | 30 |
+| Keypad parts, [listed below](#keypad) | 186 | 310 |
+| **Total, rounded** | **995** | **1,565** |
 
-US$1 is taken as A$1.54.
+**How firm this is**
 
-**GST and customs.** At or under A$1,000 of goods, GST is normally collected by the seller at checkout. I haven't confirmed that either maker does so, and assumed it is paid. **Over A$1,000 of goods**, Border Force wants an [import declaration](https://www.abf.gov.au/importing-exporting-and-manufacturing/importing/cost-of-importing-goods/charges/import-processing-charge), which adds A$50 plus any courier or broker fees. **JLCPCB's goods come to about A$975, so a small price rise could cross the line.** PCBWay's come to about A$1,185, so it is already over.
+- The JLCPCB figures come from its own quote pages with these files uploaded and an account signed in. Nothing was ordered, put in the cart or paid for.
+- JLCPCB can't price the main chip and the SE052F inside the assembly quote until they are bought. I priced the board with a similar 64-leg chip in the main chip's place, took that chip's cost out and added the two real chips. The SE052F's fitting fee is my own sum from JLCPCB's rates.
+- JLCPCB marked the time crystal (Y2) as difficult to fit and may ask for a fee after its review.
+- Shipping is an allowance, because JLCPCB shows the real price only at checkout.
+- With the 5-board run, the two extra main chips stay in JLCPCB's warehouse for a later order.
+- The W72 chips are DigiKey's price, US$8.11 each for 7 and US$7.45 for 12. Screens are from [AuscomTech](https://www.auscomtech.com.au/product/1-3-oled-module-1-3-inch-display-module-white-blue-128x64spi-iic-i2c).
+- US$1 is taken as A$1.54. Both runs stay under the A$1,000 of goods where Border Force wants an [import declaration](https://www.abf.gov.au/importing-exporting-and-manufacturing/importing/cost-of-importing-goods/charges/import-processing-charge).
 
-## Ways to spend less
-
-A$ figures include GST. Checked at JLCPCB on 31 December 2026.
-
-| Change | Saves about | What you give up |
-| --- | --- | --- |
-| Buy the 11 main chips through JLCPCB's [Global Sourcing](https://jlcpcb.com/help/article/how-to-use-jlcpcb-global-sourcing-parts-service) at about Mouser's price (US$15.45) and not its own pre-order (US$22.01) | A$122 | Nothing in the design. Usually 9 to 20 business days, against 9 days, and no cancelling after payment. JLCPCB's exact price shows only after sign-in |
-| Fit the 32 MB flash, W25Q256JVEIQ (C97522, US$3.74, 6,508 in stock), in place of the 64 MB one | A$84 | Half of the main storage. Same footprint, so no board change |
-| Lead-free solder finish on the main board in place of gold | A$27 | Flatter pads under the smallest chips. Not worth it |
-
-The 64 MB chip already chosen is the cheapest one that fits. With 10 boards, JLCPCB's page only offered assembling all 10, so skipping the two spares doesn't work as a saving.
+**Other ways to spend less:** a 32 MB flash chip (W25Q256JVEIQ, C97522) fits the same spot and saves about A$38 on 5 boxes, but halves the storage. A plain solder finish saves about A$27 but makes the smallest chips harder to solder, so it isn't worth it.
 
 ## Which maker
 
-**JLCPCB, for this run.** It is about A$300 cheaper, its goods stay just under the A$1,000 customs line, and most parts are in its own warehouse. The catch is waiting: the main chip (about 9 days) and the SE052F (about 14 days) must be pre-ordered and arrive before assembly can be ordered. Pre-orders can't be cancelled once quoted.
+**JLCPCB.** An earlier estimate for 10 boards put PCBWay about A$300 higher, before the cheaper main chips were found. I haven't priced 5 boards there.
+
+**The order of steps matters.** The main chips (8 to 15 business days, through Global Sourcing) and the SE052F (about 14 days) must be bought first and arrive before JLCPCB accepts the assembly order. Neither can be cancelled once paid.
 
 **Before uploading to PCBWay, ask it about export rules.** Its order page makes you certify that the design and related items aren't subject to the US export rules (EAR). The main chip is listed under those rules as 5A992.c, a common class for chips with encryption. I don't know how PCBWay treats that. Its [order page](https://www.pcbway.com/orderonline.aspx) also says that uploading files covered by those rules breaks its terms of use, so nothing has been uploaded there. An assembly quote needs an account and [takes 1 to 2 days](https://www.pcbway.com/helpcenter/checkingorders/How_long_it_will_take_for_order_review.html).
 
@@ -116,22 +93,31 @@ The factory fits 90 parts of 31 kinds. **You solder five parts by hand:** the co
 
 **A 100 × 114 mm front panel** with 0 to F, UP, DOWN, ENTER, BACK and a separate APPROVE key. It also carries the screen socket and the two lights, and joins the main board with a 20-way ribbon cable inside the case.
 
-- **Any standard MX keyboard switch plugs in,** and pulls out again without soldering. The soldered part is the socket, Kailh's CPG151101S11, on the back of the board.
+- **The keys sit like a number pad,** 19.05 mm apart like any keyboard, with one-unit keycaps:
+
+| | | | | |
+| --- | --- | --- | --- | --- |
+| 7 | 8 | 9 | F | BACK |
+| 4 | 5 | 6 | E | UP |
+| 1 | 2 | 3 | D | DOWN |
+| 0 | A | B | C | ENTER |
+
+- **Any standard MX keyboard switch plugs in,** and pulls out again without soldering. Buy the 5-pin kind: the two extra plastic pins hold it straight, and there is no metal plate to do that. The soldered part is the socket, Kailh's CPG151101S11, on the back of the board.
 - **An 8-key code has about 4.3 billion combinations,** against 100 million with digits only.
 - **Two keys at once read correctly. Three can misread,** so the firmware must ignore more than two. This comes from working through the wiring by script for all 20 keys, 190 pairs and 1,140 sets of three.
 - **No extra chip pins.** Three double diodes let 3 of the pins do the work of 6. The firmware has to scan both ways: pull each column low and read the rows, then pull each row low and read the columns. Four more keys would still fit.
 - **The main board needs this board.** It has no screen socket, lights or keys of its own.
 - You solder 21 sockets, the cable header, the screen socket, two lights and two resistors on each board.
 
-| Parts for 8 boxes | A$ | Source |
+| Parts for 5 boxes | A$ | Source |
 | --- | --- | --- |
-| 180 switches, in 18 packs of 10 | 54 | [SwitchKeys](https://www.switchkeys.com.au/products/gateron-milky-yellow-switches), Gateron Milky Yellow, A$3 a pack, listed 24 December. Fallback: [PC Case Gear](https://www.pccasegear.com/products/60557/kailh-box-red-switch-set-110-pack-ducky), 110 Kailh Box Red for A$29 |
-| 190 plug-in sockets | 40 | [DIYKEY](https://diykey.net/en-au/products/kailh-new-mx-hot-swap-socket), A$0.20 each, 460 left. [Core Electronics](https://core-electronics.com.au/kailh-switch-sockets-for-mx-compatible-mechanical-keys-20-pack.html) has 20 for A$8.95 |
-| 180 clear-top keycaps, for paper labels | 81 | [MechStock](https://www.mechstock.com.au/products/1u-relegendable-keycap-for-mx-switches), A$4.50 for 10, 20 packs left |
-| 10 ribbon cables, 30 cm | 50 | [Core Electronics](https://core-electronics.com.au/gpio-ribbon-cable-2x10-idc-cable-20-pins-12-long.html), A$5.20 each, less at 10 |
-| Cable headers, lights, resistors, screen sockets, spacers | 40 | Allowance |
-| Postage from several shops | 40 | Allowance |
-| **Total** | **about 310** | about A$39 a box |
+| 110 switches, in 11 packs of 10 | 33 | [SwitchKeys](https://www.switchkeys.com.au/products/gateron-milky-yellow-switches), Gateron Milky Yellow, 5-pin, A$3 a pack, available on 31 December. PC Case Gear's 110 Kailh Box Red cost A$29, but the original Box Red has 3 pins |
+| 110 plug-in sockets | 22 | [DIYKEY](https://diykey.net/en-au/products/kailh-new-mx-hot-swap-socket), A$0.20 each |
+| 110 clear-top keycaps, for paper labels | 50 | [MechStock](https://www.mechstock.com.au/products/1u-relegendable-keycap-for-mx-switches), A$4.50 for 10 |
+| 5 ribbon cables, 30 cm | 26 | [Core Electronics](https://core-electronics.com.au/gpio-ribbon-cable-2x10-idc-cable-20-pins-12-long.html), A$5.20 each |
+| Cable headers, lights, resistors, screen sockets, spacers | 20 | Allowance |
+| Postage from several shops | 35 | Allowance |
+| **Total** | **186** | about A$37 a box. For 8 boxes, about A$310 |
 
 JLCPCB had no stock of the socket on 31 December, so it can't fit them for you.
 
@@ -226,13 +212,13 @@ The jack is Amphenol's 54602-908LF, 12.7 mm tall, not the sunk "Lenovo" kind, wh
 | Factory files read back with a second program | 85 × 67 mm, 100 × 114 mm and 40 × 25 mm, all layers present. On the main board the thinnest track is 0.15 mm and the smallest hole 0.3 mm |
 | Connections | Socket and daughter board connections compared by hand, pin by pin. The keypad cable is compared by script, `scripts/keypad_check.py` |
 
-**Not checked:** the USB pair by simulation, the fit of a real screen, jack, switch socket, coin cell holder or daughter board, whether the time crystal starts reliably, the burn-out protection, part angles in JLCPCB's preview, and anything on real hardware.
+**Not checked:** the USB pair by simulation, the fit of a real screen, jack, switch socket, coin cell holder or daughter board, whether the time crystal starts reliably, the burn-out protection, the SE052F's angle in JLCPCB's preview, and anything on real hardware. Every other part was checked there on 31 December. That turned up nine parts facing the wrong way, now corrected in `cpl-jlcpcb.csv`. The main chip was checked with another 64-leg chip in its place.
 
 ## Before ordering
 
 - [ ] The firmware runs on ST's NUCLEO-U5A5ZJ-Q board, which has the same chip family. **Do this before paying.**
 - [ ] Main chips and SE052F are secured at the chosen maker.
-- [ ] The angles of U1, U7 to U10, D3 to D7, Y1 and Y2 are checked in the maker's preview.
+- [ ] The angles of U1 and U6 are checked in the maker's preview once the real chips are in stock there.
 - [ ] Order 10 main boards, all assembled. Prove one or two before locking any.
 
 ## Files
