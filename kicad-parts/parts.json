@@ -9,5 +9,7 @@
 "CR2032_Cell":{"shape":"cell","mm":{"diameter":20.0,"height":3.2}},
 "SW_MX_5pin_Milky_Yellow":{"shape":"mx","mm":{"top_housing":15.6,"lower_housing":14.0,"plate_top":5.0,"above_plate":6.6,"stem_height":3.6,"stem_cross":4.0,"stem_arm":[1.3,1.1],"post_diameter":4.0,"post_depth":3.0,"peg_diameter":1.7,"pin_depth":3.3}},
 "Keycap_1u":{"shape":"keycap","mm":{"base":[18.0,18.0],"top":[12.5,14.0],"height":8.0,"wall":1.4,"top_thickness":1.6,"top_shift":0.6,"bottom_above_board":8.8,"stem_top":15.2}},
-"Kailh_CPG151101S11":{"shape":"hotswap","mm":{"height":1.8,"contact_height":1.85,"boss_height":1.25,"boss_diameter":2.9,"body_x":[-6.04,4.86],"body_y":[0.85,6.74],"low_part":4.0,"step_x":0.9,"tab_width":1.68,"tab_x":[-7.86,6.64]}}
+"Kailh_CPG151101S11":{"shape":"hotswap","mm":{"height":1.8,"contact_height":1.85,"boss_height":1.25,"boss_diameter":2.9,"body_x":[-6.04,4.86],"body_y":[0.85,6.74],"low_part":4.0,"step_x":0.9,"tab_width":1.68,"tab_x":[-7.86,6.64]}},
+"LED_KT-0603G":{"shape":"led","colour":"G","mm":{"length":1.6,"width":0.8,"height":0.6,"terminal":0.3,"substrate":0.2}},
+"LED_KT-0603R":{"shape":"led","colour":"R","mm":{"length":1.6,"width":0.8,"height":0.6,"terminal":0.3,"substrate":0.2}}
 }

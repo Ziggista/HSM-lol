@@ -13,6 +13,7 @@
 | NXP MCX W72, HVQFN48 | Model | NXP SOT619-17(D), 2018-10-23 |
 | NXP SE052F, HVQFN20 | Model | NXP SOT917-7, 2024-03-27 |
 | Winbond W25Q512JV, 8 x 6 mm WSON | Model | Winbond data sheet rev I, 2026-05-05, printed page 88 |
+| 0603 lights, KENTO KT-0603G and KT-0603R | Models, green and red | KENTO sheets: 1.6 x 0.8 x 0.6 mm. KiCad's own 0603 light is 1.1 mm tall |
 | CR2032 cell | Model | Panasonic CR2032 data sheet, 2026-02 |
 | 5-pin MX key switch, yellow stem | Model | Cherry MX catalogue, page 1. Stands in for the Gateron Milky Yellow |
 | Kailh CPG151101S11 switch socket | Model | Kailh KHA-PG1511-094EN rev B, 2019-01-03 |
@@ -23,7 +24,7 @@ The CH340C symbol, the TS-1187A footprint and the Keystone 3034 holder are alrea
 ## Know before you use them
 
 - **Screens differ between sellers.** The pin row is 2.0 mm below the top edge on both drawings we have. Other modules may differ, and some have power on pin 1 where others have ground. Check yours before connecting it. That is why there are two symbols.
-- **The W72's exact package drawing wasn't found.** NXP's data sheet names SOT619-17(DD). These sizes are from SOT619-17(D).
+- **The W72's sizes are from NXP's SOT619-17(D) drawing.** The chip's own (DD) drawing [agrees with them](../w72-package-drawing.md).
 - **The Murata sheet lists the 2.2 uH part as DFE201612PD.** Only its size was used.
 - **No Gateron drawing was found,** so the switch has Cherry's sizes.
 - **Shapes are simplified.** Outside sizes, leads and pegs follow the drawings. Small details, such as the shell's latches and the shape of the switch housing, are drawn by eye.
