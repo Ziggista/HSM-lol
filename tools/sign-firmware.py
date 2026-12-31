@@ -62,12 +62,32 @@ def close_gaps(elf):
         gap = next_at - at - n
         if gap == 0 or next_at <= BOOT_BLOCK:  # the firmware's hash starts there
             continue
-        if not 0 < gap < 256 or next_off - off - n != gap or any(elf[off + n : next_off]):
+        if not 0 < gap < 256:
             sys.exit(f"can't close the gap of {gap} bytes at {at + n:#x} in the image")
+        if next_off - off - n != gap or any(elf[off + n : next_off]):
+            # No room for them in the file (a matter of the sizes before it):
+            # move the segment to the end, where there is.
+            off = move_to_end(elf, off, n, gap)
         for i in range(count):
             head = table + 32 * i
             if struct.unpack_from("<2I", elf, head) == (1, off):
                 struct.pack_into("<2I", elf, head + 16, n + gap, n + gap)
+
+
+def move_to_end(elf, off, n, extra):
+    """Move n bytes of the file, followed by `extra` zeros, with the program
+    and section headers that point at them.  Returns the new offset."""
+    new = (len(elf) + 15) // 16 * 16
+    elf += bytes(new - len(elf)) + elf[off : off + n] + bytes(extra)
+    elf[off : off + n] = bytes(n)
+    phoff, shoff = struct.unpack_from("<2I", elf, 28)
+    phnum, _, shnum = struct.unpack_from("<3H", elf, 44)
+    for table, size, count, field in ((phoff, 32, phnum, 4), (shoff, 40, shnum, 16)):
+        for at in range(table, table + size * count, size):
+            old = struct.unpack_from("<I", elf, at + field)[0]
+            if off <= old < off + n:
+                struct.pack_into("<I", elf, at + field, old - off + new)
+    return new
 
 
 def flatten(elf):
