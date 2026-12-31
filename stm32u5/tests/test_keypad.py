@@ -218,9 +218,13 @@ def test_the_readers_own_command():
         assert d.after(b"V") == b"\xEF"
 
 
-@pytest.mark.parametrize("aid,ref,first,wrong", [
-    ("A000000308000010000100", 0x80, "123456", "999999"), ("D27600012401", 0x83, "12345678", "99999999")])
-def test_the_other_applets(aid, ref, first, wrong):
+@pytest.mark.parametrize("module,aid,ref,first,wrong", [
+    ("piv", "A000000308000010000100", 0x80, "123456", "999999"),
+    ("openpgp", "D27600012401", 0x83, "12345678", "99999999")])
+def test_the_other_applets(module, aid, ref, first, wrong):
+    # `tools/modules.py test` names what it built in; without it, all is.
+    if module not in os.environ.get("HSM_MODULES", "piv+openpgp").split("+"):
+        pytest.skip(f"built without {module}")
     aid = bytes.fromhex(aid)
     with boxed() as d:
         d.ok(0, 0xA4, 4, 0, aid)
