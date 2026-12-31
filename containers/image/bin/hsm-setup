@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+"""Wait for the board; on the first start give it a PIN and an SO-PIN of its own."""
+import os
+import secrets
+import sys
+import time
+
+sys.path.insert(0, "/opt/hsm/tool")
+from pico2hsm.device import Pico2HSM
+from pico2hsm.errors import Pico2HSMError
+
+DONE = "/state/pins/set-up"
+
+
+def pin(name, value):
+    path = f"/state/pins/{name}"
+    if not os.path.exists(path):
+        os.makedirs("/state/pins", exist_ok=True)
+        with open(path + ".new", "w") as f:
+            f.write(value)
+        os.rename(path + ".new", path)
+    return open(path).read()
+
+
+def main():
+    end = time.time() + 600
+    while True:
+        dev = Pico2HSM()
+        try:
+            dev._connect_pcsc()
+            break
+        except Exception as e:  # pyscard's own errors: no card yet
+            if time.time() > end:
+                sys.exit(f"the board did not start: {e}")
+            time.sleep(1)
+    dev._transport, dev._connected = "pcsc", True
+    dev.select_applet()
+    if not os.path.exists(DONE):
+        user = pin("pin", f"{secrets.randbelow(10 ** 10):010}").encode()
+        so = bytes.fromhex(pin("so-pin", secrets.token_hex(8)))
+        tlv = lambda tag, value: bytes([tag, len(value)]) + value
+        body = tlv(0x80, b"\0\1") + tlv(0x81, user) + tlv(0x82, so)
+        try:
+            _, sw = dev.transmit(bytes([0x80, 0x50, 0, 0, len(body)]) + body)
+        except Pico2HSMError as e:
+            sys.exit(f"setting up the board failed: {e}")
+        if sw != 0x9000:
+            sys.exit(f"setting up the board failed: {sw:04X}")
+        open(DONE, "w").close()
+        print("board set up with new PINs", flush=True)
+    dev.disconnect()
+
+
+main()

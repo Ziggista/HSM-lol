@@ -1,0 +1,821 @@
+diff --git a/cmd/hsmsim/m95p.go b/cmd/hsmsim/m95p.go
+new file mode 100644
+index 0000000..a072761
+--- /dev/null
++++ b/cmd/hsmsim/m95p.go
+@@ -0,0 +1,113 @@
++package main
++
++import "github.com/akhenakh/rp2350sim/internal/rp2350"
++
++// m95p models an ST M95P08 page EEPROM as its data sheet describes it: 1 MiB,
++// 512-byte pages, page write (02h) that replaces only the clocked bytes and
++// wraps inside the page, 4 KiB sector erase (20h), a write-enable latch,
++// commands taken when chip select rises, and a busy time during which
++// everything but the status read is ignored.
++type m95p struct {
++	c      *rp2350.Chip
++	cs     int
++	bus    [3]int // MISO, SCK, MOSI
++	mem    []byte
++	frame  []byte
++	wel    bool
++	busy   uint64 // cycle at which the running write ends
++	writes int
++	// Protocol mistakes by the firmware; any one fails the run.
++	faults []string
++}
++
++const (
++	pageWriteTime = 2 * ms       // typical; 4.5 ms at most
++	sectorTime    = 13 * ms / 10 // typical; 5 ms at most
++)
++
++func (m *m95p) fault(s string) { m.faults = append(m.faults, s) }
++
++func (m *m95p) addr() int {
++	return (int(m.frame[1])<<16 | int(m.frame[2])<<8 | int(m.frame[3])) % len(m.mem)
++}
++
++func (m *m95p) transfer(tx byte) byte {
++	if m.c.Pins.Level(m.cs) {
++		m.fault("clocked while not selected")
++		return 0xFF
++	}
++	for _, p := range m.bus {
++		if m.c.Pins.Func[p] != 1 {
++			m.fault("SPI pins not connected to the SPI block")
++		}
++	}
++	m.frame = append(m.frame, tx)
++	n := len(m.frame)
++	op := m.frame[0]
++	if op == 0x05 && n > 1 {
++		s := byte(0)
++		if m.c.Cycles < m.busy {
++			s |= 1
++		}
++		if m.wel {
++			s |= 2
++		}
++		return s
++	}
++	if m.c.Cycles < m.busy {
++		return 0xFF
++	}
++	switch {
++	case op == 0x9F && n > 1:
++		return [...]byte{0x20, 0x00, 0x14, 0xFF}[min(n-2, 3)]
++	case op == 0x03 && n > 4:
++		return m.mem[(m.addr()+n-5)%len(m.mem)]
++	}
++	return 0xFF
++}
++
++// deselect is chip select rising: writes start here.
++func (m *m95p) deselect() {
++	f := m.frame
++	m.frame = nil
++	if len(f) == 0 {
++		return
++	}
++	if m.c.Cycles < m.busy {
++		if f[0] != 0x05 {
++			m.fault("command while busy")
++		}
++		return
++	}
++	m.frame = f
++	defer func() { m.frame = nil }()
++	switch f[0] {
++	case 0x06:
++		m.wel = true
++	case 0x02:
++		if !m.wel || len(f) < 5 || len(f) > 4+512 {
++			m.fault("page write without write enable, or of a wrong length")
++			return
++		}
++		a := m.addr()
++		if a%512+len(f)-4 > 512 {
++			m.fault("page write crosses a page")
++		}
++		for i, b := range f[4:] {
++			m.mem[a&^511|(a+i)&511] = b
++		}
++		m.busy, m.wel = m.c.Cycles+pageWriteTime, false
++		m.writes++
++	case 0x20:
++		if !m.wel || len(f) != 4 {
++			m.fault("sector erase without write enable, or of a wrong length")
++			return
++		}
++		a := m.addr() &^ 4095
++		for i := range m.mem[a : a+4096] {
++			m.mem[a+i] = 0xFF
++		}
++		m.busy, m.wel = m.c.Cycles+sectorTime, false
++		m.writes++
++	}
++}
+diff --git a/cmd/hsmsim/main.go b/cmd/hsmsim/main.go
+new file mode 100644
+index 0000000..53d4ecd
+--- /dev/null
++++ b/cmd/hsmsim/main.go
+@@ -0,0 +1,322 @@
++// hsmsim boots a flash image and answers APDUs (hex lines on stdin) through
++// the emulated USB smart-card reader.  Lines: "apdu <hex>", "reboot", "quit",
++// "flip <flash|a|b> <offset> <count> <xor hex>" (damage a memory in place),
++// "button <on|off|held>" (whether somebody presses APPROVE when its light
++// blinks, or it is stuck down;
++// answers the number of presses so far), "bootsel" (run until the firmware
++// asks the bootrom for BOOTSEL, and check that it wiped the RAM),
++// "save" (write changed memories to their files now, as a power cut could come),
++// "cut <microseconds> <hex>" (send an APDU, then cut the power after that time).
++package main
++
++import (
++	"bufio"
++	"bytes"
++	"encoding/binary"
++	"encoding/hex"
++	"errors"
++	"flag"
++	"fmt"
++	"log/slog"
++	"net"
++	"os"
++	"strings"
++	"time"
++
++	"github.com/akhenakh/rp2350sim/internal/rp2350"
++)
++
++const ms = 150_000
++
++func die(c *rp2350.Chip, why string) {
++	fmt.Printf("fail %s: t=%dms pc0=%08x pc1=%08x halted=%v boots=%d reset=%q usb={%s} %s\n", why,
++		c.Cycles/ms, c.CPU0.R[15], c.CPU1.R[15], c.Halted, c.BootCount(), c.LastResetReason(), c.USBDebug(), c.DescribeUnhandled())
++	os.Exit(1)
++}
++
++func main() {
++	flash := flag.String("flash", "", "flash image, written back on quit")
++	seed := flag.Uint64("seed", 1, "this device's random seed")
++	verbose := flag.Bool("v", false, "emulator debug log on stderr")
++	bootMS := flag.Uint64("boot-ms", 20000, "virtual time allowed for boot")
++	chips := [2]*string{flag.String("chip-a", "", "M95P08 on SPI1, CS GPIO13: its content, written back"),
++		flag.String("chip-b", "", "M95P08 on SPI0, CS GPIO5: its content, written back")}
++	fuses := flag.String("otp", "", "fuses: lines of row and raw value in hex, written back")
++	uart := flag.String("uart", "", "append what the firmware sends on UART0 to this file")
++	secure := flag.String("se05x", "", "secure chip on I2C0: socket of its model")
++	once := flag.String("press-file", "", "with the button off, press once when this file appears, and remove it")
++	flag.Parse()
++	img, err := os.ReadFile(*flash)
++	if err != nil {
++		panic(err)
++	}
++	c := rp2350.New()
++	if err := c.ConfigureFlash(uint32(len(img))); err != nil {
++		panic(err)
++	}
++	lvl := slog.LevelWarn
++	if *verbose {
++		lvl = slog.LevelDebug
++	}
++	c.Logger = slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: lvl}))
++	c.LoadFlashImage(img)
++	if *uart != "" {
++		f, err := os.OpenFile(*uart, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
++		if err != nil {
++			panic(err)
++		}
++		c.OnUART0 = func(b byte) { f.Write([]byte{b}) }
++	}
++	c.SetTRNGSeed(*seed * 0xD1342543DE82EF95)
++	if *fuses != "" {
++		b, err := os.ReadFile(*fuses)
++		if err != nil {
++			panic(err)
++		}
++		for _, l := range strings.Split(strings.TrimSpace(string(b)), "\n") {
++			var row int
++			var raw uint32
++			if _, err := fmt.Sscanf(l, "%x %x", &row, &raw); err != nil {
++				panic(err)
++			}
++			c.SetOTPRow(row, raw)
++		}
++	}
++	var ee [2]*m95p
++	for i, f := range chips {
++		if *f == "" {
++			continue
++		}
++		b, err := os.ReadFile(*f)
++		if err != nil || len(b) != 1<<20 {
++			panic("chip file missing or not 1 MiB")
++		}
++		ee[i] = &m95p{c: c, cs: [2]int{13, 5}[i], bus: [2][3]int{{12, 14, 15}, {4, 6, 7}}[i], mem: b}
++	}
++	if ee[0] != nil {
++		c.OnSPI1 = ee[0].transfer
++	}
++	if ee[1] != nil {
++		c.OnSPI0 = ee[1].transfer
++	}
++	var se *se05x
++	if *secure != "" {
++		conn, err := net.Dial("unix", *secure)
++		if err != nil {
++			panic(err)
++		}
++		se = &se05x{conn: conn}
++		c.AttachI2C(0, 0x48, se)
++	}
++	c.Pins.SetExternal(22, true) // the chip's own pull-up
++	// The APPROVE button (GPIO 16 to ground): pressed 100 ms after the green
++	// light (GPIO 17, or 25 on a Pico 2) goes off, for 200 ms.
++	pressing, held, ready, presses, pressAt := true, false, false, 0, uint64(0)
++	c.Pins.SetExternal(16, true)
++	c.Pins.OnChange = func(pin int, level bool) {
++		if se != nil && pin == 22 && !level {
++			se.reset()
++		}
++		if (pin == 17 && (ee[0] != nil || ee[1] != nil) || pin == 25) && !level && ready && pressAt == 0 &&
++			(pressing || *once != "" && os.Remove(*once) == nil) {
++			pressAt = c.Cycles + 100*ms
++		}
++		for _, e := range ee {
++			if e != nil && pin == e.cs && level {
++				e.deselect()
++			}
++		}
++	}
++	// Each file is replaced whole, and only when its content changed.  The
++	// internal flash goes first: it is the copy the firmware trusts.
++	last := map[string][]byte{}
++	keep := func(path string, data []byte) error {
++		if bytes.Equal(last[path], data) {
++			return nil
++		}
++		f, err := os.OpenFile(path+".new", os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
++		if err != nil {
++			return err
++		}
++		_, err = f.Write(data)
++		err = errors.Join(err, f.Sync(), f.Close())
++		if err == nil {
++			err = os.Rename(path+".new", path)
++		}
++		if err == nil {
++			last[path] = bytes.Clone(data)
++		}
++		return err
++	}
++	save := func() {
++		if err := keep(*flash, c.FlashCopy()); err != nil {
++			panic(err)
++		}
++		if *fuses != "" {
++			var b strings.Builder
++			rows := c.OTPRowsCopy()
++			for row, raw := range rows {
++				if raw != 0 {
++					fmt.Fprintf(&b, "%03x %06x\n", row, raw)
++				}
++			}
++			if err := keep(*fuses, []byte(b.String())); err != nil {
++				panic(err)
++			}
++		}
++		for i, e := range ee {
++			if e == nil {
++				continue
++			}
++			if len(e.faults) > 0 {
++				fmt.Println("fail chip protocol:", e.faults[0], len(e.faults))
++				os.Exit(1)
++			}
++			if err := keep(*chips[i], e.mem); err != nil {
++				panic(err)
++			}
++		}
++	}
++	down := false
++	button := func() {
++		switch {
++		case pressAt == 0:
++		case !down && c.Cycles >= pressAt:
++			down = true
++			presses++
++			c.Pins.SetExternal(16, false)
++		case down && c.Cycles >= pressAt+200*ms:
++			down, pressAt = false, 0
++			c.Pins.SetExternal(16, true)
++		}
++	}
++	seq := byte(0)
++	exchange := func(typ byte, body []byte, limit uint64) []byte {
++		m := make([]byte, 10, 10+len(body))
++		m[0], m[6] = typ, seq
++		binary.LittleEndian.PutUint32(m[1:], uint32(len(body)))
++		c.CCIDSend(append(m, body...))
++		boots := c.BootCount()
++		for t := uint64(0); t < limit; t++ {
++			c.Run(ms)
++			button()
++			if c.Halted || c.BootCount() != boots {
++				die(c, "device reset or halted")
++			}
++			for r := c.CCIDReceive(); r != nil; r = c.CCIDReceive() {
++				if r[6] != seq {
++					die(c, fmt.Sprintf("wrong sequence % x", r[:10]))
++				}
++				if r[7]&0xC0 == 0x80 { // time extension
++					continue
++				}
++				if r[7]&0xC0 != 0 {
++					die(c, fmt.Sprintf("reader error % x", r[:10]))
++				}
++				seq++
++				return r[10:]
++			}
++		}
++		die(c, "no answer")
++		return nil
++	}
++	boot := func() {
++		w := time.Now()
++		ready = false
++		c.Boot()
++		for _, e := range ee { // a warm reset can interrupt nothing on the chips
++			if e != nil {
++				e.frame, e.busy = nil, c.Cycles+30*ms
++			}
++		}
++		boots := c.BootCount()
++		for t := uint64(0); !c.CCIDReady(); t++ {
++			if c.Halted || c.BootCount() != boots || t > *bootMS {
++				die(c, "boot")
++			}
++			c.Run(ms)
++		}
++		ready = true
++		_, part := c.Partition()
++		atr := exchange(0x62, nil, 5000)
++		fmt.Printf("booted t=%dms wall=%.1fs red=%v partition=%d vectors=%08x core1=%d atr=%x\n", c.Cycles/ms,
++			time.Since(w).Seconds(), c.Pins.Level(18), part, c.BootEntry(), c.Core1Launches(), atr)
++	}
++	boot()
++	in := bufio.NewScanner(os.Stdin)
++	in.Buffer(nil, 1<<20)
++	for in.Scan() {
++		f := strings.Fields(in.Text())
++		if len(f) == 0 {
++			continue
++		}
++		switch f[0] {
++		case "apdu":
++			b, err := hex.DecodeString(f[1])
++			if err != nil {
++				panic(err)
++			}
++			t := c.Cycles
++			r := exchange(0x6F, b, 120000)
++			fmt.Printf("ok %d %x\n", (c.Cycles-t)/1000, r)
++		case "flip":
++			mem := c.Flash
++			if f[1] == "a" {
++				mem = ee[0].mem
++			} else if f[1] == "b" {
++				mem = ee[1].mem
++			}
++			var at, n int
++			fmt.Sscan(f[2], &at)
++			fmt.Sscan(f[3], &n)
++			x, _ := hex.DecodeString(f[4])
++			for i := range n {
++				mem[at+i] ^= x[0]
++			}
++			fmt.Println("ok")
++		case "button":
++			pressing = f[1] == "on"
++			held = f[1] == "held"
++			c.Pins.SetExternal(16, !held)
++			fmt.Println("ok", presses)
++		case "bootsel":
++			kind := uint8(0)
++			for t := 0; t < 3000 && kind == 0 && !c.Halted; t++ {
++				c.Run(ms)
++				kind = c.PendingBootType()
++			}
++			dirty := 0
++			for _, b := range c.SRAM {
++				if b != 0 {
++					dirty++
++				}
++			}
++			fmt.Println("ok type", kind, "RAM bytes not zero", dirty)
++		case "cut":
++			b, _ := hex.DecodeString(f[2])
++			var us uint64
++			fmt.Sscan(f[1], &us)
++			m := make([]byte, 10, 10+len(b))
++			m[0], m[6] = 0x6F, seq
++			binary.LittleEndian.PutUint32(m[1:], uint32(len(b)))
++			c.CCIDSend(append(m, b...))
++			c.Run(us * ms / 1000)
++			done := false
++			for r := c.CCIDReceive(); r != nil; r = c.CCIDReceive() {
++				done = done || r[7]&0xC0 != 0x80
++			}
++			save()
++			fmt.Println("off", done)
++			return
++		case "save":
++			save()
++			fmt.Println("ok")
++		case "reboot":
++			boot()
++		case "quit":
++			save()
++			fmt.Println("bye")
++			return
++		}
++	}
++}
+diff --git a/cmd/hsmsim/se05x.go b/cmd/hsmsim/se05x.go
+new file mode 100644
+index 0000000..732aa24
+--- /dev/null
++++ b/cmd/hsmsim/se05x.go
+@@ -0,0 +1,44 @@
++package main
++
++import (
++	"io"
++	"net"
++)
++
++// se05x is the SE052F on I2C0, address 0x48, reset on GPIO 22.  The chip
++// itself is the firmware's own test model (firmware/src/secure_chip/se05x/
++// model.rs, test "serve") at the other end of a socket.
++type se05x struct {
++	conn net.Conn
++	out  []byte
++}
++
++func (s *se05x) ask(kind byte, n int, data []byte) (bool, []byte) {
++	if _, err := s.conn.Write(append([]byte{kind, byte(n >> 8), byte(n)}, data...)); err != nil {
++		panic(err)
++	}
++	a := make([]byte, 1)
++	if kind == 'R' {
++		a = make([]byte, 1+n)
++	}
++	if _, err := io.ReadFull(s.conn, a); err != nil {
++		panic(err)
++	}
++	return a[0] == 0, a[1:]
++}
++
++func (s *se05x) reset()               { s.ask('Z', 0, nil) }
++func (s *se05x) Write(b byte)         { s.out = append(s.out, b) }
++func (s *se05x) WriteAck(b byte) bool { s.Write(b); return true }
++func (s *se05x) Read() byte           { b, _ := s.ReadAck(); return b }
++func (s *se05x) ReadAck() (byte, bool) {
++	ok, b := s.ask('R', 1, nil)
++	return b[0], ok
++}
++func (s *se05x) BeginTransaction() { s.out = nil }
++func (s *se05x) EndTransaction() {
++	if len(s.out) > 0 {
++		s.ask('W', len(s.out), s.out)
++		s.out = nil
++	}
++}
+diff --git a/internal/rp2350/chip.go b/internal/rp2350/chip.go
+index 16e9fff..50112b3 100644
+--- a/internal/rp2350/chip.go
++++ b/internal/rp2350/chip.go
+@@ -1938,7 +1938,7 @@ func (c *Chip) resetCore(core int) {
+ 	n.reset()
+ 	if core == 0 {
+ 		cpu.Parked = false
+-		cpu.SetVectorTable(FlashBase)
++		cpu.SetVectorTable(c.bootVectors())
+ 	} else {
+ 		cpu.Parked = true
+ 		c.sio.resetLaunch()
+@@ -2003,7 +2003,7 @@ func (c *Chip) Boot() {
+ 	c.selectPartition()
+ 	c.Reset()
+ 	c.booted = true
+-	c.CPU0.SetVectorTable(FlashBase)
++	c.CPU0.SetVectorTable(c.bootVectors())
+ 	c.CPU1.Parked = true
+ 	c.boots++
+ 	c.bootSP = c.CPU0.MSP
+@@ -2018,6 +2018,17 @@ func (c *Chip) Boot() {
+ 	}
+ }
+ 
++// bootVectors is the runtime address of the booted image's vector table: its
++// IMAGE_DEF's VECTOR_TABLE item, else the start of the image.
++func (c *Chip) bootVectors() uint32 {
++	if int(c.partOffset) < len(c.Flash) {
++		if v := ParsePicoImageDef(c.Flash[c.partOffset:]).VectorTable; v != 0 {
++			return v
++		}
++	}
++	return FlashBase
++}
++
+ // selectPartition parses a partition table at the flash base and maps the
+ // chosen slot's storage offset into the 0x10000000 runtime window. A flat
+ // image (no magic) keeps offset 0.
+@@ -3065,7 +3076,7 @@ func (c *Chip) rebootSwitchedCore() {
+ 		*c.powman = pow
+ 		copy(c.powman.block.regs, powRegs)
+ 	}
+-	c.CPU0.SetVectorTable(FlashBase)
++	c.CPU0.SetVectorTable(c.bootVectors())
+ 	c.CPU1.Parked = true
+ 	c.boots = boots + 1
+ 	c.bootSP = c.CPU0.MSP
+diff --git a/internal/rp2350/otp.go b/internal/rp2350/otp.go
+index e531257..74c828e 100644
+--- a/internal/rp2350/otp.go
++++ b/internal/rp2350/otp.go
+@@ -319,8 +319,15 @@ func (o *otpBlock) readReg(c *Chip, off uint32) (uint32, bool) {
+ 	case off >= otpCRTKeyW0 && off <= otpCRTKeyW3:
+ 		return 0, true
+ 	case off == otpCritical:
+-		// Secure boot and debug-disable flags would come from the CRIT
+-		// rows; secure boot is not modelled, so a blank device reads 0.
++		// Firmware sees SECURE_BOOT_ENABLE when 3 of the 8 CRIT1 copies have
++		// it.  Boot here still checks no signature.
++		n := uint32(0)
++		for row := 0x40; row < 0x48; row++ {
++			n += o.rows[row] & 1
++		}
++		if n >= 3 {
++			return 1, true
++		}
+ 		return 0, true
+ 	case off == otpKeyValid:
+ 		return 0, true
+diff --git a/internal/rp2350/picobin.go b/internal/rp2350/picobin.go
+index 9f7c0be..a724465 100644
+--- a/internal/rp2350/picobin.go
++++ b/internal/rp2350/picobin.go
+@@ -14,6 +14,7 @@ const (
+ 	picobinBlockMarkerStart = 0xffffded3
+ 	picobinBlockMarkerEnd   = 0xab123579
+ 
++	picobinItemVectorTable    = 0x03
+ 	picobinItemImageType      = 0x42
+ 	picobinItemVersion        = 0x48
+ 	picobinItemPartitionTable = 0x0a
+@@ -51,6 +52,7 @@ const (
+ 
+ // PicoImageDef is the image metadata found in an IMAGE_DEF block.
+ type PicoImageDef struct {
++	VectorTable uint32 // VECTOR_TABLE item, 0 if none
+ 	Found       bool
+ 	Executable  bool
+ 	ImageType   uint16
+@@ -153,6 +155,7 @@ func (t *PicoPartitionTable) FindB(a int) int {
+ }
+ 
+ type picobinBlock struct {
++	vectorTable uint32
+ 	offset        int
+ 	nextRel       int32
+ 	imageType     *picobinImageType
+@@ -248,6 +251,11 @@ func (b *picobinBlock) parseItems(items []byte) error {
+ 			flags := uint16(header >> 16)
+ 			b.imageType = &picobinImageType{flags: flags}
+ 			b.imageTypeItem = p
++		case picobinItemVectorTable:
++			if size < 2 {
++				return errors.New("picobin: short VECTOR_TABLE item")
++			}
++			b.vectorTable = binary.LittleEndian.Uint32(items[(p+1)*4:])
+ 		case picobinItemVersion:
+ 			if size < 2 {
+ 				return errors.New("picobin: short VERSION item")
+@@ -434,6 +442,7 @@ func parsePicoImageDefAt(data []byte) (PicoImageDef, int) {
+ 		}
+ 		flags := b.imageType.flags
+ 		def := PicoImageDef{
++			VectorTable: b.vectorTable,
+ 			Found:      true,
+ 			ImageType:  flags & picobinImageTypeMask,
+ 			Security:   (flags & picobinSecurityMask) >> 4,
+diff --git a/internal/rp2350/trng.go b/internal/rp2350/trng.go
+index 1ab25f8..f9d41ee 100644
+--- a/internal/rp2350/trng.go
++++ b/internal/rp2350/trng.go
+@@ -1,6 +1,9 @@
+ package rp2350
+ 
+-import "encoding/binary"
++import (
++	"crypto/rand"
++	"encoding/binary"
++)
+ 
+ // TRNG is the RP2350 true random number generator at 0x400F0000. The model is
+ // deterministic: it derives words from a seeded splitmix64 stream, but exposes
+@@ -37,6 +40,7 @@ const (
+ type trngBlock struct {
+ 	block *regBlock
+ 	state uint64
++	seed  uint64
+ 	ehr   [trngEHRWords]uint32
+ 	isr   uint32
+ 	valid bool
+@@ -60,7 +64,7 @@ func newTRNG() *trngBlock {
+ }
+ 
+ func (t *trngBlock) reset(c *Chip) {
+-	t.state = 0x9E3779B97F4A7C15
++	t.state = 0x9E3779B97F4A7C15 ^ t.seed
+ 	t.ehr = [trngEHRWords]uint32{}
+ 	t.isr = 0
+ 	t.valid = false
+@@ -73,21 +77,16 @@ func (t *trngBlock) reset(c *Chip) {
+ 	}
+ }
+ 
+-func (t *trngBlock) splitmix() uint32 {
+-	t.state += 0x9E3779B97F4A7C15
+-	z := t.state
+-	z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9
+-	z = (z ^ (z >> 27)) * 0x94D049BB133111EB
+-	z ^= z >> 31
+-	return uint32(z)
+-}
+-
+ func (t *trngBlock) refill(c *Chip) {
+ 	if t.isr&2 != 0 { // AUTOCORR_ERR halts collection until reset.
+ 		return
+ 	}
++	// Real random numbers: this board keeps keys.  The seeded stream this
++	// replaces repeats from every reset, and so would the firmware's "random" keys.
++	var raw [4 * trngEHRWords]byte
++	rand.Read(raw[:]) // never fails: it ends the program instead
+ 	for i := range t.ehr {
+-		t.ehr[i] = t.splitmix()
++		t.ehr[i] = binary.LittleEndian.Uint32(raw[4*i:])
+ 	}
+ 	t.valid = true
+ 	t.isr |= 1 // EHR_VALID
+diff --git a/internal/rp2350/usb.go b/internal/rp2350/usb.go
+index 263de33..7e5f591 100644
+--- a/internal/rp2350/usb.go
++++ b/internal/rp2350/usb.go
+@@ -126,6 +126,9 @@ type usbBlock struct {
+ 	netNtbOutDatagrams uint16
+ 	net                usbNetHost
+ 
++	ccid        usbCCID
++	ccidResetAt uint64
++
+ 	// OnCDC receives bytes the firmware sends on the CDC data endpoint.
+ 	OnCDC func(b []byte)
+ }
+@@ -512,6 +515,9 @@ func (u *usbBlock) write(c *Chip, off, v uint32) {
+ 			u.intr &^= usbINTSetupReq
+ 		}
+ 		if v&usbSIEReset != 0 {
++			if u.sieStatus&usbSIEReset != 0 {
++				c.Logger.Warn("usb reset handled", slog.Uint64("after_us", (c.Cycles-u.ccidResetAt)/cyclesPerMicrosecond))
++			}
+ 			u.intr &^= usbINTBusReset
+ 		}
+ 		u.sieStatus &^= v & (usbSIESetupRec | usbSIEReset | usbSIEACKRec)
+@@ -590,7 +596,7 @@ func (u *usbBlock) idleForSkip() bool {
+ func (u *usbBlock) attach() {
+ 	u.attached = true
+ 	u.state = usbHostResetWait
+-	u.wait = 2000 // let the device see a settled bus before the reset
++	u.wait = 100 * 1000 * cyclesPerMicrosecond // USB 2.0 TATTDB: 100 ms debounce
+ }
+ 
+ // detach models clearing SIE_CTRL.PULLUP_EN: the host sees the bus go away and
+@@ -865,7 +871,8 @@ func (u *usbBlock) tick(c *Chip) {
+ 		if u.wait--; u.wait <= 0 {
+ 			u.setSIEStatus(usbSIEReset)
+ 			u.state = usbHostAfterReset
+-			u.wait = 100
++			u.wait = 20 * 1000 * cyclesPerMicrosecond // 10 ms reset + 10 ms recovery (USB 2.0)
++			u.ccidResetAt = c.Cycles
+ 		}
+ 	case usbHostAfterReset:
+ 		if u.wait--; u.wait <= 0 {
+@@ -1137,6 +1144,7 @@ func (u *usbBlock) finishStep() {
+ // rather than assume EP2/EP3.
+ func (u *usbBlock) parseConfig(desc []byte) {
+ 	u.setEndpointDefaults()
++	u.ccid = usbCCID{}
+ 	if len(desc) < 9 || desc[1] != 2 { // CONFIGURATION
+ 		return
+ 	}
+@@ -1215,6 +1223,13 @@ func (u *usbBlock) parseConfig(desc []byte) {
+ 				in := addr&0x80 != 0
+ 				ep := int(addr & 0x0F)
+ 				switch {
++				case class == 0x0B && xfer == 2:
++					if in {
++						u.ccid.in = ep
++					} else {
++						u.ccid.out = ep
++					}
++					found = true
+ 				case curHID >= 0 && xfer == 3:
+ 					if in {
+ 						u.hids[curHID].inEP = ep
+@@ -1368,6 +1383,10 @@ func (u *usbBlock) pollEndpoints(c *Chip) {
+ 			u.mscHandleIN(c, data)
+ 			continue
+ 		}
++		if u.ccid.in != 0 && ep == u.ccid.in {
++			u.ccid.rx = append(u.ccid.rx, data...)
++			continue
++		}
+ 		if len(data) == 0 {
+ 			continue
+ 		}
+@@ -1407,6 +1426,7 @@ func (u *usbBlock) pollEndpoints(c *Chip) {
+ 			u.chip.Logger.Debug("usb in packet on unexpected endpoint", slog.Int("ep", ep), slog.Int("bytes", len(data)))
+ 		}
+ 	}
++	u.ccidStep()
+ 	if u.msc.active && !u.msc.done {
+ 		u.mscStep(c)
+ 	}
+diff --git a/internal/rp2350/usb_ccid.go b/internal/rp2350/usb_ccid.go
+new file mode 100644
+index 0000000..189858e
+--- /dev/null
++++ b/internal/rp2350/usb_ccid.go
+@@ -0,0 +1,56 @@
++package rp2350
++
++import "fmt"
++
++// usbCCID is the host side of a smart-card reader interface: raw bulk bytes
++// each way.  The caller builds and parses the CCID messages.
++type usbCCID struct {
++	in, out int
++	tx, rx  []byte
++}
++
++func (u *usbBlock) ccidStep() {
++	h := &u.ccid
++	if len(h.tx) == 0 || h.out == 0 {
++		return
++	}
++	n := min(len(h.tx), 64)
++	if u.sendOUT(h.out, h.tx[:n]) {
++		h.tx = h.tx[n:]
++	}
++}
++
++// CCIDReady reports whether a smart-card interface is enumerated.
++func (c *Chip) CCIDReady() bool {
++	return c.usb.state == usbHostRunning && c.usb.ccid.in != 0 && c.usb.ccid.out != 0
++}
++
++// CCIDSend queues one bulk message to the reader.
++func (c *Chip) CCIDSend(b []byte) { c.usb.ccid.tx = append(c.usb.ccid.tx, b...) }
++
++// CCIDReceive takes one complete message (10-byte header plus dwLength).
++func (c *Chip) CCIDReceive() []byte {
++	r := c.usb.ccid.rx
++	if len(r) < 10 {
++		return nil
++	}
++	n := 10 + int(uint32(r[1])|uint32(r[2])<<8|uint32(r[3])<<16|uint32(r[4])<<24)
++	if len(r) < n {
++		return nil
++	}
++	c.usb.ccid.rx = r[n:]
++	return r[:n:n]
++}
++
++// SetTRNGSeed gives this chip its own random stream (from the next reset).
++func (c *Chip) SetTRNGSeed(s uint64) { c.trng.seed = s }
++
++// USBDebug describes the controller for diagnosis.
++func (c *Chip) USBDebug() string {
++	u := c.usb
++	return fmt.Sprintf("attached=%v enabled=%v state=%d step=%d intr=%08x inte=%08x sie=%08x siectrl=%08x main=%08x buff=%08x wait=%d", u.attached, u.enabled(), u.state, u.step, u.intr, u.inte(), u.sieStatus, u.regs.regs[usbSIECTRL/4], u.regs.regs[usbMAINCTRL/4], u.buffStatus, u.wait)
++}
++
++// PendingBootType is the reboot type the firmware asked the bootrom for
++// (2 = BOOTSEL), until the reset happens.
++func (c *Chip) PendingBootType() uint8 { return c.pendingBootType }

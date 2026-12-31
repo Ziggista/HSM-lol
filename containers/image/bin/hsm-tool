@@ -1,0 +1,18 @@
+#!/usr/bin/env python3
+"""mldsa-ca.py, with this board's PINs read from /state/pins instead of asked for."""
+import getpass
+import runpy
+import sys
+
+ask = getpass.getpass
+
+
+def answer(prompt="", *a, **kw):
+    name = {"User PIN: ": "pin", "SO-PIN: ": "so-pin"}.get(prompt)
+    return open(f"/state/pins/{name}").read() if name else ask(prompt, *a, **kw)
+
+
+getpass.getpass = answer
+sys.argv[0] = "/opt/hsm/tool/mldsa-ca.py"
+sys.path.insert(0, "/opt/hsm/tool")
+runpy.run_path(sys.argv[0], run_name="__main__")
