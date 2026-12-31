@@ -83,7 +83,7 @@ Both makers were closing for 1 January.
 | Screen socket (J4) | A plug-in 1.3 inch OLED |
 | Two daughter board sockets (J5, J6) | Plug-in post-quantum security chips. [Details](#daughter-boards) |
 
-**The move to ML-DSA-87 doesn't change the parts on this board as far as I can tell.** Its memory use is still to be measured. The SE052F can't hold ML-DSA keys, so those stay in the main chip and encrypted storage. [More](requirements-review.md#where-each-key-lives)
+**The move to ML-DSA-87 doesn't change the parts on this board.** It fits the main chip in builds and on an emulated chip ([PR 8](https://github.com/Ziggista/HSM-lol/pull/8)), not yet on a real one. The SE052F can't hold ML-DSA keys, so those stay in the main chip and encrypted storage. [More](requirements-review.md#where-each-key-lives)
 
 ### Screen
 

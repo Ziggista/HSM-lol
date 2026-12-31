@@ -72,7 +72,7 @@ Copy C of the backup is inside the STM32U5A5.
 
 **An old copy put back is noticed.** The SE052F counts the version of the key store.
 
-**This also fixes the firmware running out of room.** Version 5 keeps a waiting update inside the main chip, in 824 KB. Moving that to the 64 MB flash could double the room for the program to about 1.6 MB. The start-up loader copies the update in and checks its signature before running it, so the outside flash doesn't have to be trusted.
+**This also fixes the firmware running out of room.** Version 5 keeps a waiting update inside the main chip, in 824 KB. Moving that to the 64 MB flash could double the room for the program to about 1.6 MB. The start-up loader copies the update in and checks its signature before running it, so the outside flash doesn't have to be trusted. **The loader needs a bigger area for this.** With ML-DSA-87 checks it already fills 59.6 of its 64 KB ([PR 8](https://github.com/Ziggista/HSM-lol/pull/8)).
 
 ### Self-repair on the 64 MB chip
 
@@ -230,7 +230,7 @@ All of these work over serial. Where the table says PIN or APPROVE, the box wait
 | --- | --- |
 | Board | **Drawn.** 100 × 100 mm, 4 layers, with two sockets for plug-in security chips |
 | Firmware | Self-repairing storage, keypad, screen, commands, serial, fast sessions, building certificates, and CA keys in the SE052F |
-| Loader | Taking a waiting update from the 64 MB flash |
+| Loader | Taking a waiting update from the 64 MB flash, in a loader area larger than today's 64 KB |
 | Case | New |
 
 "Everything" today means PKCS#11 HSM, PIV card and OpenPGP card. **FIDO2 security-key login isn't in our firmware.** Say so if you want it.
