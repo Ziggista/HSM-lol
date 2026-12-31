@@ -7,7 +7,8 @@ import time
 import pytest
 
 from device import Dead, Device
-from test_emulated import MLDSA, P384, back, check, clean, generate, ready
+import image
+from test_emulated import MLDSA, P384, back, check, clean, generate, keys, officer, ready, some_image, update  # noqa: F401
 
 HOLD_S = 10
 
@@ -233,3 +234,49 @@ def test_what_a_wipe_cannot_reach_is_named():
         hold_to_the_end(d)
         d.button(0)
         assert "W72 NOT wiped" in d.wait_screen("ALL KEYS WIPED")
+
+
+# ─── The build marker and the debug lights ───────────────────────────────────
+
+
+def test_two_debug_lights_show_the_checksum_of_the_images_marker(keys):
+    with ready() as d:
+        public = generate(d, 1, P384)
+        assert d.debug_lights() == 0, "no image, so no marker"
+        cases = (("00000000", 0), ("01000000", 1), ("00000080", 2), ("00080400", 3), ("12345679", None), ("ffffffff", 0))
+        for security, (marker, sum2) in enumerate(cases, 3):
+            marker = bytes.fromhex(marker)
+            want = image.checksum(marker)
+            assert sum2 in (None, want)
+            officer(d)
+            assert update(d, some_image(security, keys[0], marker=marker)) == 0x9000
+            assert d.version == security, "the loader takes any marker"
+            assert d.debug_lights() == want << 6, marker.hex()
+            back(d)
+            check(d, 1, P384, public)
+        clean(d)
+
+
+def test_the_other_debug_lights_say_what_is_wrong(keys):
+    with ready() as d:
+        officer(d)
+        assert update(d, some_image(3, keys[0], marker=b"\1\0\0\0")) == 0x9000
+        assert d.debug_lights() == 0x40
+        d.switches(no_chip_b=True)
+        d.restart()
+        d.wait_screen("Backup B fault")
+        assert d.debug_lights() == 0x48
+
+
+def test_the_marker_file(tmp_path, monkeypatch):
+    f = tmp_path / "marker"
+    monkeypatch.delenv("HSM_MARKER_FILE", raising=False)
+    assert image.our_marker() == image.NO_MARKER
+    monkeypatch.setenv("HSM_MARKER_FILE", str(f))
+    f.write_text("01020304\n")
+    assert image.our_marker() == bytes([1, 2, 3, 4])
+    for bad in ("", "010203", "0102030405", "secret!!"):
+        f.write_text(bad)
+        with pytest.raises(SystemExit) as e:
+            image.our_marker()
+        assert not bad or bad not in str(e.value)
