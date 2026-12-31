@@ -22,28 +22,34 @@ The main chip, 64 MB flash, both backup chips, SE052F, clock, coin cell and both
 
 | 5 boxes, with GST and spares, without case or keycaps | Total A$ | A$ a box |
 | --- | --- | --- |
-| **Without the W72** | **660** | **132** |
-| With the W72, soldered by you | 742 | 148 |
-| Rev B, for comparison, with a W72 board and bought keycaps | 880 | 176 |
+| **JLCPCB, without the W72** | **660** | **132** |
+| JLCPCB, with the W72, soldered by you | 742 | 148 |
+| PCBWay, without the W72 (estimate) | 838 | 168 |
+| PCBWay, with the W72, soldered by you (estimate) | 920 | 184 |
+| Rev B at JLCPCB, for comparison, with a W72 board and bought keycaps | 880 | 176 |
+
+**JLCPCB is about A$178 cheaper for 5 boxes,** A$36 a box.
 
 Putting the keys on the same board would save about A$3 a box more, but the board would be bigger and a mistake would cost the whole box.
 
-| US$ for 5, read at JLCPCB on 31 December 2026 | |
-| --- | --- |
-| Main boards, 4 layers, gold finish | 25.10 |
-| Key boards, 2 layers, plain solder finish | 2.00 |
-| Fitting the parts, with fees | 46.92 |
-| Main chips from Avnet, through JLCPCB's Global Sourcing (minimum of 7) | 94.02 |
-| SE052F security chips, JLCPCB's own pre-order | 39.92 |
-| All other fitted parts | 66.87 |
-| **Total, before shipping and GST** | **275** |
+| US$ for 5, 31 December 2026 | JLCPCB, real files | PCBWay, calculator |
+| --- | --- | --- |
+| Main boards, 4 layers, gold finish | 25.10 | 62.04 |
+| Key boards, 2 layers, plain solder finish | 2.00 | 5.00 |
+| Fitting the parts, with fees | 46.92 | 89.26 |
+| Main chips | 94.02 (7, Avnet) | 117 (6, Mouser's price) |
+| SE052F security chips | 39.92 (its own pre-order) | 39.92 (assumed the same) |
+| All other fitted parts | 66.87 | 66.87 (assumed the same) |
+| **Total, before shipping and GST** | **275** | **380** |
 
-The rest, in A$: shipping 63, screens 58, switches 33, and 40 for pins, sockets, coin cells, spacers and postage. Six W72 chips are about A$82, from DigiKey's US$8.11 each. US$1 is taken as A$1.54.
+The rest, in A$ and the same for both: shipping 63, screens 58, switches 33, and 40 for pins, sockets, coin cells, spacers and postage. Six W72 chips are about A$82, from DigiKey's US$8.11 each. US$1 is taken as A$1.54.
 
 **How firm this is**
 
-- These files were uploaded to JLCPCB's quote page with an account signed in. It showed US$132.71 for 5 fitted main boards and US$2.00 for 5 key boards. The main chip and SE052F aren't in that figure, because JLCPCB can't quote them until they are bought. I added their prices and two US$3.09 fees.
-- Nothing was ordered or put in the cart. PCBWay isn't priced for rev C.
+- The files were uploaded to JLCPCB's quote page with an account signed in. It showed US$132.71 for 5 fitted main boards and US$2.00 for 5 key boards. The main chip and SE052F aren't in that figure, because JLCPCB can't quote them until they are bought. I added their prices and two US$3.09 fees.
+- Nothing was ordered or put in the cart at either maker.
+- PCBWay's figures are looser. Its public [calculator](https://www.pcbway.com/orderonline.aspx) priced the boards and the fitting from sizes and part counts, with no files uploaded. It prices parts only after an upload, so those three rows are my estimate.
+- PCBWay's assembly page also showed a US$30 order discount, which isn't counted. With it, PCBWay would be about A$787, still dearer.
 - Shipping, pins, sockets, coin cell parts and postage are allowances.
 
 **More cuts you could make,** per box: a 0.96 inch screen saves about A$4, 32 MB of flash saves about A$8, and a lead-free solder finish in place of gold saves about A$4. I'd keep the gold, because the W72 and SE052F have fine pads underneath.
