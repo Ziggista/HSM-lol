@@ -19,7 +19,7 @@
 | Keypad boards, bare | 8 | **10** | Two spares |
 | Keyboard switches, plug-in sockets, keycaps | 168 of each | **about 180** | 21 for each box, sold in packs |
 
-Checked 31 December 2026. **These are worked-out prices, not binding quotes.** Both makers confirm a price only after the files are uploaded to an account, which hasn't been done.
+Checked 31 December 2026. **These are worked-out prices, not binding quotes.** JLCPCB has read the uploaded files and quotes US$31.90, US$16.60 and US$7.00 for the bare main, keypad and W72 boards. The assembly price needs an account and is still an estimate, and nothing has been uploaded to PCBWay.
 
 | US$ | JLCPCB | PCBWay |
 | --- | --- | --- |
@@ -30,7 +30,7 @@ Checked 31 December 2026. **These are worked-out prices, not binding quotes.** B
 | SE052F security chips, 11 | 85 | 85 |
 | Backup storage chips, 22 | 37 | 37 |
 | All other fitted parts, 11 sets | 43 | 43 |
-| 15 bare W72 daughter boards, 2 layers | 6 | 22 |
+| 15 bare W72 daughter boards, 2 layers | 7 | 22 |
 | 10 bare keypad boards, 2 layers | 17 | 46 |
 | Shipping to Australia by DHL | 32 (allowance) | 42 |
 | GST, 10% | 66 | 81 |
@@ -68,6 +68,18 @@ Cases aren't included, because none is designed for this board yet.
 US$1 is taken as A$1.54.
 
 **GST and customs.** At or under A$1,000 of goods, GST is normally collected by the seller at checkout. I haven't confirmed that either maker does so, and assumed it is paid. **Over A$1,000 of goods**, Border Force wants an [import declaration](https://www.abf.gov.au/importing-exporting-and-manufacturing/importing/cost-of-importing-goods/charges/import-processing-charge), which adds A$50 plus any courier or broker fees. **JLCPCB's goods come to about A$975, so a small price rise could cross the line.** PCBWay's come to about A$1,185, so it is already over.
+
+## Ways to spend less
+
+A$ figures include GST. Checked at JLCPCB on 31 December 2026.
+
+| Change | Saves about | What you give up |
+| --- | --- | --- |
+| Buy the 11 main chips through JLCPCB's [Global Sourcing](https://jlcpcb.com/help/article/how-to-use-jlcpcb-global-sourcing-parts-service) at about Mouser's price (US$15.45) and not its own pre-order (US$22.01) | A$122 | Nothing in the design. Usually 9 to 20 business days, against 9 days, and no cancelling after payment. JLCPCB's exact price shows only after sign-in |
+| Fit the 32 MB flash, W25Q256JVEIQ (C97522, US$3.74, 6,508 in stock), in place of the 64 MB one | A$84 | Half of the main storage. Same footprint, so no board change |
+| Lead-free solder finish on the main board in place of gold | A$27 | Flatter pads under the smallest chips. Not worth it |
+
+The 64 MB chip already chosen is the cheapest one that fits. With 10 boards, JLCPCB's page only offered assembling all 10, so skipping the two spares doesn't work as a saving.
 
 ## Which maker
 
