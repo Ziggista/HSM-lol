@@ -281,7 +281,7 @@ Every supply pin was compared with the [data sheet](https://www.nxp.com/docs/en/
 | 24 (NMI), 43 (ready), 46 (select) | 10 kOhm to 3.3 V | |
 | 10 (loader) | 4.7 kOhm to ground. Bridge `LOADER` to start NXP's loader | |
 
-The same wiring was later compared with NXP's hardware guide, UG10273. It agrees, apart from a 0.1 µF capacitor that could be added on pin 22. See the [circuit check](../w72-circuit-check.md).
+The same wiring was later compared with NXP's hardware guide, UG10273, and with the circuit of NXP's own FRDM-MCXW72 board. It agrees. The comparison added one part, a 0.1 µF capacitor (`C85`) beside pin 22. See the [circuit check](../w72-circuit-check.md).
 
 The wrong voltage could only come from the 3.3 V supply itself, because the other two are made inside the chip. That is why switch 6 starts off. The switch is rated for only 25 mA, so it works a small transistor (Q1) that carries the W72's current.
 
@@ -331,7 +331,7 @@ Everything else matches [rev A's pin map](../hsm-board-v5a/README.md#pin-map). T
 | --- | --- |
 | KiCad circuit check, both boards | 0 errors |
 | KiCad board check, main board, with every switch and light | 0 unconnected, 0 spacing errors, circuit and board match. 16 warnings: 4 printed lines that touch the board's edge, and outlines I removed on purpose from four pin rows and the eight link places under the DIP switch |
-| Ground holes under the W72, read back from the factory files | 12 holes of 0.25 mm, all at least 0.17 mm clear of the 20 paste openings. The pattern [copies NXP's own board](../w72-package-drawing.md#ground-holes-under-the-chip), but was measured from a picture. Compare it with NXP's design files before ordering |
+| Ground holes under the W72, read back from the factory files | 12 holes of 0.25 mm, all at least 0.17 mm clear of the 20 paste openings. The pattern [copies NXP's own board](../w72-package-drawing.md#ground-holes-under-the-chip), and every hole is within 0.03 mm of NXP's design files |
 | KiCad board check, key board | 0 errors, 0 warnings |
 | Keys, in a model of both boards joined | With DIP switches 1 to 4 on, all 20 keys read as their own place, and all 190 pairs read correctly. Three at once can misread. Switch 5 has a place of its own that no one, two or three keys can imitate |
 | JLCPCB placement preview | Every part it could show sits on its pads the right way round, including the 64 MB flash. The main chip and SE052F can't be shown, so their angles are from rev A. The W72, DIP switch, expander, extra buttons, lights and the two small transistors were added after this preview, so their angles haven't been checked there |
@@ -346,4 +346,4 @@ Everything else matches [rev A's pin map](../hsm-board-v5a/README.md#pin-map). T
 - [Factory files](fab/): board files for both, and the main board's parts lists and placement
 - [3D files for a case](case/)
 - [Part sizes](part-sizes.md): where each 3D model's size comes from
-- [Scripts](scripts/): `design5c.py` and `keys5c.py` list the parts, nets and positions. `s1.sh`, `s2.sh`, `s3.sh` and `k.sh` run the rest, and `s4.sh` redoes the labels, checks and board files without rerouting. `w72_ground5c.py` places the holes and paste under the W72. `render/export.sh`, `render/colour.py` and `render/blender_render.py` make the pictures, in Blender. `render/dump.py` and `render/map.py` draw the coloured picture.
+- [Scripts](scripts/): `design5c.py` and `keys5c.py` list the parts, nets and positions. `s1.sh`, `s2.sh`, `s3.sh` and `k.sh` run the rest, and `s4.sh` redoes the labels, checks and board files without rerouting. `w72_ground5c.py` places the holes and paste under the W72, and `add_c85.py` added its last capacitor to the routed board. `render/export.sh`, `render/colour.py` and `render/blender_render.py` make the pictures, in Blender. `render/dump.py` and `render/map.py` draw the coloured picture.
