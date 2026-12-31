@@ -2,7 +2,7 @@
 
 #![allow(non_snake_case)]
 
-use crate::card::{Device, Kind, MAX_MESSAGE};
+use crate::card::{Device, Kind, PinEntry, MAX_MESSAGE};
 use crate::{table, Rv};
 use cryptoki_sys::*;
 use pico2hsm_pqc::mldsa::{self, Set::*};
@@ -104,15 +104,19 @@ fn option(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.is_empty())
 }
 
-/// `PICO2HSM_PROMPT`: 1 or 0; without it, only for somebody at a terminal.
 fn tell_to_press() {
+    tell("press APPROVE on the device");
+}
+
+/// `PICO2HSM_PROMPT`: 1 or 0; without it, only for somebody at a terminal.
+fn tell(what: &str) {
     let show = match option("PICO2HSM_PROMPT").as_deref() {
         Some("0") => false,
         Some(_) => true,
         None => std::io::stderr().is_terminal(),
     };
     if show {
-        eprintln!("press APPROVE on the device");
+        eprintln!("{what}");
     }
 }
 
@@ -724,9 +728,12 @@ pub unsafe extern "C" fn C_GetTokenInfo(id: CK_SLOT_ID, info: *mut CK_TOKEN_INFO
         let open = m.sessions.values().filter(|s| s.slot == i).count();
         let writable = m.sessions.values().filter(|s| s.slot == i && s.writable);
         let writable = writable.count();
-        let r = m.device(i, |s| s.device()?.run(|c| Ok((c.label(), c.attempts()?))));
+        let r = m.device(i, |s| {
+            s.device()?
+                .run(|c| Ok((c.label(), c.attempts()?, c.pin_entry()?)))
+        });
         m.release(i);
-        let (label, attempts) = r?;
+        let (label, attempts, entry) = r?;
         let mut flags = CKF_RNG | CKF_LOGIN_REQUIRED | CKF_TOKEN_INITIALIZED;
         flags |= match attempts {
             None => 0,
@@ -735,6 +742,9 @@ pub unsafe extern "C" fn C_GetTokenInfo(id: CK_SLOT_ID, info: *mut CK_TOKEN_INFO
             Some(2) => CKF_USER_PIN_INITIALIZED | CKF_USER_PIN_COUNT_LOW,
             Some(_) => CKF_USER_PIN_INITIALIZED,
         };
+        if entry == PinEntry::Box {
+            flags |= CKF_PROTECTED_AUTHENTICATION_PATH;
+        }
         let mut token: CK_TOKEN_INFO = CK_TOKEN_INFO {
             label: text(label.as_deref().unwrap_or("pico2hsm")),
             manufacturerID: text("pico2hsm"),
@@ -914,14 +924,26 @@ pub unsafe extern "C" fn C_Login(
             return Err(CKR_USER_ALREADY_LOGGED_IN);
         }
         // SAFETY: the caller's PIN and its length.
-        let pin = unsafe { slice(pin, len) }?;
-        // The device would count a wrong length only as an error, but an
-        // empty PIN asks for the attempts left.
-        if !(6..=16).contains(&pin.len()) {
-            return Err(CKR_PIN_LEN_RANGE);
-        }
+        // None, or an empty one: to be typed on the box.
+        let pin = match len {
+            0 => None,
+            _ => Some(unsafe { slice(pin, len) }?),
+        };
         m.device(slot, |s| {
             let d = s.device()?;
+            let entry = d.run(|c| c.pin_entry())?;
+            match pin {
+                None if entry == PinEntry::Pc => return Err(CKR_PIN_LEN_RANGE),
+                None => tell("type the user PIN on the box"),
+                // It would refuse it, so don't let it cross USB.
+                Some(_) if entry == PinEntry::Box => {
+                    tell("this box takes its PIN from its own keys only: log in without one");
+                    return Err(CKR_PIN_INVALID);
+                }
+                // An empty PIN asks for the attempts left.
+                Some(p) if !(6..=16).contains(&p.len()) => return Err(CKR_PIN_LEN_RANGE),
+                Some(_) => {}
+            }
             d.exclusive(true);
             let r = d.run(|c| c.login(pin));
             if r.is_err() {

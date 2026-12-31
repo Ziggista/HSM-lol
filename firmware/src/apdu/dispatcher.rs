@@ -664,7 +664,7 @@ pub(crate) fn display_algo_of_key_type(key_type: u8) -> u8 {
 }
 
 impl Dispatcher {
-    fn display_applet(&self) -> pico2hsm_core::op::Applet {
+    pub(crate) fn display_applet(&self) -> pico2hsm_core::op::Applet {
         use pico2hsm_core::op::Applet;
         match self.active {
             ActiveProtocol::None => Applet::None,

@@ -29,6 +29,15 @@ pub trait Panel {
     fn approve_light(&mut self, on: bool) -> bool;
     /// Draw these lines, if they aren't there already.
     fn show(&mut self, lines: &Lines);
+    /// The same where only a line or two change, as fast as it goes.
+    fn update(&mut self, lines: &Lines) {
+        self.show(lines);
+    }
+    /// The keys that look closed ([`super::keypad::scan`]).  `None`: a panel
+    /// without keys.
+    fn keys(&mut self) -> Option<u32> {
+        None
+    }
 }
 
 type Fitted = Option<&'static mut (dyn Panel + Send)>;
@@ -99,6 +108,18 @@ pub fn show(lines: &Lines) {
             p.show(lines)
         }
     });
+}
+
+pub fn update(lines: &Lines) {
+    slot::with(|p| {
+        if let Some(p) = p {
+            p.update(lines)
+        }
+    });
+}
+
+pub fn keys() -> Option<u32> {
+    slot::with(|p| p.as_mut().and_then(|p| p.keys()))
 }
 
 /// Say on the screen what is waiting for a press.
