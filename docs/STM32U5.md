@@ -158,12 +158,24 @@ python3 image.py check hsm.bin --public ...      # says which lights will be on
 - **Only the lights change.** The loader takes any marker, and keys, signing and self-tests don't look at it.
 - No tool prints the value, and changing it needs no new build, only a new signature.
 
+### PINs on the box's keys
+
+With the key board plugged in, PINs are typed on the box and never cross USB. That is how it comes; every applet refuses a PIN from the computer with `6985` then, which costs no attempt.
+
+- **Typing.** The screen names the PIN and shows a star for each character. `0` to `9` and `A` to `F` type, BACK deletes and, with nothing typed, cancels, ENTER ends. New PINs are typed twice. 60 seconds without a key end it. DIP switches 1 to 3 have to be on for the keys to work.
+- **What PINs can be.** User PIN 6 to 16 characters, SO-PIN 16, PIV PIN 6 to 8 digits, PIV's PUK 6 to 8, OpenPGP 6 to 16 (its admin PIN 8 to 16). A PIN with any other character can't be typed.
+- **One key at a time.** Two keys held together type nothing, because with three the wiring can show a fourth. So fast, overlapping typing loses characters; the stars show it.
+- **Who checks.** The same code as before: the SE052F for the SmartCard-HSM PINs where it is fitted, the main chip alone for PIV and OpenPGP.
+- **From the PC.** `mldsa-ca.py` and our PKCS#11 driver ask for the entry (`80 5C`, `docs/SC_HSM_APDU_REFERENCE.md`), and OpenSC, or any program that knows readers with a PIN pad, does it the standard way. A first set-up is `mldsa-ca.py set-up`; `sc-hsm-tool --initialize` sends PINs over USB, so it is refused.
+- **For a login with nobody there**, such as OpenBao's: `mldsa-ca.py pins-from pc`, with the SO-PIN and a press. A program on the computer can then read PINs again. `pins-from box` goes back. Unplug the box once after either, so that the computer sees the change.
+
+`firmware/src/port/keypad.rs` reads the keys, `pin_pad.rs` does the rest.
+
 ### What this board has that the firmware doesn't use yet
 
 | Part | State |
 | --- | --- |
 | 64 MB flash | Checked and erased by a wipe. No keys are stored there |
-| 20 keys | Not read, so no PIN entry at the box |
 | `SERIAL USB` port | No command line, no certificate export |
 | W72 | No link to it, not even a wipe |
 | Clock and coin cell | Not set or read |
@@ -196,6 +208,7 @@ Both fetch the threshold code from its own branch. `ram` checks every answer aga
 | Flash, SAES, noise source, tamper, SPI, I2C, clocks, power | No | No: made-up stand-ins | No |
 | Option bytes, hiding the loader, the jump to the image | No | No | No |
 | Zeroise, APPROVE lights, backup lock | Yes: hold, mark, power cuts, locked and dead chips, SE052F model | Yes, with a stand-in for the panel | No |
+| PIN entry on the keys | Yes: a model of the wires and diodes, every pair and triple of keys, the SE052F model | Yes, with the same model of the keys; OpenSC, OpenSSL and `mldsa-ca.py` through a stand-in for USB | No |
 | Build marker, debug lights | No | Yes, all four checksums; not the light chip | No |
 | "Large" rev C: its pins, light chip, screen, 64 MB flash | Screen text only | No | No |
 | Version 5's screen and NEXT button | No driver | | |

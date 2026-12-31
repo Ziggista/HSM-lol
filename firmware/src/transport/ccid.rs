@@ -12,6 +12,7 @@
 //! | 0x63 IccPowerOff | Power off the ICC slot |
 //! | 0x65 GetSlotStatus | Return current slot status |
 //! | 0x6F XfrBlock | Transmit APDU block; return response |
+//! | 0x69 Secure | Ask for a PIN on the box's own keys, if it has them |
 //! | 0x6C GetParameters | Return current T=1 parameters |
 //! | 0x6D ResetParameters | Reset T=1 parameters to defaults |
 //! | 0x61 SetParameters | Set T=1 parameters |
@@ -38,6 +39,8 @@ const CCID_DESCRIPTOR_TYPE: u8 = 0x21;
 /// - dwProtocols: T=1 (0x02)
 /// - dwFeatures: auto params + T=1 + extended APDUs (0x000400FE)
 /// - dwMaxCCIDMessageLength: 4096 (0x00001000)
+///
+/// With keys (`pin_pad::announced`) the last fields say so ([`PIN_PAD`]).
 const CCID_CLASS_DESCRIPTOR: [u8; 54] = [
     54,   // bLength
     0x21, // bDescriptorType (CCID)
@@ -64,12 +67,18 @@ const CCID_CLASS_DESCRIPTOR: [u8; 54] = [
     0x01, // bMaxCCIDBusySlots
 ];
 
+/// Where wLcdLayout and bPINSupport go, and what is there on a box with keys:
+/// 4 lines of 16 characters; PINs can be checked (1) and changed (2).
+#[cfg(port)]
+const PIN_PAD: (core::ops::Range<usize>, [u8; 3]) = (50..53, [0x10, 0x04, 0x03]);
+
 // ─── PC_to_RDR message type codes ─────────────────────────────────────────
 
 const PC_TO_RDR_ICCPOWERON: u8 = 0x62;
 const PC_TO_RDR_ICCPOWEROFF: u8 = 0x63;
 const PC_TO_RDR_GETSLOTSTATUS: u8 = 0x65;
 const PC_TO_RDR_XFRBLOCK: u8 = 0x6F;
+const PC_TO_RDR_SECURE: u8 = 0x69;
 const PC_TO_RDR_GETPARAMETERS: u8 = 0x6C;
 const PC_TO_RDR_RESETPARAMETERS: u8 = 0x6D;
 const PC_TO_RDR_SETPARAMETERS: u8 = 0x61;
@@ -221,6 +230,9 @@ pub struct CcidTransport<'d, D: Driver<'d>> {
     card_powered: bool,
     /// Sequence number from the last XfrBlock; echoed in the DataBlock response.
     pending_seq: u8,
+    /// That was a Secure, not an XfrBlock.
+    #[cfg(port)]
+    pending_secure: bool,
     /// `SESSION_EPOCH` the last complete message was read under.
     msg_epoch: u32,
 }
@@ -240,7 +252,13 @@ impl<'d, D: Driver<'d>> CcidTransport<'d, D> {
         let mut alt = iface.alt_setting(USB_CLASS_CCID, USB_SUBCLASS_CCID, USB_PROTOCOL_CCID, None);
 
         // Write the 54-byte CCID class descriptor after the interface descriptor.
-        alt.descriptor(CCID_DESCRIPTOR_TYPE, &CCID_CLASS_DESCRIPTOR[2..]);
+        #[allow(unused_mut)]
+        let mut class = CCID_CLASS_DESCRIPTOR;
+        #[cfg(port)]
+        if crate::port::pin_pad::announced() {
+            class[PIN_PAD.0].copy_from_slice(&PIN_PAD.1);
+        }
+        alt.descriptor(CCID_DESCRIPTOR_TYPE, &class[2..]);
 
         // Allocate endpoints: Bulk OUT, Bulk IN, Interrupt IN.
         let read_ep = alt.endpoint_bulk_out(None, BULK_MAX_PACKET_SIZE);
@@ -255,6 +273,8 @@ impl<'d, D: Driver<'d>> CcidTransport<'d, D> {
             intr_ep,
             card_powered: false,
             pending_seq: 0,
+            #[cfg(port)]
+            pending_secure: false,
             msg_epoch: 0,
         }
     }
@@ -370,6 +390,23 @@ impl<'d, D: Driver<'d>> CcidTransport<'d, D> {
                     let resp = self.build_slot_status(header.seq, STATUS_CMD_NOT_SUPPORTED, 0x00);
                     self.write_response(&resp).await?;
                 }
+                #[cfg(port)]
+                PC_TO_RDR_SECURE if self.card_powered && crate::port::pin_pad::announced() => {
+                    match crate::port::pin_pad::from_secure(&raw[CCID_HEADER_LEN..]) {
+                        Some(apdu) => {
+                            self.pending_seq = header.seq;
+                            self.pending_secure = true;
+                            raw.clear();
+                            let _ = raw.extend_from_slice(&apdu);
+                            return Ok(raw);
+                        }
+                        None => {
+                            // bError: the offset of what we can't use.
+                            let resp = self.build_slot_status(header.seq, 0x40, 10);
+                            self.write_response(&resp).await?;
+                        }
+                    }
+                }
                 PC_TO_RDR_XFRBLOCK => {
                     // dwFeatures = 0x000400FE includes bit 0x00040000 (Short and
                     // Extended APDU level exchange). The host sends a raw APDU as
@@ -440,6 +477,25 @@ impl<'d, D: Driver<'d>> CcidTransport<'d, D> {
     /// are sent directly — no T=1 framing at the CCID layer.
     pub async fn send_response(&mut self, apdu_response: &[u8]) -> Result<(), CcidError> {
         let seq = self.pending_seq;
+        #[cfg(port)]
+        let mut sw = [0u8; 2];
+        #[cfg(port)]
+        let apdu_response = if core::mem::take(&mut self.pending_secure) {
+            let n = apdu_response.len();
+            sw.copy_from_slice(apdu_response.get(n.wrapping_sub(2)..).unwrap_or(&[0x6F, 0]));
+            match crate::port::pin_pad::to_secure(u16::from_be_bytes(sw)) {
+                Ok(s) => sw = s.to_be_bytes(),
+                Err(error) => {
+                    // bmCommandStatus: failed.
+                    return self
+                        .send_slot_status(RDR_TO_PC_DATABLOCK, seq, 0x40, error)
+                        .await;
+                }
+            }
+            &sw[..]
+        } else {
+            apdu_response
+        };
         let hdr = self.build_data_block_header(seq, apdu_response.len() as u32);
         // Header and payload must travel in one USB bulk transfer.  Sending the
         // 10-byte header alone creates a short packet that terminates the transfer

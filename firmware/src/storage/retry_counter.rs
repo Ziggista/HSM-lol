@@ -278,10 +278,12 @@ pub enum ValueId {
     StoreLastReanchor = 0x08,
     /// Three-copy storage: repairs over the device's life (monotonic).
     StoreRepairs = 0x09,
+    /// Where PINs may come from (`port::pin_pad::Source`, not monotonic).
+    PinSource = 0x0A,
 }
 
 /// Number of [`ValueId`]s (the in-RAM value table).
-pub const MAX_VALUES: usize = 9;
+pub const MAX_VALUES: usize = 10;
 
 impl ValueId {
     /// Every value, in table order (`id − 1`).
@@ -295,6 +297,7 @@ impl ValueId {
         ValueId::StoreReanchors,
         ValueId::StoreLastReanchor,
         ValueId::StoreRepairs,
+        ValueId::PinSource,
     ];
 
     /// The value with record id `id`.
@@ -311,7 +314,10 @@ impl ValueId {
     pub fn monotonic(self) -> bool {
         !matches!(
             self,
-            ValueId::PoolConfig | ValueId::SignatureCounter | ValueId::StoreLastReanchor
+            ValueId::PoolConfig
+                | ValueId::SignatureCounter
+                | ValueId::StoreLastReanchor
+                | ValueId::PinSource
         )
     }
 }

@@ -22,6 +22,10 @@
   mldsa-ca.py import  --key 1 key1.wrapped
   mldsa-ca.py verify  share1.bin share3.bin --backup key1.wrapped
   mldsa-ca.py health  --check
+  mldsa-ca.py set-up                                     (a new box, or one to be wiped: its PINs)
+  mldsa-ca.py new-user-pin                               (after the SO-PIN: a blocked or forgotten one)
+  mldsa-ca.py change-pin
+  mldsa-ca.py pins-from pc                               ("Large": let the computer send PINs too)
   mldsa-ca.py status
   mldsa-ca.py modules --want rsa+piv                     (before an update: would keys go out of reach?)
   mldsa-ca.py signing-chip
@@ -44,7 +48,9 @@ certificate by itself: `issue --public-key` takes your word for whose it is.
 finds that CA's revocation list and certificate.  They can't be added later, and
 this tool does not publish the files.
 
-PINs are asked for, never taken from the command line.
+PINs are asked for, never taken from the command line.  A box with keys
+("Large") asks for them itself: they are typed there and never reach the
+computer.  It types 0 to 9 and A to F.
 
 Shares.  The device encrypts each share for its holder, so the computer that
 runs `split` never sees one it can use.  To restore, the new board makes a key
@@ -60,9 +66,9 @@ approved-only firmware refuses to give out or take such shares.
 Several boards.  With more than one plugged in, the tool does nothing until
 told which: --serial, or HSM_SERIAL in the environment, with the number that
 `boards` shows.  It is the board's USB serial number, which Linux and macOS
-put in the reader's name.  Windows doesn't: there `boards` shows names only,
---reader NAME takes one, and since Windows numbers the readers in the order
-it met them, check with one board plugged in which is which.
+put in the reader's name.  Windows doesn't, so there the tool asks each board
+itself.  A board that shows none is in use by another program or has older
+firmware; --reader NAME takes that one.
 
 A board with an APPROVE button waits for one press for every signature,
 decapsulation, backup and split.
@@ -566,6 +572,27 @@ def so_pin(text):
     raise SystemExit("the SO-PIN is 16 hex digits")
 
 
+PIN_PAD_SAYS = {0x6401: "cancelled on the box; no PIN attempt was used up",
+                0x6402: "the two new PINs differ; nothing was changed",
+                0x6408: "nobody typed a PIN on the box in time (are its switches 1 to 3 on?)"}
+
+
+def new_secret(what, check):
+    """A new PIN, typed twice on this computer."""
+    pin = check(getpass.getpass(f"New {what}: "))
+    if pin != check(getpass.getpass(f"New {what} again: ")):
+        raise SystemExit("they differ")
+    return pin
+
+
+def user_pin(text, keys_only=False):
+    if not 6 <= len(text) <= 16:
+        raise SystemExit("the user PIN has 6 to 16 characters")
+    if keys_only and set(text) - set("0123456789ABCDEF"):
+        raise SystemExit("the box has keys for 0 to 9 and A to F only: another PIN could never be typed there")
+    return text.encode()
+
+
 class Hsm:
     def __init__(self, transmit):
         self._transmit = transmit
@@ -585,15 +612,73 @@ class Hsm:
             raise SystemExit(f"wrong PIN, {sw & 15} attempts left")
         if sw == 0x6F10:
             raise SystemExit("no signing chip (W72) that works and is paired; try `signing-chip`")
+        if sw in PIN_PAD_SAYS:
+            raise SystemExit(PIN_PAD_SAYS[sw])
         if sw == 0x6400:
             raise SystemExit("the secure chip did not answer; no PIN attempt was used up by this")
         if sw != 0x9000:
             raise SystemExit(f"device refused INS {ins:02X} P1 {p1:02X}: {sw:04X}")
         return out
 
+    def pin_entry(self):
+        """Where it takes PINs from: "pc" (it has no keys), "box", or "either"."""
+        out, sw = self._transmit(bytes([0x80, 0x5C, 1, 0, 0, 0, 0]))
+        if sw != 0x9000 or out[:1] != b"\1":
+            return "pc"
+        return "either" if out[1] == 1 else "box"
+
+    def on_the_box(self, what, cla, ins, p1, p2, more=b""):
+        """A command whose PINs are typed on the box."""
+        print(f"{what} on the box", file=sys.stderr)
+        self.command(0x80, 0x5C, 0, 0, bytes([cla, ins, p1, p2]) + more)
+
+    def set_up(self, tries=3, dkek_shares=None):
+        tlv = lambda t, v: bytes([t, len(v)]) + v
+        more = tlv(0x80, b"\0\1") + tlv(0x91, bytes([tries]))
+        if dkek_shares is not None:
+            more += tlv(0x92, bytes([dkek_shares]))
+        entry = self.pin_entry()
+        if entry == "box":
+            self.on_the_box("type the SO-PIN and a new user PIN", 0x80, 0x50, 0, 0, more)
+            return
+        so = new_secret("SO-PIN (16 hex digits; for a second set-up the present one)", so_pin)
+        user = new_secret("user PIN", lambda t: user_pin(t, entry == "either"))
+        self.command(0x80, 0x50, 0, 0, more + tlv(0x82, so) + tlv(0x81, user))
+
+    def new_user_pin(self):
+        """After the security officer's login."""
+        entry = self.pin_entry()
+        if entry == "box":
+            self.on_the_box("type the new user PIN", 0x00, 0x2C, 2, 0x81)
+        else:
+            self.command(0x00, 0x2C, 2, 0x81, new_secret("user PIN", lambda t: user_pin(t, entry == "either")))
+
+    def change_pin(self, security_officer):
+        ref = 0x88 if security_officer else 0x81
+        entry, who = self.pin_entry(), "SO-PIN" if security_officer else "user PIN"
+        if entry == "box":
+            self.on_the_box(f"type the old and the new {who}", 0x00, 0x24, 1, ref)
+            return
+        check = so_pin if security_officer else lambda t: user_pin(t, entry == "either")
+        # The old one may be from before the box had keys.
+        old = so_pin(getpass.getpass(f"Old {who}: ")) if security_officer else getpass.getpass(f"Old {who}: ").encode()
+        new = new_secret(who, check)
+        self.command(0x00, 0x24, 1, ref, bytes([0x80, len(old)]) + old + bytes([0x81, len(new)]) + new)
+
+    def take_pins_from(self, where):
+        if self.pin_entry() == "pc":
+            raise SystemExit("this box has no keys: its PINs always come from the computer")
+        print("press APPROVE on the device", file=sys.stderr)
+        self.command(0x80, 0x5C, 2, int(where == "pc"))
+
     def login(self, security_officer=False):
         who = "SO-PIN" if security_officer else "User PIN"
-        pin = getpass.getpass(f"{who}: ")
+        entry, pin = self.pin_entry(), ""
+        if entry != "box":
+            pin = getpass.getpass(f"{who}: " if entry == "pc" else f"{who} (or only ENTER, to type it on the box): ")
+        if entry != "pc" and not pin:
+            self.on_the_box(f"type the {who}", 0x00, 0x20, 0x00, 0x88 if security_officer else 0x81)
+            return
         pin = so_pin(pin) if security_officer else pin.encode()
         self.command(0x00, 0x20, 0x00, 0x88 if security_officer else 0x81, pin)
 
@@ -742,8 +827,21 @@ def reader_serial(name):
     return m.group(1).upper() if m else None
 
 
-def describe(names):
-    return "\n".join(f"  {reader_serial(n) or 'no serial number shown':24}  {n}" for n in names)
+def ask_serial(transmit):
+    """The board's own answer, for systems whose reader names don't show it;
+    None from older firmware.  `transmit` gives data, SW1, SW2."""
+    question = [0x80, 0x54, 0x6C, 0x00, 0x00]
+    for select in (False, True):      # a SELECT would end another program's login
+        if select:
+            transmit([0x00, 0xA4, 0x04, 0x00, len(AID), *AID, 0x00])
+        data, *sw = transmit(question)
+        if sw == [0x90, 0x00] and data[:1] == [1] and re.fullmatch(rb"[0-9A-F]+", bytes(data[1:])):
+            return bytes(data[1:]).decode()
+    return None
+
+
+def describe(boards):
+    return "\n".join(f"  {serial or 'no serial number shown':24}  {n}" for n, serial in boards.items())
 
 
 def find_boards(names, answers=lambda name: False):
@@ -752,30 +850,50 @@ def find_boards(names, answers=lambda name: False):
     return [n for n in names if "pico2hsm" in n.lower()] or [n for n in names if answers(n)]
 
 
-def choose(boards, serial=None, reader=None):
+def choose(names, serial=None, reader=None, ask=lambda name: None):
     """The one board to talk to, never a guess: with several plugged in, a key
-    made, a signature or a setting would land on whichever came first."""
-    if not boards:
+    made, a signature or a setting would land on whichever came first.  `ask`
+    gets a board's serial number from itself, where its name shows none."""
+    if not names:
         raise SystemExit("no HSM found: is it plugged in, and is the smart-card service running?")
     if reader:
-        if reader not in boards:
-            raise SystemExit(f"no HSM at a reader named {reader!r}; found:\n{describe(boards)}")
+        if reader not in names:
+            raise SystemExit(f"no HSM at a reader named {reader!r}; found:\n{describe(serials(names, ask))}")
         return reader
-    if serial:
-        match = [n for n in boards if reader_serial(n) == serial.upper()]
-        if len(match) == 1:
-            return match[0]
-        if match:
-            raise SystemExit(f"{len(match)} boards show serial number {serial}: unplug all but one, "
-                             f"or give --reader NAME\n{describe(match)}")
-        if not any(reader_serial(n) for n in boards):
-            raise SystemExit("this system doesn't show serial numbers in reader names: give --reader NAME\n"
-                             + describe(boards))
-        raise SystemExit(f"no HSM with serial number {serial}; found:\n{describe(boards)}")
-    if len(boards) > 1:
+    if not serial and len(names) == 1:
+        return names[0]
+    boards = serials(names, ask)
+    if not serial:
         raise SystemExit(f"{len(boards)} HSMs are plugged in, and I won't guess which you mean.  "
                          f"Give --serial NUMBER (or --reader NAME):\n{describe(boards)}")
-    return boards[0]
+    match = [n for n in boards if boards[n] == serial.upper()]
+    if len(match) == 1:
+        return match[0]
+    if match:
+        raise SystemExit(f"{len(match)} boards show serial number {serial}: unplug all but one, "
+                         f"or give --reader NAME\n{describe({n: boards[n] for n in match})}")
+    if not all(boards.values()):
+        raise SystemExit(f"no HSM shows serial number {serial}.  One that shows none is in use by another "
+                         f"program or has older firmware: give --reader NAME\n{describe(boards)}")
+    raise SystemExit(f"no HSM with serial number {serial}; found:\n{describe(boards)}")
+
+
+def serials(names, ask):
+    return {n: reader_serial(n) or ask(n) for n in names}
+
+
+def at_reader(name, talk):
+    """What `talk` makes of a connection to one reader; None if there is none."""
+    from smartcard.System import readers as pcsc_readers
+    try:
+        c = next(r for r in pcsc_readers() if str(r) == name).createConnection()
+        c.connect()
+        try:
+            return talk(lambda apdu: c.transmit(list(apdu)))
+        finally:
+            c.disconnect()
+    except Exception:      # no card in it, or one in use
+        return None
 
 
 def readers():
@@ -783,17 +901,9 @@ def readers():
     from smartcard.System import readers as pcsc_readers
 
     def answers(name):
-        try:
-            c = next(r for r in found if str(r) == name).createConnection()
-            c.connect()
-            try:
-                return c.transmit([0x00, 0xA4, 0x04, 0x00, len(AID), *AID, 0x00])[1:] == [0x90, 0x00]
-            finally:
-                c.disconnect()
-        except Exception:      # no card in it, or one in use
-            return False
-    found = pcsc_readers()
-    return find_boards([str(r) for r in found], answers)
+        select = [0x00, 0xA4, 0x04, 0x00, len(AID), *AID, 0x00]
+        return at_reader(name, lambda transmit: list(transmit(select)[1:]) == [0x90, 0x00])
+    return find_boards([str(r) for r in pcsc_readers()], answers)
 
 
 AID = bytes.fromhex("E82B0601040181C31F0201")     # SC-HSM
@@ -803,9 +913,9 @@ def connect(serial=None, reader=None):
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from pico2hsm.device import Pico2HSM
     boards = readers()
-    name = choose(boards, serial, reader)
+    name = choose(boards, serial, reader, lambda n: at_reader(n, ask_serial))
     if len(boards) > 1:
-        print(f"board: {reader_serial(name) or name}", file=sys.stderr)
+        print(f"board: {reader_serial(name) or serial or name}", file=sys.stderr)
     dev = Pico2HSM(reader_name=name)
     dev.connect()
     dev.select_applet()
@@ -918,6 +1028,14 @@ def main():
     cmd("signing-chip", ("--pair", {"action": "store_true",
                                     "help": "tie this board and its W72 together, once and for good"}),
         key=False)
+    cmd("set-up", ("--tries", {"type": int, "default": 3, "choices": range(1, 16), "metavar": "1-15",
+                                "help": "wrong user PINs until it is blocked (default 3)"}),
+        ("--dkek-shares", {"type": int, "help": "for backups in the SmartCard-HSM's way"}),
+        ("--pins-from", {"choices": ("box", "pc"), "help": "for a box with keys: only those (as it comes), "
+                         "or the computer too, which OpenBao needs"}), key=False)
+    cmd("new-user-pin", key=False)
+    cmd("change-pin", ("--so", {"action": "store_true", "help": "the SO-PIN"}), key=False)
+    cmd("pins-from", ("where", {"choices": ("box", "pc")}), key=False)
     cmd("update-mode", key=False)
     cmd("boot-keys", key=False)
     cmd("retire-boot-key", ("slot", {"type": int, "choices": (0, 1)}), key=False)
@@ -932,7 +1050,7 @@ def main():
         chosen["serial"] = os.environ["HSM_SERIAL"]
     if a.cmd == "boards":
         found = readers()
-        print(describe(found) if found else "no HSM found")
+        print(describe(serials(found, lambda n: at_reader(n, ask_serial))) if found else "no HSM found")
         return
 
     pem = serialization.Encoding.PEM
@@ -1030,6 +1148,8 @@ def main():
         except SystemExit:
             text, chip_good = "secure chip: this firmware can't tell", True
         print(text)
+        print("PINs come from " + {"pc": "the computer (the box has no keys)", "box": "the box's keys only",
+                                   "either": "the box's keys or the computer"}[hsm.pin_entry()])
         if not (good and chip_good):
             raise SystemExit(1)
         return
@@ -1059,6 +1179,29 @@ def main():
         print(text)
         if not good:
             raise SystemExit("needs attention: make a backup now")
+        return
+    if a.cmd == "set-up":
+        print("A set-up wipes every key of the HSM applet, for good (not PIV's and OpenPGP's).")
+        if input("Go on? [yes/no] ") != "yes":
+            raise SystemExit("nothing done")
+        if a.pins_from:
+            hsm.take_pins_from(a.pins_from)
+        hsm.set_up(a.tries, a.dkek_shares)
+        print("set up")
+        return
+    if a.cmd == "change-pin":
+        hsm.change_pin(a.so)
+        print("changed")
+        return
+    if a.cmd in ("new-user-pin", "pins-from"):
+        hsm.login(True)
+        if a.cmd == "new-user-pin":
+            hsm.new_user_pin()
+            print("changed")
+        else:
+            hsm.take_pins_from(a.where)
+            print("from now on PINs come from " + ("the box's keys only" if a.where == "box" else
+                  "the computer too: a program there can read them.  Unplug the box once"))
         return
     hsm.login(a.cmd in ("split", "restore", "touch", "update-mode", "retire-boot-key"))
     if a.cmd == "keygen":

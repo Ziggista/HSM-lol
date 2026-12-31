@@ -835,14 +835,7 @@ fn init_rsa_pool(store: &mut pico2hsm_firmware::storage::BoardKeyStore) {
 #[cfg(rp)]
 fn usb_serial() -> &'static str {
     static SERIAL: StaticCell<[u8; 16]> = StaticCell::new();
-    let Ok(id) = embassy_rp::otp::get_chipid() else {
-        return "0001";
-    };
-    let buf = SERIAL.init([0; 16]);
-    for (i, b) in buf.iter_mut().enumerate() {
-        *b = b"0123456789ABCDEF"[((id >> (60 - 4 * i)) & 0xF) as usize];
-    }
-    core::str::from_utf8(buf).unwrap_or("0001")
+    pico2hsm_firmware::security::device::serial(SERIAL.init([0; 16]))
 }
 
 /// One-time initialised key store — lives for the duration of the firmware.

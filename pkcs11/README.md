@@ -23,6 +23,13 @@ with post-quantum keys to build on.
   one key, with the SO-PIN and a press. An automatic CA needs that, and then
   whoever controls the computer while it is logged in can sign.
 
+On a "Large" box with its keys the PIN stays there too: the driver reports a
+token with its own way to log in (`CKF_PROTECTED_AUTHENTICATION_PATH`), a login
+without a PIN waits until it is typed on the box, and one with a PIN is refused
+(`CKR_PIN_INVALID`) before anything is sent. So leave out `--pin` and
+`pin-value`. For a program that logs in with nobody there, such as OpenBao, see
+`mldsa-ca.py pins-from pc` in `docs/STM32U5.md`.
+
 While a program is logged in it holds the board alone, so no other program can
 use its login. That also means `mldsa-ca.py` and OpenSC can't reach the board
 until it logs out or ends.
@@ -89,7 +96,7 @@ program reads: the board keeps the key, the program gets the secret.
 |---|---|
 | `PICO2HSM_NEW_KEYS=w72` | new keys are made in the W72: no backup exists, at most four, and it must be paired |
 | `PICO2HSM_ALLOW_HASH=1` | new keys may sign a hash, for messages over 4,000 bytes; the board can't check what a hash stands for |
-| `PICO2HSM_PROMPT=0` / `1` | never / always say "press APPROVE" on standard error (default: only on a terminal) |
+| `PICO2HSM_PROMPT=0` / `1` | never / always say "press APPROVE" or "type the user PIN on the box" on standard error (default: only on a terminal) |
 
 ## Limits
 
@@ -104,7 +111,7 @@ program reads: the board keeps the key, the program gets the secret.
 - Keys show only after login, since the board gives public keys only then.
 - No certificates are stored: one with ML-DSA is larger than a file on the
   board can be. Keep them in files or in the CA software.
-- No PIN change, set-up or key import: use `sc-hsm-tool` and `mldsa-ca.py`.
+- No PIN change, set-up or key import: use `mldsa-ca.py` or `sc-hsm-tool`.
 
 ## Tests
 
@@ -115,3 +122,7 @@ program reads: the board keeps the key, the program gets the secret.
   vsmartcard's `vpcd`. There is no W72 in either.
 - `tests/run.sh`: keys, signatures, ML-KEM (also through `kem.py`),
   refusals and a small CA against it.
+- `tests/pin_pad.sh`, and `run.sh` with `KEYS=`: PINs typed on the keys of
+  "Large", with our tools, OpenSSL and OpenSC, and a look through everything the
+  computer sent for those PINs. Needs the bridge with `--stm32u5 --keys` and
+  `tests/pinpad_ifd.c` in place of `vpcd`, which has no PIN pad.

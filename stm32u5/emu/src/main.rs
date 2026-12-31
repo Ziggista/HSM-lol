@@ -14,6 +14,7 @@
 
 mod memory;
 mod time;
+mod wiring;
 
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering::SeqCst};
 use cortex_m_rt::{entry, exception};
@@ -22,10 +23,11 @@ use embassy_executor::InterruptExecutor;
 use embassy_time::{Instant, Timer};
 use memory::{hold, switch, Big, Eeprom, RamFlash};
 use pico2hsm_firmware::port::flash::PageFlash;
+use pico2hsm_firmware::port::keypad::{self, Matrix};
 use pico2hsm_firmware::port::panel::{self, Panel, Switches};
 use pico2hsm_firmware::port::run::{self, ChipWires, Parts, Wires};
 use pico2hsm_firmware::port::screen::{Line, Lines};
-use pico2hsm_firmware::port::{marker, Chip, Light, Locks};
+use pico2hsm_firmware::port::{marker, pin_pad, Chip, Light, Locks};
 use pico2hsm_firmware::secure_chip::se05x::{Bus, NoAnswer};
 use pico2hsm_u5boot::{image, install};
 use static_cell::StaticCell;
@@ -133,7 +135,9 @@ impl Chip for Emulated {
 }
 
 /// The front panel of "Large" rev C, as far as the firmware sees it.
-struct Front;
+struct Front(wiring::Wiring);
+/// Keys held down, one bit each as in `keypad::scan`.
+static KEYS_DOWN: AtomicU32 = AtomicU32::new(0);
 static SCREEN: critical_section::Mutex<core::cell::RefCell<Lines>> =
     critical_section::Mutex::new(core::cell::RefCell::new([const { Line::new() }; 4]));
 /// The APPROVE lights are bit 2 of the lights the host sees; bit 3 stays on
@@ -172,6 +176,17 @@ impl Panel for Front {
     fn show(&mut self, lines: &Lines) {
         critical_section::with(|cs| *SCREEN.borrow(cs).borrow_mut() = lines.clone());
         serve_during_wipe();
+    }
+    fn keys(&mut self) -> Option<u32> {
+        // The other tests have the board without keys.
+        if hold().switches & switch::KEYS == 0 {
+            return None;
+        }
+        self.0.closed = KEYS_DOWN.load(SeqCst);
+        if self.armed() {
+            self.0.closed |= wiring::Wiring::ARM;
+        }
+        Some(keypad::scan(&mut self.0))
     }
 }
 
@@ -258,6 +273,14 @@ fn simple(kind: u8, data: &[u8]) {
             hold().switches = data[0].into();
             uart::frame(b'P', &[]);
         }
+        // Keys held down.
+        b'K' => {
+            KEYS_DOWN.store(
+                u32::from_le_bytes([data[0], data[1], data[2], data[3]]),
+                SeqCst,
+            );
+            uart::frame(b'K', &[]);
+        }
         // The screen, 16 letters a line; also forgets that the APPROVE
         // lights were on.
         b'T' => {
@@ -327,8 +350,9 @@ fn drain() {
     }
 }
 
-/// Take one simple request, if one has begun to come in.
-fn simple_frame() {
+/// Take one simple request, if one has begun to come in.  `true`: it was
+/// the plug being pulled, for the caller to do.
+fn simple_frame() -> bool {
     let get = || loop {
         if let Some(b) = uart::try_get() {
             return b;
@@ -340,8 +364,21 @@ fn simple_frame() {
         for b in &mut data[..n] {
             *b = get();
         }
+        if kind == b'S' {
+            return true;
+        }
         simple(kind, &data[..n]);
     }
+    false
+}
+
+/// The session is over: the applets start over.
+async fn replug() {
+    use pico2hsm_firmware::{APDU_EPOCH, SESSION_EPOCH};
+    APDU_EPOCH.store(SESSION_EPOCH.load(SeqCst), SeqCst);
+    run::post_apdu(&[]).await;
+    drop(run::response().await);
+    uart::frame(b'S', &[]);
 }
 
 /// The host's side of USB: one command, one answer.
@@ -358,26 +395,52 @@ async fn host() {
         }
         let data = &buf[..n];
         match kind {
-            b'A' => {
+            // `V`: what a USB reader gets as PC_to_RDR_Secure.  The answer is
+            // bError, then what a response would hold.
+            b'A' | b'V' => {
+                let asked = if kind == b'V' {
+                    pin_pad::from_secure(data)
+                } else {
+                    None
+                };
+                if kind == b'V' && asked.is_none() {
+                    uart::frame(b'V', &[10]);
+                    continue;
+                }
                 APDU_EPOCH.store(SESSION_EPOCH.load(SeqCst), SeqCst);
-                run::post_apdu(data).await;
+                run::post_apdu(asked.as_ref().map_or(data, |a| &a[..])).await;
                 // A person may do something while the command waits.
+                let mut unplugged = false;
                 let r = loop {
                     let wait = embassy_time::Duration::from_millis(1);
                     if let Ok(r) = embassy_time::with_timeout(wait, run::response()).await {
                         break r;
                     }
-                    simple_frame();
+                    if simple_frame() {
+                        // Unplugged while it waits: the command has to end.
+                        unplugged = true;
+                        bump_session_epoch();
+                    }
                 };
-                uart::frame(b'A', &r);
+                if unplugged {
+                    drop(r);
+                    replug().await;
+                    continue;
+                }
+                if kind == b'A' {
+                    uart::frame(b'A', &r);
+                    continue;
+                }
+                let sw = r.last_chunk().map_or(0x6F00, |b| u16::from_be_bytes(*b));
+                match pin_pad::to_secure(sw) {
+                    Ok(sw) => uart::frame(b'V', &[0, (sw >> 8) as u8, sw as u8]),
+                    Err(error) => uart::frame(b'V', &[error]),
+                }
             }
             // Unplugged and plugged in again, power staying on.
             b'S' => {
                 bump_session_epoch();
-                APDU_EPOCH.store(SESSION_EPOCH.load(SeqCst), SeqCst);
-                run::post_apdu(&[]).await;
-                drop(run::response().await);
-                uart::frame(b'S', &[]);
+                replug().await;
             }
             _ => simple(kind, data),
         }
@@ -445,7 +508,7 @@ fn main() -> ! {
     pico2hsm_firmware::port::install(&Emulated);
     static F: StaticCell<Front> = StaticCell::new();
     static G: StaticCell<Big> = StaticCell::new();
-    panel::install(F.init(Front));
+    panel::install(F.init(Front(Default::default())));
     static A: StaticCell<Eeprom> = StaticCell::new();
     static B: StaticCell<Eeprom> = StaticCell::new();
     static S: StaticCell<NoSecureChip> = StaticCell::new();

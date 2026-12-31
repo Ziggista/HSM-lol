@@ -415,6 +415,7 @@ def test_signing_chip_pairing(monkeypatch, capsys):
     assert refused and [s[1:4] for s in sent] == [b"\x54\x69\0"]
     sent, refused = run(monkeypatch, "signing-chip", "--pair", pairing=0)
     assert not refused
+    sent.pop(1)     # "do you have keys to type the PIN on?"
     assert [s[1:4] for s in sent] == [b"\x54\x69\0", b"\x20\0\x88", b"\x54\x69\1", b"\x54\x69\0"]
 
 

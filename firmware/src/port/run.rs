@@ -11,7 +11,7 @@
 //! missing is the hand-over of flash work between two cores.
 
 use super::flash::{PageFlash, Region};
-use super::{panel, screen, zeroise};
+use super::{panel, pin_pad, screen, zeroise};
 use crate::apdu::dispatcher::Dispatcher;
 use crate::mailbox::{Mailbox, Taken};
 use crate::security::key_management::KeyObject;
@@ -22,7 +22,7 @@ use crate::storage::twin_log::TwinLog;
 use crate::storage::{KeyStore, SoPin, SoPinHome, StoreReport};
 use crate::transport::ccid::{CcidError, CcidTransport};
 use crate::watchdog::{self, crumb, ResetCause};
-use core::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering::SeqCst};
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
 use embassy_time::{Duration, Instant, Timer};
 use heapless::Vec;
@@ -256,6 +256,7 @@ pub fn boot(parts: Parts) -> Device {
     dispatcher.set_boot_health(boot_health(r.is_ok(), key_present, store));
     dispatcher.note_session(crate::SESSION_EPOCH.load(SeqCst));
     crate::display_snapshot::publish(&dispatcher.display_snapshot());
+    pin_pad::announce(store, panel::keys().is_some());
     Device {
         flash: parts.flash,
         dispatcher,
@@ -476,6 +477,10 @@ impl Front {
             if locked { "Backups locked" } else { "" },
             "",
         ]);
+        if RESULT_UNTIL.load(SeqCst).wrapping_sub(now_u32()) as i32 > 0 {
+            self.said = screen::Lines::default();
+            return;
+        }
         if lines != self.said {
             (self.said, self.since) = (lines.clone(), Instant::now());
         }
@@ -484,6 +489,52 @@ impl Front {
         } else {
             panel::show(&screen::Lines::default());
         }
+    }
+}
+
+/// What came of typing a PIN stays on the screen until then, in ms.
+static RESULT_UNTIL: AtomicU32 = AtomicU32::new(0);
+const RESULT_MS: u32 = 2500;
+
+fn now_u32() -> u32 {
+    Instant::now().as_millis() as u32
+}
+
+/// The front panel while a PIN is typed.
+struct Person;
+
+impl pin_pad::Desk for Person {
+    fn keys(&mut self) -> Option<u32> {
+        panel::keys()
+    }
+    fn show(&mut self, text: &screen::Lines) {
+        // APPROVE does nothing now.
+        panel::approve_light(false);
+        panel::show(text);
+    }
+    fn update(&mut self, text: &screen::Lines) {
+        panel::update(text);
+    }
+    fn say(&mut self, text: &screen::Lines) {
+        panel::show(text);
+        RESULT_UNTIL.store(now_u32().wrapping_add(RESULT_MS), SeqCst);
+    }
+    fn now_ms(&self) -> u64 {
+        Instant::now().as_millis()
+    }
+    fn pause(&mut self) -> Result<(), pin_pad::Stop> {
+        if panel::armed() {
+            return Err(pin_pad::Stop::Armed);
+        }
+        if crate::SESSION_EPOCH.load(SeqCst) != crate::APDU_EPOCH.load(SeqCst) {
+            return Err(pin_pad::Stop::Gone);
+        }
+        crate::WATCHDOG_HEARTBEAT.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+        embassy_time::block_for(Duration::from_millis(5));
+        Ok(())
+    }
+    fn approve(&mut self, text: &screen::Lines) -> Result<(), u16> {
+        crate::presence::require_saying(text)
     }
 }
 
@@ -670,7 +721,7 @@ impl Device {
         let mut front = Front::new(flash);
         loop {
             crumb(0x0210_0000);
-            let apdu = next_apdu(store, dispatcher, &mut front);
+            let mut apdu = next_apdu(store, dispatcher, &mut front);
             crumb(0x0211_0000 | u32::from(apdu.get(1).copied().unwrap_or(0)));
             // Authentication ends with the session it was made in, and a
             // command belongs to the session it was *sent* in.
@@ -710,14 +761,9 @@ impl Device {
                 answer();
                 continue;
             }
-            if dispatcher.display_begin(&apdu) {
-                publish(&dispatcher.display_snapshot());
-            }
             crumb(0x0215_0000);
             fill_response(|out| {
-                let mut ks = Store(store);
-                dispatcher.dispatch_into(&apdu, &mut ks, out);
-                dispatcher.display_end(out, &mut ks);
+                pin_pad::serve(&mut Person, dispatcher, &mut Store(store), &mut apdu, out);
             });
             crumb(0x0216_0000);
             // The command may carry PINs or keys: dropping it wipes it.
@@ -903,14 +949,10 @@ pub async fn usb<D: embassy_usb::driver::Driver<'static>>(driver: D) {
         cdc: CdcAcmState::new(),
         session: Session,
     });
-    let id = super::chip().id();
-    for (i, c) in b.serial.iter_mut().enumerate() {
-        *c = b"0123456789ABCDEF"[((id >> (60 - 4 * i)) & 0xF) as usize];
-    }
     let mut config = embassy_usb::Config::new(USB_VID, USB_PID);
     config.manufacturer = Some("pico2hsm");
     config.product = Some("pico2hsm SC-HSM");
-    config.serial_number = core::str::from_utf8(&b.serial).ok();
+    config.serial_number = Some(crate::security::device::serial(&mut b.serial));
     config.max_power = 100;
     let mut builder = embassy_usb::Builder::new(
         driver,

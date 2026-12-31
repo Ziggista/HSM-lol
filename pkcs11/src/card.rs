@@ -75,6 +75,16 @@ impl Kind {
     }
 }
 
+/// Where a box takes PINs from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PinEntry {
+    /// It has no keys.
+    Pc,
+    /// Only from its own keys.
+    Box,
+    Either,
+}
+
 pub struct Device {
     card: Card,
 }
@@ -197,12 +207,30 @@ impl Commands<'_> {
         })
     }
 
-    pub fn login(&self, pin: &[u8]) -> Rv<()> {
-        match self.send(0x00, 0x20, 0x00, 0x81, pin)?.0 {
+    /// Where the box takes PINs from.
+    pub fn pin_entry(&self) -> Rv<PinEntry> {
+        Ok(match self.send(0x80, 0x5C, 0x01, 0x00, &[])? {
+            (0x9000, r) if r.first() == Some(&1) => match r.get(1) {
+                Some(1) => PinEntry::Either,
+                _ => PinEntry::Box,
+            },
+            _ => PinEntry::Pc,
+        })
+    }
+
+    /// `None`: typed on the box, which takes as long as the person does.
+    pub fn login(&self, pin: Option<&[u8]>) -> Rv<()> {
+        let r = match pin {
+            Some(pin) => self.send(0x00, 0x20, 0x00, 0x81, pin)?,
+            None => self.send(0x80, 0x5C, 0x00, 0x00, &[0x00, 0x20, 0x00, 0x81])?,
+        };
+        match r.0 {
             0x9000 => Ok(()),
             0x6983 | 0x63C0 => Err(CKR_PIN_LOCKED),
             sw if sw & 0xFFF0 == 0x63C0 => Err(CKR_PIN_INCORRECT),
             0x6700 => Err(CKR_PIN_LEN_RANGE),
+            // On the box: cancelled, or nobody typed.
+            0x6401 | 0x6408 => Err(CKR_FUNCTION_CANCELED),
             0x6982 | 0x6985 => Err(CKR_USER_PIN_NOT_INITIALIZED),
             sw => Err(refused(sw)),
         }

@@ -52,6 +52,8 @@ pub mod switch {
     pub const NO_EXPANDER: u32 = 8;
     /// Memory chip B doesn't answer.
     pub const NO_CHIP_B: u32 = 16;
+    /// A key board is plugged in.
+    pub const KEYS: u32 = 32;
 }
 
 /// Emulated hardware: everything may touch it at any time, one word at a

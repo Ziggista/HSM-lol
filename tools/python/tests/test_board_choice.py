@@ -74,6 +74,36 @@ def test_serial_where_names_show_none():
     assert "--reader" in refused([WIN0, WIN1], serial="E66141040396962A")
 
 
+def test_serial_from_the_board_where_names_show_none():
+    ask = {WIN0: "E66141040396962A", WIN1: "E661410403AA11BB"}.get
+    assert ca.choose([WIN0, WIN1], serial="e661410403aa11bb", ask=ask) == WIN1
+    text = refused([WIN0, WIN1], ask=ask)
+    assert "won't guess" in text and "E66141040396962A" in text and "E661410403AA11BB" in text
+    assert "no HSM with serial number" in refused([WIN0], serial="E661", ask=ask)
+    assert "2 boards show" in refused([WIN0, WIN1], serial="0001", ask=lambda n: "0001")
+    # One is in use elsewhere: it may be the right one.
+    assert "--reader" in refused([WIN0, WIN1], serial="E661410403AA11BB", ask={WIN0: "E66141040396962A"}.get)
+    # A name that shows the number is not asked.
+    assert ca.choose([A, B], serial="E661410403AA11BB", ask=lambda n: 1 / 0) == B
+
+
+def test_a_board_is_asked_and_selected_only_if_it_has_to_be():
+    def board(answers):
+        sent = []
+
+        def transmit(apdu):
+            sent.append(apdu[1])
+            return answers.pop(0)
+        return ca.ask_serial(transmit), sent
+    good = ([1, *b"E661410403AA11BB"], 0x90, 0x00)
+    assert board([good]) == ("E661410403AA11BB", [0x54])
+    # Another applet was selected.
+    assert board([([], 0x6D, 0x00), ([], 0x90, 0x00), good]) == ("E661410403AA11BB", [0x54, 0xA4, 0x54])
+    # Older firmware, and answers that are no serial number.
+    for bad in (([], 0x6A, 0x86), ([2, 65], 0x90, 0x00), ([1], 0x90, 0x00), ([1, 0x1B], 0x90, 0x00)):
+        assert board([bad, ([], 0x90, 0x00), bad])[0] is None
+
+
 def test_choice_by_reader_name():
     assert ca.choose([WIN0, WIN1], reader=WIN1) == WIN1
     assert "no HSM at a reader named" in refused([WIN0, WIN1], reader="pico2hsm")

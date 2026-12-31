@@ -22,6 +22,7 @@ use embassy_stm32::ospi::{self, AddressSize, DummyCycles, Ospi, OspiWidth, Trans
 use embassy_stm32::time::Hertz;
 use embassy_stm32::{pac, peripherals, Peri};
 use embassy_time::{block_for, Duration, Instant};
+use pico2hsm_firmware::port::keypad::{self, Matrix};
 use pico2hsm_firmware::port::panel::{self, Panel, Switches};
 use pico2hsm_firmware::port::screen::{self, Lines};
 use pico2hsm_firmware::port::zeroise::Bulk;
@@ -101,6 +102,32 @@ impl Front {
     }
 }
 
+/// Hold a key wire low, or let it go.
+fn hold(wire: &mut Flex<'static>, low: bool) {
+    if low {
+        wire.set_low();
+        wire.set_as_output(Speed::Low);
+    } else {
+        wire.set_as_input(Pull::Up);
+    }
+    block_for(Duration::from_micros(50));
+}
+
+impl Matrix for Front {
+    fn row(&mut self, row: usize, low: bool) {
+        hold(&mut self.rows[row], low);
+    }
+    fn column(&mut self, column: usize, low: bool) {
+        hold(&mut self.columns[column], low);
+    }
+    fn row_is_low(&mut self, row: usize) -> bool {
+        self.rows[row].is_low()
+    }
+    fn column_is_low(&mut self, column: usize) -> bool {
+        self.columns[column].is_low()
+    }
+}
+
 impl Panel for Front {
     fn armed(&mut self) -> bool {
         const ROW: usize = 3;
@@ -109,12 +136,9 @@ impl Panel for Front {
         if self.columns[COLUMN].is_low() {
             return false;
         }
-        self.rows[ROW].set_low();
-        self.rows[ROW].set_as_output(Speed::Low);
-        block_for(Duration::from_micros(50));
-        let on = self.columns[COLUMN].is_low();
-        self.rows[ROW].set_as_input(Pull::Up);
-        block_for(Duration::from_micros(50));
+        self.row(ROW, true);
+        let on = self.column_is_low(COLUMN);
+        self.row(ROW, false);
         on
     }
 
@@ -162,6 +186,24 @@ impl Panel for Front {
         if !ok {
             self.next_try = Instant::now() + Duration::from_secs(2);
         }
+    }
+
+    fn update(&mut self, lines: &Lines) {
+        // Which of the two addresses answers is not known here; the other
+        // costs only its first byte.
+        if let Some(old) = self.shown.take() {
+            let i2c = &mut self.i2c;
+            let ok = SCREENS
+                .into_iter()
+                .any(|at| screen::redraw(&old, lines, |b| i2c.blocking_write(at, b).is_ok()));
+            self.shown = ok.then(|| lines.clone());
+        }
+        // Everything, if that didn't work.
+        self.show(lines);
+    }
+
+    fn keys(&mut self) -> Option<u32> {
+        Some(keypad::scan(self))
     }
 }
 

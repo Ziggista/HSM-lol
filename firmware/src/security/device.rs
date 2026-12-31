@@ -14,6 +14,19 @@ pub fn chip_id() -> u64 {
     0
 }
 
+/// [`chip_id`] as text: the USB serial number, and what EXTRAS `6C` answers.
+/// `0001` if the chip's number can't be read.
+pub fn serial(buf: &mut [u8; 16]) -> &str {
+    let id = chip_id();
+    if id == 0 {
+        return "0001";
+    }
+    for (i, c) in buf.iter_mut().enumerate() {
+        *c = b"0123456789ABCDEF"[((id >> (60 - 4 * i)) & 0xF) as usize];
+    }
+    core::str::from_utf8(buf).unwrap_or("0001")
+}
+
 #[cfg(rp)]
 fn boot_flag(flag: u32) -> bool {
     embassy_rp::otp::read_raw_word(super::otp_layout::BOOT_FLAGS_ROW as usize)

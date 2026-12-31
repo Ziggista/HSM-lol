@@ -32,9 +32,20 @@ pub const ENABLED: bool = cfg!(feature = "approve-button");
 /// Wait for a press.  Builds without the button approve everything.
 pub fn require() -> Result<(), u16> {
     #[cfg(all(feature = "approve-button", any(target_arch = "arm", test)))]
-    if !pressed() {
+    if !pressed(None) {
         return Err(SW_NOT_APPROVED);
     }
+    Ok(())
+}
+
+/// [`require`] with a text of its own on the screen.
+#[cfg(port)]
+pub fn require_saying(text: &crate::port::screen::Lines) -> Result<(), u16> {
+    #[cfg(feature = "approve-button")]
+    if !pressed(Some(text)) {
+        return Err(SW_NOT_APPROVED);
+    }
+    let _ = text;
     Ok(())
 }
 
@@ -82,7 +93,7 @@ impl Press {
 }
 
 #[cfg(all(feature = "approve-button", target_arch = "arm"))]
-fn pressed() -> bool {
+fn pressed(text: Option<&crate::port::screen::Lines>) -> bool {
     use crate::{APDU_EPOCH, SESSION_EPOCH, WATCHDOG_HEARTBEAT};
     use core::sync::atomic::Ordering::{Relaxed, SeqCst};
     use embassy_time::{block_for, Duration, Instant};
@@ -90,7 +101,7 @@ fn pressed() -> bool {
     let end = Instant::now() + Duration::from_secs(TIMEOUT_S);
     let mut press = Press::default();
     let mut tick = 0u32;
-    hw::ask();
+    hw::ask(text);
     let approved = loop {
         // Before the button is looked at: a hold meant for the wipe must
         // not approve this.
@@ -152,7 +163,7 @@ mod hw {
     pub const RED: u32 = GREEN;
 
     // No front panel on these boards.
-    pub fn ask() {}
+    pub fn ask(_: Option<&crate::port::screen::Lines>) {}
     pub fn answered(_: bool) {}
     pub fn live(_: bool) {}
     pub fn zeroise_armed() -> bool {
@@ -180,7 +191,14 @@ mod hw {
     pub const GREEN: Light = Light::Green;
     pub const RED: Light = Light::Red;
 
-    pub use crate::port::panel::{approve_light as live, armed as zeroise_armed, ask};
+    pub use crate::port::panel::{approve_light as live, armed as zeroise_armed};
+
+    pub fn ask(text: Option<&crate::port::screen::Lines>) {
+        match text {
+            Some(text) => crate::port::panel::show(text),
+            None => crate::port::panel::ask(),
+        }
+    }
 
     pub fn answered(approved: bool) {
         use crate::port::{panel, screen::lines};
@@ -199,7 +217,7 @@ mod hw {
 }
 
 #[cfg(all(feature = "approve-button", test))]
-fn pressed() -> bool {
+fn pressed(_: Option<&crate::port::screen::Lines>) -> bool {
     mock::PRESSES.with(|p| p.set(p.get() + 1));
     mock::ANSWER.with(|a| a.get())
 }

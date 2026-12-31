@@ -4,8 +4,10 @@ import os
 import pathlib
 import select
 import struct
+import socket
 import subprocess
 import sys
+import tempfile
 import time
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -21,9 +23,10 @@ class Dead(Exception):
 
 class Device:
     def __init__(self, number=1, seed=None, elf=ELF):
+        self.monitor = tempfile.mktemp(prefix="hsm-qemu-")
         # The emulator's memory for what the host sets: seed, number.
         seed = int.from_bytes(os.urandom(8), "little") if seed is None else seed
-        args = ["qemu-system-arm", "-M", "mps2-an505", "-cpu", "cortex-m33", "-display", "none", "-monitor", "none"]
+        args = ["qemu-system-arm", "-M", "mps2-an505", "-cpu", "cortex-m33", "-display", "none", "-monitor", f"unix:{self.monitor},server,nowait"]
         args += ["-serial", "stdio", "-kernel", elf]
         for at, v in ((0, seed & 0xFFFFFFFF), (4, seed >> 32), (8, number)):
             args += ["-device", f"loader,addr={0x80700000 + at:#x},data={v:#x},data-len=4"]
@@ -32,11 +35,27 @@ class Device:
         self.p = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
         self.buf = b""
         self.said = ""
+        self.sent = b""  # everything the board has sent
         self.version = self.wait_up()
 
     def close(self):
         self.p.kill()
         self.p.wait()
+        pathlib.Path(self.monitor).unlink(missing_ok=True)
+
+    def memory(self, at, size, path):
+        """The board's memory as it is now."""
+        with socket.socket(socket.AF_UNIX) as s:
+            s.connect(self.monitor)
+            f = s.makefile("rwb")
+            f.write(f'memsave {at:#x} {size} "{path}"\nquit_not\n'.encode())
+            f.flush()
+            while b"unknown command: 'quit_not'" not in f.readline():
+                pass
+        data = pathlib.Path(path).read_bytes()
+        os.unlink(path)
+        assert len(data) == size
+        return data
 
     def __enter__(self):
         return self
@@ -53,6 +72,7 @@ class Device:
             if not got:
                 raise Dead("the emulator ended")
             self.buf += got
+            self.sent += got
 
     def frame(self, timeout):
         end = time.time() + timeout
@@ -107,7 +127,7 @@ class Device:
     # The front panel of "Large" rev C.
     def switches(self, **on):
         """DIP switches: arm (5), w72 (6), lock (8); and what is broken."""
-        bits = dict(arm=1, lock=2, w72=4, no_expander=8, no_chip_b=16)
+        bits = dict(arm=1, lock=2, w72=4, no_expander=8, no_chip_b=16, keys=32)
         self.ask(b"P", bytes([sum(bits[k] for k, v in on.items() if v)]))
 
     def screen(self):
@@ -120,6 +140,49 @@ class Device:
             assert time.time() < end, f"{text!r} never came: {seen}"
             time.sleep(0.05)
         return seen
+
+    # The keys: `down` holds those of `KEYS` that are in it, all at once.
+    KEYS = "0ABC\r123Dv456E^789F<"
+
+    def down(self, keys=""):
+        self._send(b"K", struct.pack("<I", sum(1 << self.KEYS.index(k) for k in keys)))
+
+    def type(self, text):
+        """While a command waits for it, so the answers come later."""
+        time.sleep(0.1)  # all keys are seen up first
+        for k in text:
+            self.down(k)
+            time.sleep(0.05)
+            self.down()
+            time.sleep(0.05)
+
+    def after(self, kind=b"A", timeout=30):
+        """The answer that comes among those to what a person did."""
+        while (got := self.frame(timeout))[0] != kind:
+            if got[0] == b"U":
+                raise Dead("restarted")
+            assert got[0] in b"KTPB", got
+        return got[1]
+
+    def reads(self, text, timeout=10):
+        """Wait for a text on the screen while a command runs."""
+        end = time.time() + timeout
+        while True:
+            self._send(b"T")
+            seen = self.after(b"T").decode()
+            if text in seen:
+                return seen
+            assert time.time() < end, f"{text!r} never came: {seen}"
+            time.sleep(0.02)
+
+    def ask_pins(self, command, *prompts, kind=b"A"):
+        """A command whose PINs come from the keys: (title, what to type)."""
+        self._send(kind, command)
+        for title, text in prompts:
+            self.reads(title)
+            self.type(text + "\r")
+        r = self.after(kind)
+        return int.from_bytes(r[-2:], "big") if len(r) > 1 else r[0]
 
     def approve_light(self):
         """Is it on, and was it since the screen was last read?"""
