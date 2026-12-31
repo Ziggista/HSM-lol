@@ -2,7 +2,7 @@
 
 Version 0.1, 31 December 2026. **A design with a prototype. The prototype runs on a PC. Nothing has run on the STM32H7S3, and the signer's code still has to be changed before it can.**
 
-It answers an open point in the [family 6 architecture](architecture.md#the-freeze) (in [PR 27](https://github.com/ziggista/hsm-lol/pull/27) until that is merged). Threshold signing needs more memory than the chip has, and the chip's own encryption of outside memory freezes in the only mode that allows rewriting.
+It answers an open point in the [family 6 architecture](architecture.md#the-freeze). Threshold signing needs more memory than the chip has, and the chip's own encryption of outside memory freezes in the only mode that allows rewriting.
 
 ## Summary
 
@@ -23,7 +23,7 @@ It answers an open point in the [family 6 architecture](architecture.md#the-free
 2. **The stack is too small for two steps.** Loading a share uses 810 KB of stack and the last step of making a key 548 KB. The chip has 128 KB. Sealed pages don't help with stack. See [stack](#stack).
 3. **The memory plan is about 20 KB short.** The architecture's main memory is full to the last KB, and it doesn't count this scheme's page table or the signer's small blocks. See [room inside](#room-inside-the-chip).
 
-**Keep this seal even if ST fixes the freeze.** The architecture says it could then go. I advise against that: ST's block mode is [plain AES with a key for each address][an6088], so an old copy still decrypts as if it were the current one. For program code that is a known risk. For a signer's one-time values it could expose the key share.
+**Keep this seal even if ST fixes the freeze.** ST's block mode is [plain AES with a key for each address][an6088], so an old copy still decrypts as if it were the current one. For program code that is a known risk. For a signer's one-time values it could expose the key share.
 
 ## What it protects against
 
@@ -212,7 +212,7 @@ Measured on an emulated Cortex-M33, built for speed. **The signing steps fit. Lo
 
 **Sealed pages need none.** Nothing sealed outlives a restart, so there is no old state that a counter would have to catch.
 
-The [SE052F design](https://github.com/ziggista/hsm-lol/pull/28) already covers what threshold signing does keep:
+The [SE052F design](se052f-state.md) already covers what threshold signing does keep:
 
 | Kept in flash | An old copy would | Covered by |
 | --- | --- | --- |
