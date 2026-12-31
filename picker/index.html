@@ -162,7 +162,7 @@ function draw(said) {
   $('size').textContent = `${kb(b.size)} of ${kb(board.slot)}`;
   $('fill').style.width = `${b.size / board.slot * 100}%`;
   const t = T?.results.find(r => label(r.modules) === label(s.on)), unit = t?.[`unit-${s.board}`]?.passed, emu = t?.emulated?.passed, start = t?.[`start-${s.board}-${s.kind}`]?.passed;
-  $('tests').textContent = unit && emu ? `This combination passed ${unit} code tests on a PC and ${emu} tests as a whole firmware on an emulated ${s.board === 'v5' ? 'processor' : 'version 5 processor'}.${start ? ' This very image also started and signed in an emulated board.' : ''}` : 'No test results for this combination.';
+  $('tests').textContent = unit && emu ? `This combination passed ${unit} code tests on a PC and ${emu} tests as a whole firmware on an emulated ${s.board === 'v5' ? 'processor' : 'version 5 processor'}.${start ? ' This very image also started, made a key and signed in a simulated board.' : ''}` : 'No test results for this combination.';
   $('warning').textContent = WARN[s.kind];
   $('get').disabled = false;
   $('get').textContent = `Download the image (${kb(b.bytes)})`;

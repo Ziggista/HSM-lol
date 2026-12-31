@@ -78,4 +78,8 @@ Every optional module multiplies the number of images, so leave out combinations
 
 ## How it is tested
 
-`tools/modules.py test` takes every combination and runs the unit tests with each board's settings, then the whole firmware on an emulated Cortex-M33 (the version 5 program with stand-ins for pins and flash controller). `test_modules.py` uses each module that is in and checks that each one that isn't is refused. No image has run on a real board.
+`tools/modules.py test` takes every combination and runs the unit tests with each board's settings, then the whole firmware on an emulated Cortex-M33 (the version 5 program with stand-ins for pins and flash controller). `test_modules.py` uses each module that is in and checks that each one that isn't is refused.
+
+Version 3's ready-made images were also started one by one in an RP2350 simulator: each reports its modules, answers or refuses each card, makes a key, signs, and signs again after a restart (`pki-lab/mldsa-firmware/emulator/start.py` on the `main` branch). Version 5's ready-made images have no such simulator, so only the shared program was tested, not its hardware start-up.
+
+No image has run on a real board.
