@@ -1832,8 +1832,12 @@ impl ScHsm {
     }
 
     /// Derive the domain key from the DKEK in `state` (or drop it if there
-    /// is no DKEK).
+    /// is no DKEK).  A P-256 key, so only with `deprecated-algorithms`.
     pub fn derive_domain(state: &mut ScHsmState) {
+        if !crate::crypto::DEPRECATED {
+            state.domain = None;
+            return;
+        }
         state.domain = state
             .dkek
             .get_dkek()

@@ -17,7 +17,7 @@
 use super::flash::PageFlash;
 use pico2hsm_core::apdu::ApduResponse;
 use pico2hsm_u5boot::flash::{PAGE, QUAD};
-use pico2hsm_u5boot::image::{content_matches, pq_signer, Header, HEADER};
+use pico2hsm_u5boot::image::{content_matches, signer, Header, HEADER};
 use pico2hsm_u5boot::map;
 
 const SW_WRONG_LENGTH: u16 = 0x6700;
@@ -94,7 +94,7 @@ impl Update {
         }
         // Damage on the way is noticed here; who signed is the loader's part.
         if !content_matches(flash, map::STAGING, &self.header)
-            || pq_signer(flash, map::STAGING, &self.header).is_none()
+            || signer(flash, map::STAGING, &self.header).is_none()
         {
             return Err(SW_WRONG_DATA);
         }

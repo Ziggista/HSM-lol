@@ -24,7 +24,7 @@ test = false
 required-features = ["rp2350"]
 
 [features]
-default = ["rp2350_one_4m", "rsa", "mldsa", "applet-piv", "applet-openpgp-curve25519"]
+default = ["rp2350_one_4m", "rsa", "mldsa", "applet-piv", "applet-openpgp"]
 mldsa = ["dep:pico2hsm-pqc"]  # ML-DSA (FIPS 204) and ML-KEM (FIPS 203) keys and T-of-N DKEK split; needs an ARM C compiler
 # Let a release build use the fixed (public) development storage key on an
 # unprovisioned device.  Debug builds always allow it.  NEVER for deployment.
@@ -65,6 +65,11 @@ bench-log = []
 retire-boot-key = []
 # Leave out or refuse what is not NIST-approved (docs/APPROVED_MODE.md).
 approved-mode = []
+# Bring back what NIST lists as deprecated or disallowed, which is switched off
+# otherwise: new keys and signatures on curves under 384 bits (P-256,
+# secp256k1), SHA-1 and SHA-224 signatures, 3DES in PIV, key backups in the
+# SmartCard-HSM form, and the board-to-board key exchange (docs/APPROVED_MODE.md).
+deprecated-algorithms = ["dep:des"]
 mirror = []        # turned on by rp2354a_raid; never on its own
 waveshare_rp2350_lcd_16m = ["rp2350", "uart-debug"]
 # Waveshare RP2350-LCD-1.47-B: single SD card keystore on SPI1 (CS=GPIO15)
@@ -72,9 +77,9 @@ waveshare_rp2350_lcd_sdcard = ["rp2350", "uart-debug"]
 uart-debug = []     # UART1 PAC-direct debug output — implied by probe-less boards
 rsa = ["dep:rsa", "dep:embedded-alloc"]  # RSA support and the RSA key pool — adds ~115 KB flash, 48 KB heap; in the defaults
 debug = []         # Debug mode: debug APDUs (INS 0xFE), skips the production-mode boot checks
-applet-piv = ["dep:des"]                 # PIV applet (NIST SP 800-73-4); adds 3DES (~10 KB)
+applet-piv = []                          # PIV applet (NIST SP 800-73-4)
 applet-openpgp = []                      # OpenPGP Card 3.4 applet (NIST ECC; no RSA)
-applet-openpgp-curve25519 = ["applet-openpgp", "dep:ed25519-dalek", "dep:x25519-dalek"]  # Adds Ed25519/X25519 (~18 KB)
+applet-openpgp-curve25519 = ["applet-openpgp", "deprecated-algorithms", "dep:ed25519-dalek", "dep:x25519-dalek"]  # Adds Ed25519/X25519 (~18 KB), deprecated curves too
 
 # ─── Platform-agnostic dependencies ──────────────────────────────────────────
 # All of these compile on both x86_64 (for tests) and thumbv8m.main-none-eabihf

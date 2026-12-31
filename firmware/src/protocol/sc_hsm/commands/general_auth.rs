@@ -354,15 +354,15 @@ mod tests {
 
     #[test]
     fn test_general_auth_success() {
-        // Full happy-path: P-256 key, valid 7C(81) challenge → SW_OK,
+        // Full happy-path: P-384 key, valid 7C(81) challenge → SW_OK,
         // response starts with 0x7C.
         let mut rng = CounterRng(42);
-        let kp = generate_ec_keypair(KeyType::EcPrivateP256, &mut rng).expect("P-256 keygen");
+        let kp = generate_ec_keypair(KeyType::EcPrivateP384, &mut rng).expect("P-384 keygen");
 
         let mut state = ScHsmState::new();
         state.pin_verified = true;
         state.current_key_id = Some(0x01);
-        state.current_algo = Some(0x13); // ECDSA-P256
+        state.current_algo = Some(0x15); // ECDSA-P384
 
         let full_key_id = pico2hsm_core::key::KeyId::sc_hsm(0, 0x01).0;
 
@@ -370,7 +370,7 @@ mod tests {
         let meta = KeyMeta {
             key_id: full_key_id,
             key_type: 0,
-            algo: 0x13,
+            algo: 0x15,
             key_flags: 0,
         };
         state.key_index.push(meta).unwrap();
@@ -380,7 +380,7 @@ mod tests {
             KmType::Ec,
             full_key_id,
             AppletId::ScHsm,
-            AlgorithmId::EcdsaP256,
+            AlgorithmId::EcdsaP384,
         );
         let _ = key_obj.private_key.extend_from_slice(&kp.private_key);
         let _ = key_obj.public_key.extend_from_slice(&kp.public_key);

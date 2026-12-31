@@ -1,5 +1,10 @@
 # Local Two-Device Cluster Setup
 
+> **Needs a build with `deprecated-algorithms`.** The boards agree on their
+> shared key with P-256 keys, which NIST has deprecated, so the default firmware
+> refuses that exchange ([APPROVED_MODE.md](APPROVED_MODE.md#switched-off)).
+> With `mldsa`, use sealed shares instead (`mldsa-ca.py split`).
+
 > **Superseded by [CLUSTER_PLAN_V3.md](CLUSTER_PLAN_V3.md).** This guide
 > describes the 1.x two-device pair synced by the Python daemon.
 > Domains, enrollment against any member, and multi-way sync replace
@@ -172,11 +177,11 @@ cp /etc/pico2hsm/dkek-share-1.pbe ~/dkek-share-1.pbe.backup
 
 ## Step 3: Generate your first key
 
-Generate a P-256 signing key on the primary device. This key will be synced to the secondary in the next step.
+Generate a P-384 signing key on the primary device. This key will be synced to the secondary in the next step.
 
 ```sh
 pkcs11-tool --login --pin 648219 \
-  --keypairgen --key-type EC:prime256v1 \
+  --keypairgen --key-type EC:secp384r1 \
   --id 01 --label "signing-key-1"
 
 # Expected output:
@@ -486,7 +491,7 @@ Confirm the daemon automatically syncs new keys.
 ```sh
 # Generate a second key on primary
 pkcs11-tool --login --pin 648219 \
-  --keypairgen --key-type EC:prime256v1 \
+  --keypairgen --key-type EC:secp384r1 \
   --id 02 --label "signing-key-2" \
   --slot-index 0
 ```

@@ -318,7 +318,7 @@ pub(crate) fn handle_extras(
         P1_SPLIT_ISSUE => split_issue(state, cmd),
         P1_SPLIT_RESTORE => split_restore(state, cmd),
         P1_RESTORE_KEY => match cmd.p2 {
-            0 => restore_key(state, Version::V1),
+            0 if Version::V1.in_use() => restore_key(state, Version::V1),
             2 => restore_key(state, Version::V2),
             _ => ApduResponse::err(SW_INCORRECT_P1P2),
         },

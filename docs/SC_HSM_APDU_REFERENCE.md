@@ -1,5 +1,9 @@
 # SC-HSM APDU Reference — pico2hsm
 
+> **This page describes a build with `deprecated-algorithms`.** The default
+> build refuses P-256, secp256k1, Ed25519, X25519, SHA-1, SHA-224 and 3DES, and
+> backs keys up in another format: [APPROVED_MODE.md](APPROVED_MODE.md#switched-off).
+
 Developer reference for the SmartCard-HSM 2 APDU command set as implemented in pico2hsm. All values are hexadecimal unless otherwise stated. This document is derived from the actual firmware source in `firmware/src/protocol/sc_hsm/`.
 
 ---

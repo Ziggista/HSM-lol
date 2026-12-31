@@ -6,7 +6,8 @@
 //! sc-hsm-tool sends: `80 74 <target_key_ref> 93 <len> <wrapped_blob>`.
 //!
 //! # Command data
-//! A SmartCard-HSM (CardContact) key blob (`security::key_blob`,
+//! An AES key wrap blob (`security::kwp_blob`, `pq_blob`) or a
+//! SmartCard-HSM (CardContact) key blob (`security::key_blob`,
 //! docs/SC_HSM_APDU_REFERENCE.md).  The pico2hsm version-2/3 blobs of the
 //! previous release are still accepted, deprecated, for one release.
 
@@ -121,6 +122,10 @@ pub fn handle(
         Err(DkekError::UnsupportedKey) => return ApduResponse::err(SW_FUNC_NOT_SUPPORTED),
         Err(_) => return ApduResponse::err(SW_WRONG_DATA),
     };
+    // A key that this build would not use (docs/APPROVED_MODE.md).
+    if !crate::crypto::asymmetric::curve_in_use(unwrapped.decoded.core_type) {
+        return ApduResponse::err(SW_FUNC_NOT_SUPPORTED);
+    }
     if unwrapped.legacy {
         crate::cdc_log!("SC-HSM IMPORT KEY: deprecated pico2hsm blob format (v2/v3)");
     }
@@ -254,8 +259,8 @@ mod tests {
     #[test]
     fn test_import_valid_wrapped_key_succeeds() {
         let mut state = state_with_dkek();
-        let private_key = [0x42u8; 32];
-        let wrapped = wrap_test_key(&state, &private_key, 0x13); // ECDSA P-256
+        let private_key = [0x42u8; 48];
+        let wrapped = wrap_test_key(&state, &private_key, 0x15); // ECDSA P-384
 
         let cmd = make_cmd(0x01, P2_IMPORT, &wrapped);
         let mut store = NullStore;
@@ -269,15 +274,15 @@ mod tests {
             .find(|m| m.key_id == KeyId::sc_hsm(0, 0x01).0);
         assert!(found.is_some(), "imported key should be in key_index");
         let meta = found.unwrap();
-        assert_eq!(meta.algo, 0x13);
+        assert_eq!(meta.algo, 0x15);
     }
 
     #[test]
     fn test_import_oversized_ec_key_rejected() {
-        // An authenticated blob whose "P-256 key" is 100 bytes used to be
+        // An authenticated blob whose "P-384 key" is 100 bytes used to be
         // stored and then panic core1 on the fixed 66-byte copy at use.
         let mut state = state_with_dkek();
-        let wrapped = wrap_legacy_key(&state, &[0x42u8; 100], 0x13);
+        let wrapped = wrap_legacy_key(&state, &[0x42u8; 100], 0x15);
         let cmd = make_cmd(0x01, P2_IMPORT, &wrapped);
         let resp = handle(&mut state, &mut NullStore, &cmd);
         assert_eq!(resp.sw, SW_WRONG_DATA);
@@ -290,7 +295,7 @@ mod tests {
     #[test]
     fn test_import_legacy_v2_blob_still_accepted() {
         let mut state = state_with_dkek();
-        let wrapped = wrap_legacy_key(&state, &[0x42u8; 32], 0x13);
+        let wrapped = wrap_legacy_key(&state, &[0x42u8; 48], 0x15);
         let resp = handle(
             &mut state,
             &mut NullStore,
@@ -303,14 +308,45 @@ mod tests {
             .find(|m| m.key_id == KeyId::sc_hsm(0, 0x02).0)
             .copied()
             .unwrap();
-        assert_eq!((meta.algo, meta.key_flags), (0x13, 0x01));
+        assert_eq!((meta.algo, meta.key_flags), (0x15, 0x01));
+    }
+
+    /// An old backup opens, but a key this build doesn't use stays out.
+    #[test]
+    fn a_p256_backup_is_refused_unless_deprecated_algorithms_are_on() {
+        let mut state = state_with_dkek();
+        for blob in [
+            wrap_test_key(&state, &[0x42; 32], 0x13),
+            wrap_legacy_key(&state, &[0x42; 32], 0x13),
+        ] {
+            let sw = handle(&mut state, &mut NullStore, &make_cmd(2, P2_IMPORT, &blob)).sw;
+            let want = if crate::crypto::DEPRECATED {
+                SW_OK
+            } else {
+                assert!(state.key_index.is_empty());
+                SW_FUNC_NOT_SUPPORTED
+            };
+            assert_eq!(sw, want);
+        }
+    }
+
+    /// A SmartCard-HSM's own backup of a P-384 key still comes in.
+    #[test]
+    fn a_cardcontact_backup_is_accepted() {
+        let mut state = state_with_dkek();
+        let mut key = KeyObject::new(KmType::Ec, 0, AppletId::ScHsm, AlgorithmId::EcdsaP384);
+        key.private_key.extend_from_slice(&[0x42; 48]).unwrap();
+        let blob = state.dkek.wrap_cardcontact(&key, 1, &mut FwRng).unwrap();
+        let sw = handle(&mut state, &mut NullStore, &make_cmd(2, P2_IMPORT, &blob)).sw;
+        assert_eq!(sw, SW_OK);
+        assert_eq!(state.key_index[0].algo, 0x15);
     }
 
     #[test]
     fn test_import_keeps_policy_and_flags() {
         let mut state = state_with_dkek();
-        let mut key = KeyObject::new(KmType::Ec, 0, AppletId::ScHsm, AlgorithmId::EcdsaP256);
-        key.private_key.extend_from_slice(&[0x42u8; 32]).unwrap();
+        let mut key = KeyObject::new(KmType::Ec, 0, AppletId::ScHsm, AlgorithmId::EcdsaP384);
+        key.private_key.extend_from_slice(&[0x42u8; 48]).unwrap();
         key.policy.algorithms.extend_from_slice(&[0x73]).unwrap();
         let wrapped = state.dkek.wrap(&key, 0x02, &mut FwRng).unwrap();
         struct Keep(Option<KeyObject>);
@@ -346,14 +382,14 @@ mod tests {
         let saved = store.0.unwrap();
         assert_eq!(&saved.policy.algorithms[..], &[0x73]);
         assert_eq!(saved.key_flags, 0x02);
-        assert_eq!(saved.public_key.len(), 65);
+        assert_eq!(saved.public_key.len(), 97);
     }
 
     #[test]
     fn test_import_bad_kcv_returns_wrong_data() {
         let mut state = state_with_dkek();
-        let private_key = [0x42u8; 32];
-        let mut wrapped = wrap_test_key(&state, &private_key, 0x13);
+        let private_key = [0x42u8; 48];
+        let mut wrapped = wrap_test_key(&state, &private_key, 0x15);
 
         // Corrupt the KCV (first 8 bytes).
         wrapped[0] ^= 0xFF;
@@ -424,7 +460,7 @@ mod tests {
                         crate::security::key_management::KeyType::Generic,
                         ef_key_id.0,
                         AppletId::ScHsm,
-                        crate::security::key_management::AlgorithmId::EcdsaP256,
+                        crate::security::key_management::AlgorithmId::EcdsaP384,
                     );
                     let _ = obj.private_key.extend_from_slice(data);
                     return Ok(Some(obj));
@@ -455,8 +491,8 @@ mod tests {
     fn test_import_via_ef_0x2f10_succeeds() {
         // Standard sc-hsm-tool path: blob written to EF 0x2F10 first, then Case-1 IMPORT KEY.
         let mut state = state_with_dkek();
-        let private_key = [0x42u8; 32];
-        let wrapped = wrap_test_key(&state, &private_key, 0x13); // ECDSA P-256
+        let private_key = [0x42u8; 48];
+        let wrapped = wrap_test_key(&state, &private_key, 0x15); // ECDSA P-384
 
         // Populate EF 0x2F10 via ef_cache (import handler reads from cache,
         // not store.fetch_key, since FlashQueueKeyStore returns None).
@@ -489,6 +525,6 @@ mod tests {
             .iter()
             .find(|m| m.key_id == KeyId::sc_hsm(0, 0x01).0);
         assert!(found.is_some(), "imported key should be in key_index");
-        assert_eq!(found.unwrap().algo, 0x13);
+        assert_eq!(found.unwrap().algo, 0x15);
     }
 }

@@ -7,12 +7,13 @@ license.workspace = true
 [features]
 # As the board's own program (app/).
 default = ["all-modules"]
-all-modules = ["rsa", "applet-piv", "applet-openpgp-curve25519"]
+all-modules = ["rsa", "applet-piv", "applet-openpgp"]
 rsa = ["pico2hsm-firmware/rsa"]
 applet-piv = ["pico2hsm-firmware/applet-piv"]
 applet-openpgp = ["pico2hsm-firmware/applet-openpgp"]
 applet-openpgp-curve25519 = ["pico2hsm-firmware/applet-openpgp-curve25519"]
 approved-mode = ["pico2hsm-firmware/approved-mode"]
+deprecated-algorithms = ["pico2hsm-firmware/deprecated-algorithms"]
 
 [dependencies]
 # Without insecure-dev-keystore: the emulated chip says that it is locked.

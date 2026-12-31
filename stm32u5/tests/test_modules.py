@@ -28,7 +28,8 @@ INSTALLED, HAS_DATA = 1, 2
 PIV = bytes.fromhex("A000000308000010000100")
 OPENPGP = bytes.fromhex("D27600012401")
 MANAGEMENT_KEY = bytes(range(1, 9)) * 3
-HASH = Prehashed(hashes.SHA256())
+HASH = Prehashed(hashes.SHA384())
+OLD = "deprecated" in CHOSEN  # P-256, 3DES and so on
 
 
 def report(d):
@@ -49,7 +50,7 @@ def test_the_board_reports_its_modules():
         assert d.ok(0x80, 0x54, 0x64, 0)[4] == ("approved" in CHOSEN)
 
 
-@pytest.mark.parametrize("algorithm", [MLDSA, MLKEM1024, P256, P384])
+@pytest.mark.parametrize("algorithm", [MLDSA, MLKEM1024, P384])
 def test_ca_keys_work_in_every_build(algorithm):
     with ready() as d:
         public = generate(d, 1, algorithm)
@@ -66,19 +67,28 @@ def test_rsa():
         if "rsa" not in CHOSEN:
             sw = d.send(0x00, 0x46, 1, 0, bytes([0x5F, 0x29, 1, RSA2048]))[1]
             assert sw != 0x9000
-            check(d, 2, P256, generate(d, 2, P256))
+            check(d, 2, P384, generate(d, 2, P384))
             return
         public = generate(d, 1, RSA2048)
         check(d, 1, RSA2048, public)
         assert report(d)["rsa"] & HAS_DATA
 
 
-def test_secp256k1_is_refused_in_approved_mode_only():
+@pytest.mark.parametrize("algorithm", [P256, K256])
+def test_small_curves_are_switched_off(algorithm):
     with ready() as d:
-        if "approved" in CHOSEN:
-            assert d.send(0x00, 0x46, 1, 0, bytes([0x5F, 0x29, 1, K256]))[1] != 0x9000
+        if OLD:
+            check(d, 1, algorithm, generate(d, 1, algorithm))
+            assert report(d)["deprecated"] & HAS_DATA
         else:
-            check(d, 1, K256, generate(d, 1, K256))
+            assert d.send(0x00, 0x46, 1, 0, bytes([0x5F, 0x29, 1, algorithm]))[1] == 0x6D00
+
+
+def test_sha1_is_switched_off():
+    with ready() as d:
+        generate(d, 1, P384)
+        d.ok(0x80, 0x68, 1, 0x74, b"x" * 40)  # ECDSA with SHA-384 on the card
+        assert (d.send(0x80, 0x68, 1, 0x71, b"x" * 40)[1] == 0x9000) == OLD
 
 
 def raw_signature(sig):
@@ -92,23 +102,25 @@ def test_piv():
             assert d.send(0x00, 0xA4, 4, 0, PIV)[1] == 0x6A82
             return
         d.ok(0x00, 0xA4, 4, 0, PIV)
-        # Prove the management key: 3DES, or AES-192 in approved mode.
-        approved = "approved" in CHOSEN
-        n, ref = (16, 0x0A) if approved else (8, 0x03)
-        cipher = Cipher((algorithms.AES if approved else TripleDES)(MANAGEMENT_KEY), modes.ECB())
+        # Prove the management key: AES-192, or 3DES if that is on.
+        n, ref = (8, 0x03) if OLD else (16, 0x0A)
+        cipher = Cipher((TripleDES if OLD else algorithms.AES)(MANAGEMENT_KEY), modes.ECB())
         witness = d.ok(0x00, 0x87, ref, 0x9B, bytes.fromhex("7C028000"))[4:]
         assert len(witness) == n
         plain, challenge = cipher.decryptor().update(witness), os.urandom(n)
         body = bytes([0x80, n]) + plain + bytes([0x81, n]) + challenge
         answer = d.ok(0x00, 0x87, ref, 0x9B, bytes([0x7C, len(body)]) + body)
         assert answer[4:] == cipher.encryptor().update(challenge)
-        made = d.ok(0x00, 0x47, 0, 0x9A, bytes.fromhex("AC03800111"))
-        public = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), find(made, b"\x86"))
+        made = d.ok(0x00, 0x47, 0, 0x9A, bytes.fromhex("AC03800114"))
+        # P-256, in another slot.
+        assert d.send(0x00, 0x47, 0, 0x9C, bytes.fromhex("AC03800111"))[1] == (0x9000 if OLD else 0x6A81)
+        public = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP384R1(), find(made, b"\x86"))
         d.ok(0x00, 0x20, 0, 0x80, b"123456\xff\xff")
-        digest = hashlib.sha256(b"module test").digest()
-        got = d.ok(0x00, 0x87, 0x11, 0x9A, b"\x7c\x24\x82\x00\x81\x20" + digest)
+        digest = hashlib.sha384(b"module test").digest()
+        got = d.ok(0x00, 0x87, 0x14, 0x9A, b"\x7c\x34\x82\x00\x81\x30" + digest)
         public.verify(find(got, b"\x82"), digest, ec.ECDSA(HASH))
-        assert report(d)["piv"] & HAS_DATA
+        got = report(d)
+        assert got["piv"] & HAS_DATA and bool(got["deprecated"] & HAS_DATA) == OLD
         clean(d)
 
 
@@ -120,9 +132,9 @@ def test_openpgp():
         d.ok(0x00, 0xA4, 4, 0, OPENPGP)
         d.ok(0x00, 0x20, 0, 0x83, b"12345678")
         point = find(d.ok(0x00, 0x47, 0x80, 0, bytes.fromhex("B600")), b"\x86")
-        public = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), point)
+        public = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1() if OLD else ec.SECP384R1(), point)
         d.ok(0x00, 0x20, 0, 0x81, b"123456")
-        digest = hashlib.sha256(b"module test").digest()
+        digest = hashlib.sha384(b"module test").digest()
         sig = d.ok(0x00, 0x2A, 0x9E, 0x9A, digest)
         public.verify(raw_signature(sig), digest, ec.ECDSA(HASH))
         got = report(d)

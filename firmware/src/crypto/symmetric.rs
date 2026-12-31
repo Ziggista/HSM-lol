@@ -675,12 +675,12 @@ pub fn sha512(data: &[u8]) -> [u8; 64] {
 // -------------------------------------------------------------------------
 // 3DES-ECB (PIV GENERAL AUTHENTICATE)
 // -------------------------------------------------------------------------
-// Gate behind applet-piv: only needed for PIV challenge/response auth.
+// Only with `deprecated-algorithms`: PIV uses AES-192 otherwise.
 
 /// Encrypt a single 8-byte block using 3DES-ECB (TdesEde3, 24-byte key).
 ///
 /// Used by PIV GENERAL AUTHENTICATE (challenge/response, no IV, single block).
-#[cfg(feature = "applet-piv")]
+#[cfg(feature = "deprecated-algorithms")]
 pub fn tdes_ecb_encrypt(key: &[u8; 24], block: &[u8; 8]) -> [u8; 8] {
     use des::{
         cipher::{generic_array::GenericArray, BlockEncrypt, KeyInit},
@@ -697,7 +697,7 @@ pub fn tdes_ecb_encrypt(key: &[u8; 24], block: &[u8; 8]) -> [u8; 8] {
 /// Decrypt a single 8-byte block using 3DES-ECB (TdesEde3, 24-byte key).
 ///
 /// Used by PIV GENERAL AUTHENTICATE (challenge/response, no IV, single block).
-#[cfg(feature = "applet-piv")]
+#[cfg(feature = "deprecated-algorithms")]
 pub fn tdes_ecb_decrypt(key: &[u8; 24], block: &[u8; 8]) -> [u8; 8] {
     use des::{
         cipher::{generic_array::GenericArray, BlockDecrypt, KeyInit},
@@ -1037,7 +1037,7 @@ mod tests {
     // Expected ciphertext (3DES-EDE ECB): A8 26 FD 8C E5 3B 85 5F
     // (derived from DES KAT NIST FIPS PUB 81, confirmed by openssl)
     // ------------------------------------------------------------------
-    #[cfg(feature = "applet-piv")]
+    #[cfg(feature = "deprecated-algorithms")]
     #[test]
     fn tdes_ecb_roundtrip() {
         let key: [u8; 24] = [

@@ -12,7 +12,7 @@
 //! - VERIFY (0x20) — PIV PIN verification (P2=0x80)
 //! - GENERATE KEY PAIR (0x47) — ECC P-256 / P-384
 //! - PUT DATA (0xDB) — store certificates and data objects
-//! - GENERAL AUTHENTICATE (0x87) — ECDSA sign, mutual auth (9B; 3DES, AES-192 in approved mode)
+//! - GENERAL AUTHENTICATE (0x87) — ECDSA sign, mutual auth (9B; AES-192, or 3DES with `deprecated-algorithms`)
 //! - CHANGE REFERENCE DATA (0x24) — change PIN or PUK
 //! - RESET RETRY COUNTER (0x2C) — PUK-based PIN unblock
 
@@ -134,7 +134,7 @@ pub struct PivState {
     /// The PIN was verified by the immediately preceding command: slot 9C
     /// is "PIN always" (SP 800-73-4), one signature per VERIFY.
     pub pin_always_ok: bool,
-    /// Management key (24 bytes; 3DES, or AES-192 in approved mode).
+    /// Management key (24 bytes; AES-192, or 3DES with `deprecated-algorithms`).
     pub mgmt_key: [u8; 24],
     /// True after successful mutual auth with management key.
     pub mgmt_key_authenticated: bool,

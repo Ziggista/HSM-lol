@@ -3,7 +3,7 @@
 //!
 //! ```text
 //!   0  magic "HSMU5IMG"
-//!   8  header format (2), u32 (all numbers little-endian)
+//!   8  header format (3), u32 (all numbers little-endian)
 //!  12  length of the whole image, header included; a multiple of 16
 //!  16  security version: the loader never goes back below the highest
 //!      one it has started
@@ -12,28 +12,25 @@
 //!  28  chip: 0x481, the STM32U59x/U5Ax device number
 //!  32  SHA-384 of the code: everything between the header and the end part
 //!  80  zeros
-//! 128  ECDSA P-256 signature (r || s) over bytes 0..128
-//! 192  zeros
+//! 128  zeros
 //! 256  the code
 //!      the end part, the last 7232 bytes: ML-DSA-87 public key (2592),
 //!      ML-DSA-87 signature over bytes 0..128 (4627), zeros
 //! ```
 //!
-//! Both signatures have to be good, and from the same owner: a [`Key`] is a
-//! P-256 key and the hash of an ML-DSA-87 key.  A break of either algorithm
-//! alone doesn't let anybody make an image.
+//! A [`Key`] is the hash of an ML-DSA-87 key.  Format 2 also had an ECDSA
+//! P-256 signature; NIST deprecates that curve, so it is gone.
 //!
 //! The firmware's own ML-DSA signature (`crypto::selftest`) sits inside the
 //! code and leaves out the first 256 bytes, so it is made first.
 
 use crate::flash::{PageFlash, PAGE};
-use p256::ecdsa::{signature::hazmat::PrehashVerifier, Signature, VerifyingKey};
 use pico2hsm_pqc::mldsa;
-use sha2::{Digest, Sha256, Sha384};
+use sha2::{Digest, Sha384};
 
 pub const HEADER: usize = 256;
 pub const MAGIC: [u8; 8] = *b"HSMU5IMG";
-pub const FORMAT: u32 = 2;
+pub const FORMAT: u32 = 3;
 pub const VECTORS: u32 = 1024;
 pub const CHIP: u32 = 0x481;
 pub const SIGNED: usize = 128;
@@ -44,8 +41,8 @@ pub const CONTEXT: &[u8] = b"pico2hsm STM32U5 image";
 pub const END_PART: usize = (SET.pk_len() + SET.sig_len()).next_multiple_of(16);
 const HASH: usize = 48;
 
-/// Who may sign: a P-256 key, x || y, then SHA-384 of an ML-DSA-87 key.
-pub type Key = [u8; 64 + HASH];
+/// Who may sign: SHA-384 of an ML-DSA-87 public key.
+pub type Key = [u8; HASH];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Header {
@@ -65,8 +62,7 @@ impl Header {
             && word(raw, 8) == FORMAT
             && word(raw, 24) == VECTORS
             && word(raw, 28) == CHIP
-            && raw[32 + HASH..SIGNED].iter().all(|&b| b == 0)
-            && raw[192..].iter().all(|&b| b == 0)
+            && raw[32 + HASH..].iter().all(|&b| b == 0)
             && h.len() % 16 == 0
             && h.len() > VECTORS + END_PART as u32
             && h.len() <= slot;
@@ -92,21 +88,6 @@ impl Header {
     fn code_end(&self) -> u32 {
         self.len() - END_PART as u32
     }
-
-    /// Signed by one of `keys`?  `pq_key`: from [`pq_signer`].
-    pub fn signed_by(&self, keys: &[Key], pq_key: &[u8; HASH]) -> bool {
-        let digest = Sha256::digest(&self.raw[..SIGNED]);
-        let Ok(sig) = Signature::from_slice(&self.raw[128..192]) else {
-            return false;
-        };
-        keys.iter().any(|k| {
-            let mut sec1 = [4u8; 65];
-            sec1[1..].copy_from_slice(&k[..64]);
-            k[64..] == *pq_key
-                && VerifyingKey::from_sec1_bytes(&sec1)
-                    .is_ok_and(|v| v.verify_prehash(&digest, &sig).is_ok())
-        })
-    }
 }
 
 /// Read the header of the image in the slot that starts at `page`.
@@ -118,11 +99,10 @@ pub fn header(flash: &dyn PageFlash, page: u32, pages: u32) -> Option<Header> {
     Header::parse(&raw, pages * PAGE)
 }
 
-/// The hash of the ML-DSA key that signed `h`, from the image's end part;
-/// `None` if that signature is not good.  Whose key it is, is for
-/// [`Header::signed_by`].
+/// The key that signed `h`, from the image's end part; `None` if the
+/// signature is not good.  Whether that key may sign is for the caller.
 #[inline(never)]
-pub fn pq_signer(flash: &dyn PageFlash, page: u32, h: &Header) -> Option<[u8; HASH]> {
+pub fn signer(flash: &dyn PageFlash, page: u32, h: &Header) -> Option<Key> {
     let mut end = [0u8; END_PART];
     if !flash.read(page * PAGE + h.code_end(), &mut end) {
         return None;
@@ -151,4 +131,27 @@ pub fn content_matches(flash: &dyn PageFlash, page: u32, h: &Header) -> bool {
         at += n as u32;
     }
     sha.finalize()[..] == *h.hash()
+}
+
+/// Known answers for the two algorithms that decide what may start, made
+/// with another implementation (OpenSSL): the public key, then its signature
+/// over [`TEST_MESSAGE`].
+static TEST_SIGNATURE: &[u8; SET.pk_len() + SET.sig_len()] = include_bytes!("known_answer.bin");
+const TEST_MESSAGE: &[u8] = b"known answer for the loader";
+/// SHA-384 of "abc" (FIPS 180-4 example).
+const TEST_HASH: [u8; HASH] = [
+    0xCB, 0x00, 0x75, 0x3F, 0x45, 0xA3, 0x5E, 0x8B, 0xB5, 0xA0, 0x3D, 0x69, 0x9A, 0xC6, 0x50, 0x07,
+    0x27, 0x2C, 0x32, 0xAB, 0x0E, 0xDE, 0xD1, 0x63, 0x1A, 0x8B, 0x60, 0x5A, 0x43, 0xFF, 0x5B, 0xED,
+    0x80, 0x86, 0x07, 0x2B, 0xA1, 0xE7, 0xCC, 0x23, 0x58, 0xBA, 0xEC, 0xA1, 0x34, 0xC8, 0x25, 0xA7,
+];
+
+/// SHA-384 and the ML-DSA-87 check work: a good signature passes and the
+/// same one over another message doesn't.  To be asked before [`signer`].
+#[inline(never)]
+pub fn self_test() -> bool {
+    let (pk, sig) = TEST_SIGNATURE.split_at(SET.pk_len());
+    let verify = |msg| mldsa::verify(SET, pk, mldsa::Message::Pure { msg, ctx: CONTEXT }, sig);
+    Sha384::digest(core::hint::black_box(b"abc"))[..] == TEST_HASH
+        && verify(TEST_MESSAGE)
+        && !verify(&TEST_MESSAGE[1..])
 }

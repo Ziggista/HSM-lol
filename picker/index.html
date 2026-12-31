@@ -106,7 +106,7 @@ const WARN = {
 let D, T, s = {board: 'v3', kind: 'bench', on: ['rsa']};
 
 const mod = i => D.modules.find(m => m.id === i);
-const optional = () => D.modules.filter(m => !m.always);
+const optional = () => D.modules.filter(m => !m.always && !m.off);
 const label = on => optional().filter(m => on.includes(m.id)).map(m => m.id).join('-') || 'base';
 const find = (on, kind = s.kind, board = s.board) => D.builds.find(b => b.board === board && b.kind === kind && label(b.modules) === label(on));
 const kb = n => `${Math.round(n / 1024)} KB`;
@@ -146,11 +146,11 @@ function draw(said) {
   $('kinds').innerHTML = Object.entries(KINDS).map(([i, [n, t]]) => radio('kind', i, i === s.kind, `<b>${n}</b><span>${t}</span>`)).join('');
   $('presets').innerHTML = D.presets.map(p => radio('preset', p.id, label(p.modules) === label(s.on), `<b>${esc(p.name)}</b><span>${esc(p.about)}</span>`)).join('');
   $('modules').innerHTML = D.modules.map(m => {
-    const on = m.always || s.on.includes(m.id), no = m.always || (m.restricts && s.kind === 'bench');
+    const on = m.always || s.on.includes(m.id), no = m.always || m.off || (m.restricts && s.kind === 'bench');
     const other = m.always || no ? null : find(toggle(s.on, m.id, !on)[0]);
     const diff = other ? Math.abs(b.size - other.size) : 0;
-    const why = m.always ? m.why : no ? 'Only in images for a locked board.' : on ? m.note || '' : m.lose;
-    return `<label class="mod${no ? ' no' : ''}"><input type="checkbox" id="m-${esc(m.id)}"${on ? ' checked' : ''}${no ? ' disabled' : ''}><b>${esc(m.name)}</b><i>${m.always ? 'always in' : diff > 1023 && !m.restricts ? kb(diff) : ''}</i><span>${esc(m.about)}${why ? `<br>${on || no ? '' : 'Without it: '}${esc(why)}` : ''}</span></label>`;
+    const why = m.always ? m.why : m.off ? `Switched off: ${m.off}` : no ? 'Only in images for a locked board.' : on ? m.note || '' : m.lose;
+    return `<label class="mod${no ? ' no' : ''}"><input type="checkbox" id="m-${esc(m.id)}"${on ? ' checked' : ''}${no ? ' disabled' : ''}><b>${esc(m.name)}</b><i>${m.always ? 'always in' : m.off ? 'off' : diff > 1023 && !m.restricts ? kb(diff) : ''}</i><span>${esc(m.about)}${why ? `<br>${on || no ? '' : 'Without it: '}${esc(why)}` : ''}</span></label>`;
   }).join('');
   $('said').textContent = said || '';
 

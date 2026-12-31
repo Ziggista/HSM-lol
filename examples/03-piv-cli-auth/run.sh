@@ -1,6 +1,6 @@
 #!/bin/bash
 # Example 03: PIV CLI auth.
-# Generates a P-256 keypair in PIV slot 9A, signs a challenge, verifies.
+# Generates a P-384 keypair in PIV slot 9A, signs a challenge, verifies.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -56,13 +56,13 @@ rm -f slot-9a.pub challenge.bin
 echo "(clean)"
 echo
 
-echo "=== Step 2: generate P-256 keypair in slot 9A ==="
-if ! yubico-piv-tool -r "$READER" -a generate -s 9a -A ECCP256 \
+echo "=== Step 2: generate P-384 keypair in slot 9A ==="
+if ! yubico-piv-tool -r "$READER" -a generate -s 9a -A ECCP384 \
     --key "$MGMT_KEY" -o slot-9a.pub; then
   echo
   echo "Error: slot 9A keygen failed."
   echo "  - 'Authentication failed': pass your non-default mgmt key as MGMT_KEY=<hex>"
-  echo "  - 'Algorithm not supported': use -A ECCP256 or -A RSA2048 (others not supported)"
+  echo "  - 'Algorithm not supported': use -A ECCP384 or -A RSA2048 (others not supported)"
   echo "  - status 6A82: applet-piv feature not compiled into firmware"
   exit 1
 fi

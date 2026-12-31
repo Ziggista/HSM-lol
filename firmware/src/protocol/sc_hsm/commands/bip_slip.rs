@@ -50,8 +50,8 @@ pub fn handle(
     store: &mut dyn KeyStore,
     cmd: &ApduCommand<'_>,
 ) -> ApduResponse {
-    // BIP32 / SLIP-0010 derivation is not approved.
-    if cfg!(feature = "approved-mode") {
+    // BIP32 / SLIP-0010 derivation is for P-256 and secp256k1 keys.
+    if !crate::crypto::DEPRECATED {
         return ApduResponse::err(pico2hsm_core::apdu::SW_INS_NOT_SUPPORTED);
     }
     // Require PIN authentication
@@ -160,7 +160,7 @@ pub fn handle(
 // Tests
 // ---------------------------------------------------------------------------
 
-#[cfg(all(test, not(feature = "approved-mode")))]
+#[cfg(all(test, feature = "deprecated-algorithms"))]
 mod tests {
     use super::*;
     use pico2hsm_core::{

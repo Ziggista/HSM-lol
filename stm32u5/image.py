@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Make and check images for the STM32U5A5's first-stage loader.
 
-    image.py new-key NAME              (writes NAME.pem and NAME.seed)
+    image.py new-key NAME              (writes NAME.seed)
     image.py public NAME               (what HSM_BOOT_KEYS wants)
     image.py make ELF OUT.bin --key NAME --security N --release 2.3.0
                               [--self-check-seed FILE]
@@ -10,9 +10,8 @@
     image.py split IMAGE.bin           (the APDUs that send it, in hex)
 
 `make` first signs the firmware's own ML-DSA self-check (as
-tools/sign-firmware.py does for the RP2350), then the image with ECDSA P-256
-and with ML-DSA-87.  The loader wants both, so an owner's key is two files:
-NAME.pem, and NAME.seed with the 32 bytes of the ML-DSA key in hex.
+tools/sign-firmware.py does for the RP2350), then the image with ML-DSA-87.
+An owner's key is one file, NAME.seed: the 32 bytes of the key in hex.
 Raise --security only for a release that must never be undone: a device that
 has started it refuses every image with a lower number from then on.
 
@@ -33,7 +32,7 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 HEADER, VECTORS, PAGE = 256, 1024, 8192
 SLOT, FIRST_PAGE, LOADER = 103 * PAGE, 10, 8 * PAGE
-MAGIC, FORMAT, CHIP = b"HSMU5IMG", 2, 0x481
+MAGIC, FORMAT, CHIP = b"HSMU5IMG", 3, 0x481
 CONTEXT, PK, SIG = b"pico2hsm STM32U5 image", 2592, 4627
 END_PART = (PK + SIG + 15) // 16 * 16
 PIECE = 1024
@@ -53,74 +52,48 @@ def header(code, security, release):
 
 
 def load_key(name):
-    """(P-256 key, ML-DSA-87 key) from NAME.pem and NAME.seed."""
-    from cryptography.hazmat.primitives.asymmetric import ec, mldsa
-    from cryptography.hazmat.primitives.serialization import load_pem_private_key
+    """The ML-DSA-87 key from NAME.seed."""
+    from cryptography.hazmat.primitives.asymmetric import mldsa
 
-    name = name.removesuffix(".pem").removesuffix(".seed")
-    with open(name + ".pem", "rb") as f:
-        key = load_pem_private_key(f.read(), None)
-    if not isinstance(key, ec.EllipticCurvePrivateKey) or key.curve.name != "secp256r1":
-        sys.exit("not a P-256 key")
-    with open(name + ".seed") as f:
-        return key, mldsa.MLDSA87PrivateKey.from_seed_bytes(bytes.fromhex(f.read()))
+    with open(name.removesuffix(".seed") + ".seed") as f:
+        return mldsa.MLDSA87PrivateKey.from_seed_bytes(bytes.fromhex(f.read()))
 
 
 def new_key(name):
-    from cryptography.hazmat.primitives.asymmetric import ec
-    from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat
-
-    pem = ec.generate_private_key(ec.SECP256R1()).private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption())
-    for path, data in ((name + ".pem", pem), (name + ".seed", os.urandom(32).hex().encode() + b"\n")):
-        # Never overwrite: a lost key means no more updates.
-        with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as f:
-            f.write(data)
-        print(f"wrote {path}")
+    path = name.removesuffix(".seed") + ".seed"
+    # Never overwrite: a lost key means no more updates.
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
+        f.write(os.urandom(32).hex() + "\n")
+    print(f"wrote {path}")
 
 
 def public(key):
-    n = key[0].public_key().public_numbers()
-    pq = hashlib.sha384(key[1].public_key().public_bytes_raw()).digest()
-    return n.x.to_bytes(32, "big") + n.y.to_bytes(32, "big") + pq
+    return hashlib.sha384(key.public_key().public_bytes_raw()).digest()
 
 
 def seal(flat, key, security, release):
-    from cryptography.hazmat.primitives import hashes
-    from cryptography.hazmat.primitives.asymmetric import ec
-    from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
-
     code = bytes(flat[HEADER:])
     code += b"\xff" * (-len(code) % 16)
     if HEADER + len(code) + END_PART > SLOT:
         sys.exit(f"{HEADER + len(code) + END_PART} bytes don't fit the slot of {SLOT}")
     signed = header(code, security, release)
-    r, s = decode_dss_signature(key[0].sign(signed, ec.ECDSA(hashes.SHA256())))
-    end = key[1].public_key().public_bytes_raw() + key[1].sign(signed, CONTEXT)
-    return (signed + r.to_bytes(32, "big") + s.to_bytes(32, "big") + bytes(64)
-            + code + end.ljust(END_PART, b"\0"))
+    end = key.public_key().public_bytes_raw() + key.sign(signed, CONTEXT)
+    return signed.ljust(HEADER, b"\0") + code + end.ljust(END_PART, b"\0")
 
 
 def check(image, keys):
     """Everything the loader checks except the version log."""
     from cryptography.exceptions import InvalidSignature
-    from cryptography.hazmat.primitives import hashes
-    from cryptography.hazmat.primitives.asymmetric import ec, mldsa
-    from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
+    from cryptography.hazmat.primitives.asymmetric import mldsa
 
     if len(image) <= VECTORS + END_PART or len(image) > SLOT or len(image) % 16:
         sys.exit("wrong length")
     security, release = struct.unpack_from("<2I", image, 16)
     code, end = image[HEADER:-END_PART], image[-END_PART:]
-    if image[:128] != header(code, security, release) or any(image[192:HEADER]) or any(end[PK + SIG:]):
+    if image[:128] != header(code, security, release) or any(image[128:HEADER]) or any(end[PK + SIG:]):
         sys.exit("the header does not fit the image")
-    num = lambda b: int.from_bytes(b, "big")
-    sig = encode_dss_signature(num(image[128:160]), num(image[160:192]))
-    for k in keys:
-        if hashlib.sha384(end[:PK]).digest() != k[64:]:
-            continue
-        pub = ec.EllipticCurvePublicNumbers(num(k[:32]), num(k[32:64]), ec.SECP256R1()).public_key()
+    if hashlib.sha384(end[:PK]).digest() in keys:
         try:
-            pub.verify(sig, image[:128], ec.ECDSA(hashes.SHA256()))
             mldsa.MLDSA87PublicKey.from_public_bytes(end[:PK]).verify(end[PK:PK + SIG], image[:128], CONTEXT)
             return security, release
         except InvalidSignature:

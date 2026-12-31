@@ -75,11 +75,11 @@ file, all keys on the device are permanently unrecoverable.
 
 ```sh
 pkcs11-tool --login --pin 648219 \
-  --keypairgen --key-type EC:prime256v1 \
+  --keypairgen --key-type EC:secp384r1 \
   --id 01 --label "signing-key-1"
 ```
 
-This generates an ECDSA P-256 key pair on the device. The private key never
+This generates an ECDSA P-384 key pair on the device. The private key never
 leaves the HSM. The `--id 01` sets the PKCS#15 object ID (`CKA_ID`), not
 the device's key reference: OpenSC picks the first free key reference from
 `01` (the device refuses `00` and `FC`–`FF` for user keys). That key
@@ -89,11 +89,11 @@ Other supported key types:
 
 | `--key-type` value | Algorithm |
 |---|---|
-| `EC:prime256v1` | ECDSA / ECDH P-256 |
 | `EC:secp384r1` | ECDSA / ECDH P-384 |
 | `EC:secp521r1` | ECDSA / ECDH P-521 |
-| `EC:secp256k1` | ECDSA secp256k1 (Bitcoin curve) |
 
+P-256 (`EC:prime256v1`) and secp256k1 are switched off because NIST has
+deprecated curves of that size ([APPROVED_MODE.md](APPROVED_MODE.md#switched-off)).
 Brainpool curves are not supported: the device refuses them with `6A80`
 (2.2.0 and later; older firmware made a NIST key instead).
 
@@ -196,7 +196,7 @@ Generate a key on the device and extract the public key for `~/.ssh/authorized_k
 
 ```sh
 pkcs11-tool --login --pin 648219 \
-  --keypairgen --key-type EC:prime256v1 \
+  --keypairgen --key-type EC:secp384r1 \
   --id 02 --label "ssh-key"
 
 # Use the key with ssh-agent
@@ -221,8 +221,7 @@ gpg --card-edit
 
 From the `gpg/card>` prompt, use `generate` to create keys directly on the
 card, or `keytocard` to move existing GPG keys onto it. The OpenPGP applet
-supports ECDSA (P-256, P-384, P-521) and optionally Ed25519/X25519 if the
-firmware was built with `applet-openpgp-curve25519`.
+supports RSA and ECDSA with P-384 and P-521.
 
 ### PIV smart card
 

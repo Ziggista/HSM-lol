@@ -79,20 +79,21 @@ store regions as partitions closed to BOOTSEL
 |---|---|---|
 | `rsa` | Enable RSA-2048/3072/4096 and the RSA key pool (adds ~115 KB flash; 48 KB heap) | **Yes** |
 | `applet-piv` | Enable PIV applet (NIST SP 800-73-4); slots 9A/9C/9D/9E | **Yes** |
-| `applet-openpgp` | Enable OpenPGP Card 3.4 applet; NIST ECC (P-256/384/521) | implied by curve25519 |
-| `applet-openpgp-curve25519` | Add Ed25519/X25519 to OpenPGP (implies `applet-openpgp`) | **Yes** |
+| `applet-openpgp` | Enable OpenPGP Card 3.4 applet; P-384, P-521 and RSA | **Yes** |
+| `applet-openpgp-curve25519` | Add Ed25519/X25519 to OpenPGP (implies `applet-openpgp` and `deprecated-algorithms`) | No |
+| `deprecated-algorithms` | Bring back P-256, secp256k1, SHA-1, 3DES and SmartCard-HSM backups, which NIST has deprecated ([docs/APPROVED_MODE.md](docs/APPROVED_MODE.md#switched-off)) | No |
 | `debug` | Enable the debug APDUs (INS `0xFE`: watchdog and recovery test hooks, BOOTSEL reboot, boot/partition info); skip the production-mode boot checks | No — never in production |
 | `insecure-dev-keystore` | Let a release build use the fixed, public development storage key on unprovisioned OTP (debug builds always do) | No — never in production |
 
-The four capabilities (`rsa` and the three applet flags) are on by default. Use `--no-default-features`
+The three capabilities (`rsa`, `applet-piv` and `applet-openpgp`) are on by default. Use `--no-default-features`
 plus explicit `--features` to opt out of specific capabilities for size-constrained builds.
 
 ---
 
 ## Default build — all features enabled
 
-The default build includes all three applets (SC-HSM, PIV, OpenPGP with
-Ed25519/X25519) plus RSA support. This is the recommended configuration for
+The default build includes all three applets (SC-HSM, PIV, OpenPGP)
+plus RSA support. This is the recommended configuration for
 production use. You do not need to specify any extra flags:
 
 ```sh
@@ -108,17 +109,14 @@ are mutually exclusive) and explicitly list the capabilities you want:
 cargo build --release \
     --manifest-path firmware/Cargo.toml \
     --no-default-features \
-    --features pico2_4m,rsa,applet-piv,applet-openpgp-curve25519
+    --features pico2_4m,rsa,applet-piv,applet-openpgp
 
 # RP2350-Geek 16MB — all features
 cargo build --release \
     --manifest-path firmware/Cargo.toml \
     --no-default-features \
-    --features rp2350_geek_16m,rsa,applet-piv,applet-openpgp-curve25519
+    --features rp2350_geek_16m,rsa,applet-piv,applet-openpgp
 ```
-
-`applet-openpgp-curve25519` implies `applet-openpgp`; you do not need to list
-both.
 
 ---
 
@@ -185,7 +183,7 @@ cd /path/to/pico2hsm
 cargo build --release \
     --manifest-path firmware/Cargo.toml \
     --no-default-features \
-    --features rp2350_one_4m,rsa,applet-piv,applet-openpgp-curve25519
+    --features rp2350_one_4m,rsa,applet-piv,applet-openpgp
 ```
 
 The ELF is written to:
@@ -275,7 +273,7 @@ To generate a firmware UF2 manually (requires `picotool` ≥ 2.1):
 cargo build --release \
     --manifest-path firmware/Cargo.toml \
     --no-default-features \
-    --features rp2350_one_4m,rsa,applet-piv,applet-openpgp-curve25519
+    --features rp2350_one_4m,rsa,applet-piv,applet-openpgp
 cp target/thumbv8m.main-none-eabihf/release/pico2hsm /tmp/pico2hsm.elf
 
 # Convert ELF → UF2 (RP2350 Arm Secure family, 0xe48bff59)
@@ -322,13 +320,13 @@ hardware:
 cargo test --lib --target x86_64-unknown-linux-gnu \
     --manifest-path firmware/Cargo.toml \
     --no-default-features \
-    --features pico2_4m,rsa,applet-piv,applet-openpgp-curve25519
+    --features pico2_4m,rsa,applet-piv,applet-openpgp
 
 # Firmware integration tests (firmware/tests)
 cargo test --test '*' --target x86_64-unknown-linux-gnu \
     --manifest-path firmware/Cargo.toml \
     --no-default-features \
-    --features pico2_4m,rsa,applet-piv,applet-openpgp-curve25519
+    --features pico2_4m,rsa,applet-piv,applet-openpgp
 
 # Core crate and the std integration crate
 cargo test -p pico2hsm-core --target x86_64-unknown-linux-gnu
@@ -338,7 +336,7 @@ cargo test -p pico2hsm-integration-tests --target x86_64-unknown-linux-gnu
 cargo test --lib --target x86_64-unknown-linux-gnu \
     --manifest-path firmware/Cargo.toml \
     --no-default-features \
-    --features pico2_4m,rsa,applet-piv,applet-openpgp-curve25519 \
+    --features pico2_4m,rsa,applet-piv,applet-openpgp \
     -- security::dkek::tests
 ```
 

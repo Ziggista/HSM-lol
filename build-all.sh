@@ -107,7 +107,7 @@ fi
 # ── Capability features included in every build ──────────────────────────────
 # These are added to every board variant. --no-default-features strips them
 # from Cargo.toml defaults, so we re-add them explicitly here.
-COMMON_FEATURES="rsa,mldsa,applet-piv,applet-openpgp-curve25519"
+COMMON_FEATURES="rsa,mldsa,applet-piv,applet-openpgp"
 
 # ── Board variant table ───────────────────────────────────────────────────────
 # (feature flag, human name, probe-rs chip id)

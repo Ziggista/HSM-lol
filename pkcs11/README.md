@@ -7,7 +7,7 @@ running an issuing CA.
 | Keys | Driver |
 |---|---|
 | ML-DSA-87, ML-DSA-65, ML-KEM-1024, ML-KEM-768 | this one |
-| RSA, P-256, P-384 | OpenSC's `opensc-pkcs11`, as for any SmartCard-HSM |
+| RSA, P-384, P-521 | OpenSC's `opensc-pkcs11`, as for any SmartCard-HSM |
 
 A separate driver, not a change to OpenSC: the ML-DSA commands are this
 project's own (`docs/SC_HSM_APDU_REFERENCE.md`), and OpenSC has no card driver

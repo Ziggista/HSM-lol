@@ -115,17 +115,34 @@ pub struct RsaKeyPair {
 /// Maximum size: P-521 DER signature ≤ 139 bytes (2 + 2*(2+1+66)).
 pub type EcdsaSignature = Vec<u8, 139>;
 
-/// In approved mode, refuse secp256k1 (docs/APPROVED_MODE.md).
+/// Whether this build makes and uses private keys of this type: of the
+/// curves only P-384 and P-521, because NIST has deprecated the smaller ones
+/// (docs/APPROVED_MODE.md).  Verifying old signatures needs no permission.
+pub fn curve_in_use(key_type: KeyType) -> bool {
+    super::DEPRECATED
+        || !matches!(
+            key_type,
+            KeyType::EcPrivateP256
+                | KeyType::EcPrivateK256
+                | KeyType::EcPrivateBrainpoolP256
+                | KeyType::EcPrivateBrainpoolP384
+                | KeyType::EcPrivateBrainpoolP512
+                | KeyType::Ed25519
+                | KeyType::X25519
+                | KeyType::Bip32Master
+        )
+}
+
 fn approved_curve(key_type: KeyType) -> Result<(), CryptoError> {
-    if cfg!(feature = "approved-mode") && key_type == KeyType::EcPrivateK256 {
+    if !curve_in_use(key_type) {
         return Err(CryptoError::UnsupportedAlgorithm);
     }
     Ok(())
 }
 
-/// In approved mode, refuse digests under 112 bits of strength.
+/// No new signatures over SHA-1, SHA-224 or anything shorter.
 fn approved_digest(len: usize) -> Result<(), CryptoError> {
-    if cfg!(feature = "approved-mode") && len < 28 {
+    if !super::DEPRECATED && len < 32 {
         return Err(CryptoError::UnsupportedAlgorithm);
     }
     Ok(())
@@ -1224,6 +1241,7 @@ mod tests {
     // Mark as CryptoRng so the elliptic-curve crates will accept it.
     impl rand_core::CryptoRng for CounterRng {}
 
+    #[cfg(feature = "deprecated-algorithms")]
     #[test]
     fn p256_keygen_sign_verify_roundtrip() {
         let mut rng = CounterRng(0xdeadbeef);
@@ -1265,7 +1283,7 @@ mod tests {
         assert!(ok);
     }
 
-    #[cfg(not(feature = "approved-mode"))]
+    #[cfg(feature = "deprecated-algorithms")]
     #[test]
     fn k256_keygen_sign_verify_roundtrip() {
         let mut rng = CounterRng(0xaabb);
@@ -1279,6 +1297,7 @@ mod tests {
         assert!(ok);
     }
 
+    #[cfg(feature = "deprecated-algorithms")]
     #[test]
     fn p256_ecdh_roundtrip() {
         let mut rng = CounterRng(0x9999);
@@ -1309,7 +1328,7 @@ mod tests {
         assert_eq!(alice_shared.len(), 48);
     }
 
-    #[cfg(not(feature = "approved-mode"))]
+    #[cfg(feature = "deprecated-algorithms")]
     #[test]
     fn k256_ecdh_roundtrip() {
         let mut rng = CounterRng(0x7777);
@@ -1327,30 +1346,30 @@ mod tests {
     #[test]
     fn invalid_signature_rejected() {
         let mut rng = CounterRng(0xfeed);
-        let pair = generate_ec_keypair(KeyType::EcPrivateP256, &mut rng).unwrap();
+        let pair = generate_ec_keypair(KeyType::EcPrivateP384, &mut rng).unwrap();
         let hash = [0x01u8; 32];
         let mut sig =
-            ecdsa_sign(KeyType::EcPrivateP256, &pair.private_key, &hash, &mut rng).unwrap();
+            ecdsa_sign(KeyType::EcPrivateP384, &pair.private_key, &hash, &mut rng).unwrap();
 
         // Corrupt the last byte of the DER signature.
         let last = sig.len() - 1;
         sig[last] ^= 0xff;
 
         let ok =
-            ecdsa_verify(KeyType::EcPrivateP256, &pair.public_key, &hash, &sig).unwrap_or(false);
+            ecdsa_verify(KeyType::EcPrivateP384, &pair.public_key, &hash, &sig).unwrap_or(false);
         assert!(!ok, "corrupted signature should not verify");
     }
 
     #[test]
     fn wrong_hash_rejected() {
         let mut rng = CounterRng(0xbeef);
-        let pair = generate_ec_keypair(KeyType::EcPrivateP256, &mut rng).unwrap();
+        let pair = generate_ec_keypair(KeyType::EcPrivateP384, &mut rng).unwrap();
         let hash = [0x01u8; 32];
         let wrong_hash = [0x02u8; 32];
 
-        let sig = ecdsa_sign(KeyType::EcPrivateP256, &pair.private_key, &hash, &mut rng).unwrap();
+        let sig = ecdsa_sign(KeyType::EcPrivateP384, &pair.private_key, &hash, &mut rng).unwrap();
 
-        let ok = ecdsa_verify(KeyType::EcPrivateP256, &pair.public_key, &wrong_hash, &sig)
+        let ok = ecdsa_verify(KeyType::EcPrivateP384, &pair.public_key, &wrong_hash, &sig)
             .unwrap_or(false);
         assert!(!ok, "signature over different hash should not verify");
     }
@@ -1358,15 +1377,51 @@ mod tests {
     #[test]
     fn ec_private_to_key_material_roundtrip() {
         let mut rng = CounterRng(0xc0ffee);
-        let pair = generate_ec_keypair(KeyType::EcPrivateP256, &mut rng).unwrap();
+        let pair = generate_ec_keypair(KeyType::EcPrivateP384, &mut rng).unwrap();
         let key_id = KeyId(0x0001);
 
         let material =
-            ec_private_to_key_material(KeyType::EcPrivateP256, key_id, &pair.private_key).unwrap();
+            ec_private_to_key_material(KeyType::EcPrivateP384, key_id, &pair.private_key).unwrap();
 
-        assert_eq!(material.key_type, KeyType::EcPrivateP256);
+        assert_eq!(material.key_type, KeyType::EcPrivateP384);
         assert_eq!(material.key_id, key_id);
         assert_eq!(material.raw.as_slice(), pair.private_key.as_slice());
+    }
+
+    /// What NIST has deprecated: no new keys, signatures or key agreement,
+    /// while old signatures can still be checked.
+    #[cfg(not(feature = "deprecated-algorithms"))]
+    #[test]
+    fn deprecated_algorithms_only_verify() {
+        use ecdsa::signature::hazmat::PrehashSigner;
+        let mut rng = CounterRng(1);
+        let refused = Err(CryptoError::UnsupportedAlgorithm);
+        for curve in [
+            KeyType::EcPrivateP256,
+            KeyType::EcPrivateK256,
+            KeyType::Ed25519,
+            KeyType::X25519,
+        ] {
+            assert!(generate_ec_keypair(curve, &mut rng).is_err());
+            assert_eq!(ecdsa_sign(curve, &[1; 32], &[2; 32], &mut rng), refused);
+            assert!(ecdh_agree(curve, &[1; 32], &[4; 65]).is_err());
+        }
+        // SHA-1 and SHA-224 on a curve that stays.
+        for len in [20, 28] {
+            let hash = &[2; 32][..len];
+            let sig = ecdsa_sign(KeyType::EcPrivateP384, &[1; 48], hash, &mut rng);
+            assert_eq!(sig, refused);
+        }
+        let old = p256::ecdsa::SigningKey::from_slice(&[7; 32]).unwrap();
+        let sig: p256::ecdsa::DerSignature = old.sign_prehash(&[2; 32]).unwrap();
+        let public = old.verifying_key().to_sec1_point(false);
+        let ok = ecdsa_verify(
+            KeyType::EcPrivateP256,
+            public.as_bytes(),
+            &[2; 32],
+            sig.as_bytes(),
+        );
+        assert_eq!(ok, Ok(true));
     }
 
     #[test]

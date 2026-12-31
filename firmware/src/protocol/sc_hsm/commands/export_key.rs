@@ -201,16 +201,16 @@ mod tests {
     fn test_export_key_with_dkek_and_in_memory_key() {
         let mut state = state_with_dkek();
 
-        // Insert a P-256 EC key at key_ref=0x01 in key_index + store.
+        // Insert a P-384 EC key at key_ref=0x01 in key_index + store.
         let key_id = KeyId::sc_hsm(0, 0x01);
         let _ = state.key_index.push(KeyMeta {
             key_id: key_id.0,
-            key_type: CoreKeyType::EcPrivateP256 as u8,
-            algo: 0x13,      // ECDSA P-256
+            key_type: CoreKeyType::EcPrivateP384 as u8,
+            algo: 0x15,      // ECDSA P-384
             key_flags: 0x00, // exportable
         });
         let mut store = TestStore::new();
-        store.add_key(key_id.0, AlgorithmId::EcdsaP256, 0x00, &[0x42u8; 32]);
+        store.add_key(key_id.0, AlgorithmId::EcdsaP384, 0x00, &[0x42u8; 48]);
 
         let cmd = make_cmd(0x01, 0x92, &[]);
         let resp = handle(&mut state, &mut store, &cmd);
@@ -234,14 +234,14 @@ mod tests {
         let key_id = KeyId::sc_hsm(0, 0x01);
         let _ = state.key_index.push(KeyMeta {
             key_id: key_id.0,
-            key_type: CoreKeyType::EcPrivateP256 as u8,
-            algo: 0x13,
+            key_type: CoreKeyType::EcPrivateP384 as u8,
+            algo: 0x15,
             key_flags: 0x00,
         });
 
         let cmd = make_cmd(0x01, 0x92, &[]);
         let mut store = TestStore::new();
-        store.add_key(key_id.0, AlgorithmId::EcdsaP256, 0x00, &[0x42u8; 32]);
+        store.add_key(key_id.0, AlgorithmId::EcdsaP384, 0x00, &[0x42u8; 48]);
         let resp = handle(&mut state, &mut store, &cmd);
 
         assert_eq!(resp.sw, SW_CONDITIONS_NOT_SATISFIED);
@@ -263,20 +263,20 @@ mod tests {
     fn test_export_key_rejects_no_export_flag() {
         let mut state = state_with_dkek();
 
-        // Insert a P-256 EC key at key_ref=0x02 with NO_EXPORT flag set.
+        // Insert a P-384 EC key at key_ref=0x02 with NO_EXPORT flag set.
         let key_id = KeyId::sc_hsm(0, 0x02);
         let _ = state.key_index.push(KeyMeta {
             key_id: key_id.0,
-            key_type: CoreKeyType::EcPrivateP256 as u8,
-            algo: 0x13,               // ECDSA P-256
+            key_type: CoreKeyType::EcPrivateP384 as u8,
+            algo: 0x15,               // ECDSA P-384
             key_flags: NO_EXPORT_BIT, // 0x08 = NO_EXPORT
         });
         let mut store = TestStore::new();
         store.add_key(
             key_id.0,
-            AlgorithmId::EcdsaP256,
+            AlgorithmId::EcdsaP384,
             NO_EXPORT_BIT,
-            &[0x42u8; 32],
+            &[0x42u8; 48],
         );
 
         let cmd = make_cmd(0x02, 0x92, &[]);
@@ -296,12 +296,12 @@ mod tests {
         let key_id = KeyId::sc_hsm(0, 0x03);
         let _ = state.key_index.push(KeyMeta {
             key_id: key_id.0,
-            key_type: CoreKeyType::EcPrivateP256 as u8,
-            algo: 0x13,
+            key_type: CoreKeyType::EcPrivateP384 as u8,
+            algo: 0x15,
             key_flags: 0x03, // ALLOW_SIGN | ALLOW_DECRYPT, no NO_EXPORT
         });
         let mut store = TestStore::new();
-        store.add_key(key_id.0, AlgorithmId::EcdsaP256, 0x03, &[0x42u8; 32]);
+        store.add_key(key_id.0, AlgorithmId::EcdsaP384, 0x03, &[0x42u8; 48]);
 
         let cmd = make_cmd(0x03, 0x92, &[]);
         let resp = handle(&mut state, &mut store, &cmd);
@@ -310,8 +310,12 @@ mod tests {
             resp.sw, SW_OK,
             "EXPORT KEY must allow keys without NO_EXPORT flag"
         );
-        // CardContact blob; the flags travel in the access conditions.
         assert_eq!(&resp.data[..8], &state.dkek.compute_kcv().unwrap());
+        if !crate::crypto::DEPRECATED {
+            assert_eq!(resp.data[8], 0xCC, "AES key wrap");
+            return;
+        }
+        // CardContact blob; the flags travel in the access conditions.
         assert_eq!(resp.data[8], 12);
         assert_eq!(&resp.data[23..27], &[0, 1, 0x03, 0]);
     }
@@ -327,7 +331,7 @@ mod tests {
             key_flags: 0,
         });
         let mut store = TestStore::new();
-        store.add_key(key_id.0, AlgorithmId::Ed25519, 0, &[0x42u8; 32]);
+        store.add_key(key_id.0, AlgorithmId::Ed25519, 0, &[0x42u8; 48]);
         let resp = handle(&mut state, &mut store, &make_cmd(0x04, 0x92, &[]));
         assert_eq!(resp.sw, SW_FUNC_NOT_SUPPORTED);
     }

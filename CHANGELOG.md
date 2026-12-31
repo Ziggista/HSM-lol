@@ -22,11 +22,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **What NIST lists as deprecated is switched off**: every curve but P-384 and
+  P-521, SHA-1 and SHA-224 signatures, 3DES in PIV and SmartCard-HSM backups. New
+  backups of EC, RSA and AES keys use AES key wrap. Old signatures still verify and
+  old backups still restore. `docs/APPROVED_MODE.md` lists what stops working;
+  the Cargo feature `deprecated-algorithms` brings it all back.
+- OpenPGP keys start as P-384, and the PIV management key is AES-192 with the
+  same default.
+- The start-up tests for ECDSA and ECDH use P-384.
 - The firmware's own signature is ML-DSA-87 (`tools/sign-firmware.py`). A release
   key's seed stays the same, its public key and fingerprint change.
-- **The version 5 loader wants an ML-DSA-87 signature beside the P-256 one.** An
-  owner's key is two files (`stm32u5/image.py new-key`), and the image format is
-  2. Loader and image have to be built together.
+- **The version 5 loader checks ML-DSA-87 alone**, after testing it against known
+  answers. An owner's key is one file (`stm32u5/image.py new-key`), and the image
+  format is 3. Loader and image have to be built together.
 - ML-KEM comes from mlkem-native, in place of the `ml-kem` crate. It needs half
   the stack for ML-KEM-1024.
 - **More SC-HSM keys without PIV or OpenPGP.** The key cap counts only the

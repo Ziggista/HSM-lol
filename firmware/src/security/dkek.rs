@@ -692,17 +692,10 @@ impl DkekManager {
         Ok(kcv)
     }
 
-    /// WRAP KEY: `key` as a SmartCard-HSM (CardContact) key blob.
-    ///
-    /// ```text
-    /// KCV(8) | type(1) | LV(OID) | LV(algorithms) | LV(access) | LV(key OID)
-    ///        | AES-256-CBC(K_enc, IV=0, rand(8) | size(2) | key | 80 00..)
-    ///        | AES-CMAC(K_mac, all of the above)(16)
-    /// ```
-    /// Layout of the fields: [`crate::security::key_blob`] and
-    /// `docs/SC_HSM_APDU_REFERENCE.md`.  The algorithm list comes from
-    /// `key.policy`, the access conditions from `key_flags`.  The caller
-    /// enforces export permission (NO_EXPORT, algorithm 92, use counter).
+    /// WRAP KEY: `key` under AES key wrap ([`super::kwp_blob`],
+    /// [`super::pq_blob`]), or as a SmartCard-HSM does it with
+    /// `deprecated-algorithms`.  The caller enforces export permission
+    /// (NO_EXPORT, algorithm 92, use counter).
     pub fn wrap(
         &self,
         key: &KeyObject,
@@ -714,6 +707,30 @@ impl DkekManager {
         if key.key_type.is_post_quantum() {
             return super::pq_blob::wrap(dkek, &cc_kcv(dkek), key, key_flags, rng);
         }
+        #[cfg(feature = "deprecated-algorithms")]
+        return self.wrap_cardcontact(key, key_flags, rng);
+        #[cfg(not(feature = "deprecated-algorithms"))]
+        super::kwp_blob::wrap(dkek, &cc_kcv(dkek), key, key_flags, rng)
+    }
+
+    /// `key` as a SmartCard-HSM (CardContact) key blob.
+    ///
+    /// ```text
+    /// KCV(8) | type(1) | LV(OID) | LV(algorithms) | LV(access) | LV(key OID)
+    ///        | AES-256-CBC(K_enc, IV=0, rand(8) | size(2) | key | 80 00..)
+    ///        | AES-CMAC(K_mac, all of the above)(16)
+    /// ```
+    /// Layout of the fields: [`crate::security::key_blob`] and
+    /// `docs/SC_HSM_APDU_REFERENCE.md`.  The algorithm list comes from
+    /// `key.policy`, the access conditions from `key_flags`.
+    #[cfg(any(test, feature = "deprecated-algorithms"))]
+    pub(crate) fn wrap_cardcontact(
+        &self,
+        key: &KeyObject,
+        key_flags: u8,
+        rng: &mut (impl rand_core::CryptoRng + rand_core::RngCore),
+    ) -> Result<heapless::Vec<u8, WRAP_MAX_BLOB>, DkekError> {
+        let dkek = self.get_dkek().ok_or(DkekError::WrongState)?;
         let (key_type, oid) = key_blob::classify(key).map_err(wrap_err)?;
 
         // Built in place; wiped on drop, so an early return leaves no
@@ -751,9 +768,9 @@ impl DkekManager {
     /// UNWRAP KEY: decode a key blob into `out` (`key_type`, `algorithm`,
     /// `private_key`, `public_key`, `key_flags`, `policy`).
     ///
-    /// Accepts the CardContact format, and — deprecated, for one release —
-    /// the pico2hsm formats version 2 and 3 (byte 8 = 0x02 / 0x03, never a
-    /// CardContact key type).
+    /// Accepts the AES key wrap formats, the CardContact format, and, for
+    /// one release, the pico2hsm formats version 2 and 3 (byte 8 tells them
+    /// apart).  Opening an old backup is not deprecated.
     ///
     /// The blob is authenticated (KCV, then CMAC or HMAC, compared in
     /// constant time) before anything is decrypted or parsed; every failure
@@ -775,6 +792,15 @@ impl DkekManager {
                     meta_algo: out.algorithm as u8,
                     core_type: kind.core_type(),
                 },
+                key_flags,
+                legacy: false,
+            });
+        }
+        if super::kwp_blob::is_one(blob) {
+            let (decoded, key_flags) = super::kwp_blob::unwrap(dkek, &cc_kcv(dkek), blob, out)?;
+            out.policy.domain = Some(0);
+            return Ok(Unwrapped {
+                decoded,
                 key_flags,
                 legacy: false,
             });
@@ -1452,7 +1478,7 @@ mod tests {
         let mgr = ready([0x33; 32]);
         let mut rng = DeterministicRng::seeded(7);
         let key = ec_key(AlgorithmId::EcdsaP384, &[0x44; 48]);
-        let blob = mgr.wrap(&key, 0, &mut rng).unwrap();
+        let blob = mgr.wrap_cardcontact(&key, 0, &mut rng).unwrap();
         assert_eq!(&blob[..8], &mgr.compute_kcv().unwrap());
         assert_eq!(blob[8], key_blob::KEY_TYPE_EC);
         let mut out = blank();
@@ -1464,7 +1490,7 @@ mod tests {
 
         let mut aes = KeyObject::new(KmType::Aes, 2, AppletId::ScHsm, AlgorithmId::AesGcm);
         aes.private_key.extend_from_slice(&[0x77; 24]).unwrap();
-        let blob = mgr.wrap(&aes, 0, &mut rng).unwrap();
+        let blob = mgr.wrap_cardcontact(&aes, 0, &mut rng).unwrap();
         assert_eq!(blob[8], key_blob::KEY_TYPE_AES);
         let mut out = blank();
         let u = mgr.unwrap(&blob, &mut out).unwrap();
@@ -1481,7 +1507,7 @@ mod tests {
             .algorithms
             .extend_from_slice(&[0x73, 0x92])
             .unwrap();
-        let blob = mgr.wrap(&key, 0x03, &mut rng).unwrap();
+        let blob = mgr.wrap_cardcontact(&key, 0x03, &mut rng).unwrap();
         let mut out = blank();
         let u = mgr.unwrap(&blob, &mut out).unwrap();
         assert_eq!(&out.policy.algorithms[..], &[0x73, 0x92]);
@@ -1496,7 +1522,7 @@ mod tests {
         let mut rng = DeterministicRng::seeded(9);
         let mut key = ec_key(AlgorithmId::EcdsaP256, &[0x44; 32]);
         key.policy.algorithms.push(0x73).unwrap();
-        let blob = mgr.wrap(&key, 0x01, &mut rng).unwrap();
+        let blob = mgr.wrap_cardcontact(&key, 0x01, &mut rng).unwrap();
         let mut out = blank();
         assert!(mgr.unwrap(&blob, &mut out).is_ok());
         // KCV, type, OID, algorithm list, access conditions, key OID,
@@ -1544,7 +1570,10 @@ mod tests {
             AlgorithmId::EcdsaBrainpool256,
         ] {
             let key = ec_key(algo, &[0x01; 32]);
-            assert_eq!(mgr.wrap(&key, 0, &mut rng), Err(DkekError::UnsupportedKey));
+            assert_eq!(
+                mgr.wrap_cardcontact(&key, 0, &mut rng),
+                Err(DkekError::UnsupportedKey)
+            );
         }
     }
 
@@ -1553,7 +1582,10 @@ mod tests {
         let mgr = DkekManager::new(test_device_id());
         let mut rng = DeterministicRng::seeded(1);
         let key = ec_key(AlgorithmId::EcdsaP256, &[0x01; 32]);
-        assert_eq!(mgr.wrap(&key, 0, &mut rng), Err(DkekError::WrongState));
+        assert_eq!(
+            mgr.wrap_cardcontact(&key, 0, &mut rng),
+            Err(DkekError::WrongState)
+        );
         assert_eq!(
             mgr.unwrap(&[0u8; 64], &mut blank()),
             Err(DkekError::WrongState)
@@ -1695,7 +1727,9 @@ mod tests {
         key.public_key
             .extend_from_slice(ec_key_pub(&[0x06; 32]).as_slice())
             .unwrap();
-        let blob = mgr.wrap(&key, 0, &mut DeterministicRng::seeded(5)).unwrap();
+        let blob = mgr
+            .wrap_cardcontact(&key, 0, &mut DeterministicRng::seeded(5))
+            .unwrap();
         assert_eq!(
             mgr.unwrap(&blob, &mut blank()),
             Err(DkekError::InvalidWrapBlob)
