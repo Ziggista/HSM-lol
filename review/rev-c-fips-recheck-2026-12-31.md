@@ -61,7 +61,7 @@ Ranked. Costs are for 5 boards at JLCPCB with GST and are my estimates, not quot
 | # | Addition | Why | Cost |
 | --- | --- | --- | --- |
 | 1 | **Wire the new APPROVE button straight to the main chip's own APPROVE pin (PC1),** beside the key row's `OK`. Keep it off the new expander chip and outside the DIP switch's cut | APPROVE is the one human check on every signature. The expander sits on the same two wires as the plug-in screen, so anything on those wires could fake a press | Nothing |
-| 2 | **Use the 3 spare DIP switches for jobs that are solder bridges today:** `W72 POWER`, `W72 LOADER`, and write-protect for both backup chips | The factory test plan has an open item, "`W72 POWER` bridged by the factory". A switch closes it, and first power-up needs no soldering iron. **(check)** the switch's current rating against the W72's draw, and that the M95P08's `W` pin protects what we want | Nothing |
+| 2 | **Use the 3 spare DIP switches for jobs that are solder bridges today:** `W72 POWER` and write-protect for both backup chips. Leave `W72 LOADER` as a solder bridge, see section 4 | The factory test plan has an open item, "`W72 POWER` bridged by the factory". A switch closes it, and first power-up needs no soldering iron. **(check)** the switch's current rating against the W72's draw, and that the M95P08's `W` pin protects what we want | Nothing |
 | 3 | **An unfitted footprint for the W72's 32 MHz crystal** | The README lists "whether the W72's own security part runs without the crystal" as unchecked. If it doesn't, an empty footprint saves a whole new board | Nothing unfitted. About A$1 a board fitted |
 | 4 | **Labels in the board's print:** name and revision, a blank box for a serial number, each DIP switch, each debug light | A security policy has to name the exact hardware version, and FIPS wants status lights explained. It also shows in the new pictures | Nothing |
 | 5 | **Turn the SE052F's `SDA SCL GND` holes into a 5-hole row** with `3V3` and one spare expander pin | No post-quantum security chip can be bought today. When one can, it wires to this row without a new board. The four TPM candidates share one pad layout and the same two wires | Nothing |
@@ -74,8 +74,57 @@ Ranked. Costs are for 5 boards at JLCPCB with GST and are my estimates, not quot
 
 **Not worth adding now:** a second security chip, a tamper mesh, potting, or light and temperature sensors. Those are Level 3 parts. The main chip already watches its own voltage, temperature and clock on the battery side, and switching that on is firmware only.
 
-## 4. What I didn't check
+## 4. Reaching Level 2
 
+**Most of Level 2 is within reach without a board change.** This section is from my knowledge of the standard. The ISO text is paid, and I didn't re-read it today.
+
+| Area | Level 2 asks for | Where we are | What to do |
+| --- | --- | --- | --- |
+| Login | Each role proves itself before any service | Done. Security officer and user PINs with counted attempts | Write down PIN length and the odds of a guess |
+| Physical | Opaque cover that shows tampering | Bare board | Opaque printed case, with numbered seals over the screws or seam |
+| Firmware check | A signature or keyed MAC, not just a checksum | Done, the loader checks a signature | Move it to ML-DSA-87 (A1) |
+| Delivery | A way to tell a box was opened on its way to its owner | Nothing | Seal the bag, record the seal numbers, send them separately |
+
+Self-tests, key handling, interfaces and documents are the same at both levels.
+
+- **Set the main chip's undoable lock (ST's "level 1") once a board works.** Then the debug port can't read the keys even with the case open, and undoing the lock erases them.
+- **Keep the W72 outside the Level 2 claim.** It has no undoable lock.
+- **Extra, at no cost:** the case switch already feeds the main chip's battery-backed tamper pin. If the firmware wipes the storage key when the case opens, that is a Level 3 feature to list.
+
+### What goes behind the seal
+
+**Leave the DIP switch reachable through a window in the case, and seal everything else.** Level 2 protects against reading or changing keys unnoticed. A control that can only stop the box or wipe it doesn't need a seal.
+
+| Control | Worst someone can do with it | Behind the seal? |
+| --- | --- | --- |
+| DIP 1 to 4, key board cut | Stop the keys working | No |
+| DIP 5, ZEROISE ARM, with APPROVE | Wipe the box. FIPS lets the wipe service run without a login | No |
+| APPROVE button | Nothing without a PIN | No |
+| Spare DIP as `W72 POWER` or backup write-protect | Switch the W72 off, or let the firmware write backups | No |
+| `W72 LOADER` | Start NXP's loader and replace the W72's firmware | **Yes. Keep it a solder bridge, not a DIP switch.** This corrects addition 2 in section 3 |
+| BOOT, RESET, both debug rows | Read or reload the main chip while the locks are off | **Yes** |
+
+Print the window only as large as the switch, so a tool can't reach past it to the board.
+
+### Tests you can run yourselves
+
+| Claim | Test | Needs |
+| --- | --- | --- |
+| Tamper evidence | Try to open a sealed case and close it again without a visible mark: heat, solvent, a blade along the seam. Photograph before and after | Case, seals, hair dryer, isopropyl alcohol |
+| Opaque cover | Shine a strong torch through the case in a dark room, including through the USB, screen and DIP openings. Nothing should be readable | Case |
+| Login | Try every command without a PIN, then with the wrong role. Count wrong tries to lock-out and work out the odds of a guess per minute | Emulator, today |
+| Firmware check | Flip one bit in a signed image, load an older version, load one signed with another key. All must be refused, with the error light on | Emulator, partly done |
+| Self-tests | Build firmware with one known answer wrong. The box must stop and refuse every command | Emulator |
+| Undoable lock | On a spare board, set level 1, then try to read the flash through the debug holes and through BOOT. Undo the lock and confirm the keys are gone | Real board, debug probe |
+| Case switch wipe | Make a key, open the case with USB unplugged, close it. The key must be unusable | Real board with its coin cell |
+| ZEROISE | Arm DIP 5, press APPROVE, then try to use or restore a key from every copy on the board | Real board |
+| Delivery | Post a sealed box to yourself and check the seal numbers against your record | One box |
+
+Keep the photos, logs and seal records in one evidence folder. That is what an assessor asks to see.
+
+## 5. What I didn't check
+
+- The ISO/IEC 19790 text behind section 4.
 - The guidance PDF itself. I read NIST's change log for it and two third-party summaries of items 10.3.A and 10.2.A.
 - ASD's pages today. The notes from this morning stand.
 - Whether the firmware sets ST's certified random generator values, and whether an ML-DSA verifier fits in the loader.
