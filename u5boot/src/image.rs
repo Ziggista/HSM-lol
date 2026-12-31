@@ -11,7 +11,9 @@
 //!  24  offset of the vector table (1024)
 //!  28  chip: 0x481, the STM32U59x/U5Ax device number
 //!  32  SHA-384 of the code: everything between the header and the end part
-//!  80  zeros
+//!  80  the build marker, 4 bytes, or zeros.  The loader takes any; two
+//!      debug lights show its checksum (the firmware's `port::marker`)
+//!  84  zeros
 //! 128  zeros
 //! 256  the code
 //!      the end part, the last 7232 bytes: ML-DSA-87 public key (2592),
@@ -40,6 +42,8 @@ pub const CONTEXT: &[u8] = b"pico2hsm STM32U5 image";
 /// Public key, signature and zeros up to a whole quad-word.
 pub const END_PART: usize = (SET.pk_len() + SET.sig_len()).next_multiple_of(16);
 const HASH: usize = 48;
+/// The build marker, 4 bytes.
+pub const MARKER_AT: usize = 32 + HASH;
 
 /// Who may sign: SHA-384 of an ML-DSA-87 public key.
 pub type Key = [u8; HASH];
@@ -62,7 +66,7 @@ impl Header {
             && word(raw, 8) == FORMAT
             && word(raw, 24) == VECTORS
             && word(raw, 28) == CHIP
-            && raw[32 + HASH..].iter().all(|&b| b == 0)
+            && raw[MARKER_AT + 4..].iter().all(|&b| b == 0)
             && h.len() % 16 == 0
             && h.len() > VECTORS + END_PART as u32
             && h.len() <= slot;

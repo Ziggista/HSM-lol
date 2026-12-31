@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - DKEK shares can be sealed with P-384 and ML-KEM-1024. New holder keys are of
   this kind; the older ones still work.
 - `mldsa-ca.py decapsulate`, and `issue --public-key` for ML-KEM certificates.
+- `mldsa-ca.py --serial NUMBER` (or `HSM_SERIAL`) and `boards`, to choose one
+  of several boards by its USB serial number; `--reader NAME` where the system
+  shows none.
 - **Modules.** `firmware/modules.toml` lists the optional parts;
   `tools/modules.py` builds and tests every combination for the two custom
   boards, and `picker/` is a web page to choose and download one
@@ -25,6 +28,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   lock switch, and **zeroise**: a switch, then APPROVE held for 10 seconds, wipes
   the keys in the main chip, both backup chips and the SE052F (`docs/STM32U5.md`).
   Never run on a real board.
+- **Debug lights on "Large"** say what is wrong. Two of them show a 2-bit checksum
+  of the **build marker**: four bytes in the signed image header, from a private
+  file (`HSM_MARKER_FILE`, `docs/STM32U5.md`). An STM32U5 loader built before this
+  refuses images with a marker.
 
 ### Changed
 
@@ -52,6 +59,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its modules (`--no-default-features --features all-modules`).
 
 ### Fixed
+
+- `mldsa-ca.py` took the first smart-card reader it found, so with several
+  boards plugged in, or another card in front, a key, a signature or a setting
+  could land on the wrong one. It now takes only a board, and with more than one
+  it stops until told which.
 
 - `tools/sign-firmware.py` handles an ELF whose segments leave an address gap
   but no room for it in the file.

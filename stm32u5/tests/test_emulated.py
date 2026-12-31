@@ -267,9 +267,9 @@ def test_a_key_moves_to_a_second_board_with_two_of_three_shares():
 # ─── Firmware updates ────────────────────────────────────────────────────────
 
 
-def some_image(security, key, size=20_000 - image.END_PART):
+def some_image(security, key, size=20_000 - image.END_PART, marker=image.NO_MARKER):
     flat = bytearray(os.urandom(size))
-    return image.seal(flat, key, security, 0x020300)
+    return image.seal(flat, key, security, 0x020300, marker)
 
 
 @pytest.fixture(scope="module")

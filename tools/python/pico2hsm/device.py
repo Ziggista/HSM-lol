@@ -42,14 +42,18 @@ class Pico2HSM:
 
     SC_HSM_AID = SC_HSM_AID
 
-    def __init__(self, reader_index: int = 0, debug: bool = False):
+    def __init__(self, reader_index: int = 0, debug: bool = False,
+                 reader_name: Optional[str] = None):
         """Connect to HSM.
 
         Args:
             reader_index: Index of the PCSC reader to use (default 0).
+            reader_name: Use the PCSC reader with exactly this name instead,
+                and nothing else: no reader index, no USB HID.
             debug: If True, log raw APDUs at DEBUG level.
         """
         self.reader_index = reader_index
+        self.reader_name = reader_name
         self.debug = debug
         self._connection = None
         self._transport: str = "none"
@@ -66,6 +70,11 @@ class Pico2HSM:
             self._connect_pcsc()
             self._transport = "pcsc"
         except Exception as pcsc_err:
+            if self.reader_name is not None:
+                # The caller chose one board: any other would be the wrong one.
+                raise DeviceNotFoundError(
+                    f"Could not connect to the reader {self.reader_name!r} ({pcsc_err})"
+                ) from pcsc_err
             logger.debug("PCSC connection failed (%s), trying USB HID", pcsc_err)
             try:
                 self._connect_hid()
@@ -243,6 +252,13 @@ class Pico2HSM:
         reader_list = pcsc_readers()
         if not reader_list:
             raise DeviceNotFoundError("No PCSC readers found")
+        if self.reader_name is not None:
+            for reader in reader_list:
+                if str(reader) == self.reader_name:
+                    self._connection = reader.createConnection()
+                    self._connection.connect()
+                    return
+            raise DeviceNotFoundError(f"No PCSC reader named {self.reader_name!r}")
         if self.reader_index >= len(reader_list):
             raise DeviceNotFoundError(
                 f"Reader index {self.reader_index} out of range "

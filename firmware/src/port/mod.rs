@@ -20,6 +20,8 @@
 
 pub mod flash;
 pub mod keypad;
+#[cfg(port)]
+pub mod marker;
 pub mod panel;
 pub mod pin_pad;
 #[cfg(port)]
