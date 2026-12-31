@@ -98,7 +98,7 @@ A full box is A$156 and a main board alone is A$136. A main board without keys u
 ### APPROVE lights
 
 - One output of the expander feeds both lights. They are dark until firmware turns them on, also while the board starts.
-- **Firmware rule:** on when a request is waiting for a press, off as soon as it is approved, refused or timed out. The self-test only tests the lights. The main firmware still has to add this.
+- The [main firmware](https://github.com/Ziggista/HSM-lol/pull/12) lights them exactly while a press would count. They go out when a request is approved, refused or times out. This was tried on a PC and an emulator only.
 - The key board's light also goes dark by itself when DIP switch 4 is off, and while the key is held down. The one by the main board's button doesn't, because that button always works.
 - **Read the screen, not the light.** A light says that something is waiting, not what it is. A bad screen module could also switch it on. It can't approve anything.
 
@@ -106,27 +106,53 @@ A full box is A$156 and a main board alone is A$136. A main board without keys u
 
 It takes a switch and a button, so neither a slip nor a bad program on the PC can start it alone.
 
-1. Turn DIP switch 5 on. This only arms the wipe.
-2. The screen says that it is armed, and both `APPROVE` lights come on.
-3. Hold `APPROVE` while the screen counts down. Letting go stops it.
-4. Turn switch 5 off again when it is done.
+1. Turn DIP switch 5 on. This only arms the wipe. The screen says `ZEROISE ARMED` and both `APPROVE` lights come on.
+2. Hold `APPROVE` for 10 seconds while the screen counts down. Letting go stops it.
+3. The box restarts, wipes and reads everything back.
+4. At `ALL KEYS WIPED`, turn switch 5 off.
 
-- **Only the switch and the lights' wiring exist today.** The main firmware still has to add the wipe, the countdown and the screen text.
+- **It wipes** the main chip's keys, both backup chips, the SE052F's secrets and, if it isn't blank, the 64 MB flash. **It doesn't wipe the W72.** The last screen says so if that chip has power.
+- **Switch 8 must be off first,** or the countdown doesn't start.
+- Pulling the plug doesn't cancel a wipe that has begun. It carries on at the next start.
 - The switch goes straight to the main chip as a key place of its own, 3B row 4. The key board, the screen's wires and the PC can't imitate it, and it works with the key board switched off.
-- The wipe has to cover the main chip, both backup chips, the 64 MB flash, the SE052F's keys and any key in the W72.
-- **Backup lock, switch 8, must be off first,** or the backup chips refuse to be erased. The firmware should check this and say so before the countdown.
 - It needs USB power. It doesn't wipe a box that is unplugged.
+
+This is in the [main firmware](https://github.com/Ziggista/HSM-lol/pull/12), tested on a PC and an emulator only.
 
 ### Backup lock
 
-Switch 8 pulls the write-protect pin of both backup chips low. ST's [data sheet](https://www.st.com/resource/en/datasheet/m95p08-i.pdf) says the pin freezes the chip's protection settings, not the memory itself. So it works in this order:
+Turn switch 8 on at any time. The firmware sees it and sets both backup chips' write protection, and the switch then holds it. ST's [data sheet](https://www.st.com/resource/en/datasheet/m95p08-i.pdf) says the pin freezes the chip's protection settings.
 
-1. Firmware marks the backup blocks as protected, and sets the chip's `SRWD` bit.
-2. You turn switch 8 on. Now no firmware can unprotect them until you turn it off.
+**While it is on, new keys exist only on the main chip.** The screen says `Backups behind`. Turn it off and both chips catch up.
 
-**Without step 1 the switch does nothing.** The main firmware doesn't do step 1 yet.
+### Which firmware to load
+
+Build the main firmware with the feature `large`. **Never load version 5's build on this board.** Its light pins are the 64 MB flash's select and clock here. The [guide](https://github.com/Ziggista/HSM-lol/pull/12) is the "Large" rev C part of `docs/STM32U5.md`.
 
 Two places are left empty on purpose. One is for a 32 MHz crystal next to the W72, in case its security part needs it. The other is the row `3V3 SDA SCL GND EN`, where a later post-quantum chip could be wired in. `CASE SWITCH` is now a 2-pin row.
+
+### Leaving the development parts off
+
+A production board can leave these unfitted. Nothing else on the board depends on them.
+
+| Part | Without it |
+| --- | --- |
+| DIP switch, `SW4` | Fit 0 ohm links in its place, see below |
+| BOOT, `SW1` | The main chip always starts its own firmware. The bare pads are still there, so only the permanent lock really closes this way in |
+| RESET, `SW3` | Unplugging restarts the box |
+| Lights 0 to 7, `D11` to `D18` and `R101` to `R108` | The firmware can't tell the difference |
+
+Eight empty places for links, `R121` to `R128`, sit under the DIP switch, one for each position. Only the switch or the links can be fitted. The development boards leave all eight empty.
+
+| Link | Stands in for | On a production board |
+| --- | --- | --- |
+| `R121` to `R124` | Switches 1 to 4 | **Fit.** The key board is always connected |
+| `R125` | Switch 5, zeroise arm | **Never fit.** The wipe would always be armed. Wire a panel switch to its two pads instead |
+| `R126` | Switch 6 | **Fit,** once the design's W72 supply has been measured |
+| `R127` | Switch 7, spare | Leave empty |
+| `R128` | Switch 8, backup lock | **Leave empty.** Fitted, it would stop every backup and every wipe |
+
+This makes the hardware ready for a production run. A Level 3 box also needs the permanent locks and a hard case, which haven't been tried.
 
 ## Joining the boards
 
@@ -236,7 +262,7 @@ Everything else matches [rev A's pin map](../hsm-board-v5a/README.md#pin-map). T
 | Check | Result |
 | --- | --- |
 | KiCad circuit check, both boards | 0 errors |
-| KiCad board check, main board, with every switch and light | 0 unconnected, 0 spacing errors, circuit and board match. 9 warnings: 5 printed lines that touch another line or the board's edge, and the outlines I removed from four pin rows |
+| KiCad board check, main board, with every switch and light | 0 unconnected, 0 spacing errors, circuit and board match. 17 warnings: 5 printed lines that touch another line or the board's edge, and outlines I removed on purpose from four pin rows and the eight link places under the DIP switch |
 | KiCad board check, key board | 0 errors, 0 warnings |
 | Keys, in a model of both boards joined | With DIP switches 1 to 4 on, all 20 keys read as their own place, and all 190 pairs read correctly. Three at once can misread. Switch 5 has a place of its own that no one, two or three keys can imitate |
 | JLCPCB placement preview | Every part it could show sits on its pads the right way round, including the 64 MB flash. The main chip and SE052F can't be shown, so their angles are from rev A. The W72, DIP switch, expander, extra buttons, lights and the two small transistors were added after this preview, so their angles haven't been checked there |

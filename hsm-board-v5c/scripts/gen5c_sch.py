@@ -62,7 +62,7 @@ text('SE052F secure chip, I2C2. Reset is open-drain: never drive it high',g(60),
 text('Main storage: 64 MB flash, OCTOSPI port 1',g(60),g(95)); place('U7',g(70),g(103)); row(['R70','C70'],86,103)
 text('Keys, on their own board. 3 columns, split by diodes, and 4 rows. APPROVE has a pin of its own',g(4),g(108)); row(['D5','D6','D7'],8,113,9)
 place('J7',g(14),g(124))
-text('Switches: 1-4 key board, 5 zeroise arm,',g(4),g(164)); text('6 W72 power, 7 spare, 8 lock backups',g(4),g(166)); place('SW4',g(14),g(178)); place('SW2',g(28),g(176)); place('SW3',g(28),g(184))
+text('Switches: 1-4 key board, 5 zeroise arm,',g(4),g(164)); text('6 W72 power, 7 spare, 8 lock backups',g(4),g(166)); place('SW4',g(14),g(178)); text('Links in place of SW4 on a production board. Fit R121-R124 and R126 only',g(4),g(194)); row([f'R{i}' for i in range(121,129)],8,199,7); place('SW2',g(28),g(176)); place('SW3',g(28),g(184))
 text('Debug lights on the screen wires, I2C address 0x20, and two power lights',g(40),g(166)); place('U12',g(52),g(182)); row(['C83'],62,176); row([f'D{i}' for i in range(11,19)],68,174,6); row([f'R{i}' for i in range(101,109)],68,184,6); row(['D19','R109','D20','R110'],68,194,6)
 text('APPROVE lights: lit while an approval is waiting. Q2 darkens the key board one when switch 4 is off',g(104),g(166)); row(['D21','R114','R117','R115','R116','Q2'],122,174,7)
 text('Screen, 3.3 V I2C. JP1 and JP2 swap its first two pins',g(114),g(80)); place('J3',g(118),g(85)); place('JP1',g(128),g(85)); place('JP2',g(140),g(85))

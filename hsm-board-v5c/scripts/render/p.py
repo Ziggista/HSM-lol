@@ -7,7 +7,7 @@ for out,scr in(('m.kicad_pcb','J3'),('mb.kicad_pcb',None)):
     b=pcbnew.LoadBoard('/m/v5c/HSM5c.kicad_pcb'); print(attach(b,scr,False))
     for f in b.GetFootprints():
         r=f.GetReference()
-        if r in('J2','J8','J9','J10','J11','Y3'): f.Models().clear()
+        if r in('J2','J8','J9','J10','J11','Y3',*(f'R{i}' for i in range(121,129))): f.Models().clear()
         if r=='J7': f.Models().clear(); add(f,'/r/w/vc/SOCK12.wrl')
         if r[0]=='D' and r[1:] in map(str,[1,2,*range(11,22)]): f.Models().clear(); add(f,'/r/w/vc/LED%s.wrl'%('G' if r in('D1','D19','D20','D21') else 'R'))
     b.Save(out)

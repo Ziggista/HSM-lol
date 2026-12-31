@@ -63,6 +63,10 @@ KEYPINS={1:'KEY_LED',2:'K1A',3:'K1B',4:'K2A',5:'K2B',6:'K3A',7:'ROW1',8:'ROW2',9
 part('J7','Connector_Generic:Conn_01x12','KEYS','Connector_PinHeader_2.54mm:PinHeader_1x12_P2.54mm_Vertical','','',9.0,2.6,90,KEYPINS,False)
 # DIP switch. 1 to 3 cut the key board's columns off and 4 its OK. 5 arms the wipe: it is a key position of its own, line 3B and row 4, on the main chip's side of the cut, so it reads with the key board off. 6 powers the W72, 7 is spare, 8 pulls the backup chips' W pins low. U12 can read 6 to 8. SW2 is APPROVE on this board and works with the keys off
 part('SW4','Switch:SW_DIP_x08','1-4 KEYS, 5 ZEROISE ARM, 6 W72 POWER, 7 SPARE, 8 LOCK','Button_Switch_SMD:SW_DIP_SPSTx08_Slide_KingTek_DSHP08TS_W7.62mm_P1.27mm','DSHP08TSGET','C40738',22.6,9.2,90,{1:'KCOL1',2:'KCOL2',3:'K3A',4:'KBTN_OK',5:'ZERO',6:G,7:G,8:G,9:'BK_W',10:'SET7',11:'W72_EN',12:'ROW4',13:'BTN_OK',14:'KD3A',15:'COL2',16:'COL1'})
+# fixed links for a production board without the DIP switch, one under each switch, so only one of the two can be fitted. Left empty on every board with a DIP switch.
+# Production fits R121 to R124 (key board) and R126 (W72 power). Never R125: it would leave the wipe armed. R128 would lock the backups for good
+S4=P['SW4'][8]
+for i in range(8): part(f'R{121+i}','Device:R','0R, leave off',R0,'','',round(22.6+1.27*(i-3.5),3),9.2,90,{1:S4[str(i+1)],2:S4[str(16-i)]},False)
 part('SW2','Switch:SW_Push','APPROVE','Button_Switch_SMD:SW_Push_1P1T_XKB_TS-1187A','TS-1187A-B-A-B','C318884',12.6,9.2,0,{1:'BTN_OK',2:G})
 part('SW3','Switch:SW_Push','RESET','Button_Switch_SMD:SW_Push_1P1T_XKB_TS-1187A','TS-1187A-B-A-B','C318884',4.75,9.2,0,{1:'NRST',2:G})
 # debug lights, on an expander on the screen's I2C wires, address 0x20. Its pin 16 goes to the SE052F row for a later chip, and pin 20 is grounded to mark this board, rev C, for the firmware. The main chip has no free pins. It only reads the switches
@@ -86,7 +90,7 @@ r('R71','4.7k',49.6,45.5,90,V,'SCR_SCL'); r('R72','4.7k',50.9,45.5,90,V,'SCR_SDA
 LG=P['D1']; P['D1']=(*LG[:5],68.2,25.6,0,{'1':'LG','2':V},True); P['D2']=(*P['D2'][:5],72.4,25.6,0,{'1':G,'2':'LR'},True)
 del P['R61'],P['R62']; r('R41','1k',67.8,23.8,0,'LG','LED'); r('R42','1k',72.2,23.8,0,'LR','LED')
 for k in('U3','U4','R56','R59'): P[k]=(*P[k][:8],{a:'BK_W' if n in('U3_W','U4_W') else n for a,n in P[k][8].items()},P[k][9])   # one lock for both
-assert sum('BK_W' in P[k][8].values() for k in P)==6,[k for k in P if 'BK_W' in P[k][8].values()]
+assert sum('BK_W' in P[k][8].values() for k in P)==7,[k for k in P if 'BK_W' in P[k][8].values()]
 HOLES=((3.2,3.2),(81.8,3.2),(3.2,44.8),(81.8,44.8))
 for i,(x,y) in enumerate(HOLES): part(f'H{i+1}','HSM:MountingHole','M2.5','MountingHole:MountingHole_2.7mm_M2.5','','',x,y,0,{},False)
 # the W72 has its own 3.3 V island in the power layer: x0,y0,x1,y1

@@ -34,5 +34,6 @@ for r,(sym,val,fp,mpn,lcsc,x,y,rot,nets,bom) in P.items():
     if not bom: f.SetExcludedFromBOM(True); f.SetExcludedFromPosFiles(True)
     for p in f.Pads():
         if (r,p.GetNumber()) in pn: p.SetNet(b.FindNet(pn[r,p.GetNumber()]))
+    if r in[f'R{i}' for i in range(121,129)]: [f.Delete(z) for z in list(f.GraphicalItems()) if z.GetLayer()==pcbnew.F_CrtYd]   # they sit under the DIP switch on purpose
     R=f.Reference(); R.SetTextSize(pcbnew.VECTOR2I(mm(.7),mm(.7))); R.SetTextThickness(mm(.11)); R.SetTextAngleDegrees(0)
 b.Save('v5c/HSM5c.kicad_pcb')
