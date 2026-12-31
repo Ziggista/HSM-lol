@@ -1,5 +1,9 @@
 # PIV APDU Reference
 
+> **This page describes a build with `deprecated-algorithms`.** The default
+> build refuses P-256, secp256k1, Ed25519, X25519, SHA-1, SHA-224 and 3DES, and
+> backs keys up in another format: [APPROVED_MODE.md](APPROVED_MODE.md#switched-off).
+
 **Specification**: NIST SP 800-73-4 "Interfaces for Personal Identity Verification"
 **Implementation target**: pico2hsm PIV applet (`applet-piv` feature)
 **AID**: `A0 00 00 03 08 00 00 10 00 01 00`

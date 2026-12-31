@@ -30,6 +30,37 @@ generation, 120 signing, 30 verification) and 80 each for ML-KEM-768 and -1024
 (25 key generation, 25 encapsulation, 20 decapsulation, 10 key checks). To repeat it, build `pqc/m33` for
 `thumbv8m.main-none-eabihf` and run `acvp` in QEMU's `mps2-an505` machine.
 
+## Switched off
+
+NIST's [transitions page](https://csrc.nist.gov/projects/crypto-transitions/timelines)
+(read on 2026-12-31) lists these as deprecated now, and as disallowed for new
+signatures and key agreement after 2027. No build has them unless it asks for
+the feature `deprecated-algorithms`. No ready-made image does.
+
+| Off | Instead | What stops working |
+|---|---|---|
+| P-256, secp256k1, Brainpool curves | P-384, P-521, ML-DSA-87 | Making, importing and using such keys. A stored one stays, but can't sign |
+| Ed25519 and X25519 (OpenPGP) | P-384, P-521 or RSA | GnuPG and SSH keys on those curves |
+| BIP32 and SLIP-0010 derivation | - | Wallet-type keys |
+| SHA-1 and SHA-224 signatures | SHA-256 or longer | Very old certificate and card software |
+| RSA signing of a block that isn't PKCS#1 v1.5 with SHA-256 or longer, or PSS | - | TLS 1.0 and 1.1 logins, software that pads in its own way |
+| HMAC keys under 128 bits | Longer keys | - |
+| 3DES for the PIV management key | AES-192 (algorithm `0A`), same default key | PIV tools that only know 3DES |
+| Backups in the SmartCard-HSM format (AES-CBC and a separate MAC) | AES-256 key wrap (KWP), key by HKDF-SHA-384 | A real SmartCard-HSM can't read a new backup of an EC, RSA or AES key |
+| Sending the DKEK from board to board, member certificates and state hashes (`80 54` with P1 `35` to `38`, `3A`, `3B`, `3D`, `45`, `46`); they use P-256 keys | Sealed shares (`mldsa-ca.py split`) | The cluster and sync daemon |
+| Sealing shares for a version 1 key (P-256 and ML-KEM-768) | Version 2 keys | New splits for old holder keys |
+
+Still on: checking old signatures, opening shares sealed for old keys, and
+restoring backups in every older format. A backup of a key on a curve that is
+off is refused with `6A81`.
+
+`mldsa-ca.py modules` warns if a board holds keys that need the feature. To
+have it back: `tools/modules.py build OUT --only rsa+deprecated`, or add
+`deprecated-algorithms` to the Cargo features (`applet-openpgp-curve25519` turns it on too).
+
+Not ours to switch off: the RP2350's boot ROM checks firmware with secp256k1 and
+knows nothing else. The firmware checks itself with ML-DSA-87 after that.
+
 ## What is left of the algorithms that end in 2030
 
 Australia's ISM guidelines accept ML-DSA-65, ML-KEM-768, SHA-256, RSA and
@@ -40,7 +71,6 @@ check use the longer ones. These don't:
 | Where | What | Why |
 |---|---|---|
 | Start-up of RP2350 boards (versions 1 to 4) | secp256k1 signature | The boot ROM knows nothing else |
-| Start-up of version 5 | P-256 beside ML-DSA-87; both must be good | A second, older algorithm in case the new one breaks |
 | Keys in board version 4's W72 | ML-DSA-65 | The only set its firmware here has |
 | Random generator, key store, PIN records, check values of the DKEK | SHA-256 | Changing them would lose every stored key |
 | Backups of ML-DSA-65 keys, share keys of version 1 | SHA-256, ML-KEM-768 | So that those made earlier still open |
@@ -50,25 +80,18 @@ a new split, which needs a new DKEK and new backups.
 
 ## Approved mode (`--features approved-mode`)
 
-Use `applet-openpgp`, not `applet-openpgp-curve25519`; the build refuses both.
+Refuses more than the default build. It can't be combined with
+`deprecated-algorithms`.
 
 | Left out or refused | Instead |
 |---|---|
-| Ed25519 and X25519 (OpenPGP) | P-256, P-384, P-521 |
-| secp256k1 keys, BIP32 and SLIP-0010 derivation | - |
-| SHA-1 signatures and digests under 28 bytes | SHA-224 or longer |
-| RSA signing of a block that isn't PKCS#1 v1.5 with SHA-2, or PSS | - |
 | RSA decryption, because the card can't tell PKCS#1 v1.5 from OAEP | ECDH |
 | DKEK shares in clear, out or in (`80 54 62`, `80 54 63 00`) | Shares sealed for each holder and for the restoring board |
-| Triple-DES PIV management key | AES-192 (algorithm `0A`), same default key |
 
 The ChaCha20-Poly1305 functions in the source are called by no command.
 
 Still not approved in this mode:
 
-- Backups of EC, RSA and AES keys use the SmartCard-HSM format (AES-CBC and
-  CMAC with SHA-256(DKEK \|\| counter)), so that OpenSC can read them. ML-DSA
-  and ML-KEM backups use HKDF and AES-256 KWP.
 - SmartCard-HSM XOR shares (KEY DOMAIN) enter the device unencrypted.
 - The ML-DSA and ML-KEM code (mldsa-native and mlkem-native, portable C) passes
   NIST's vectors, but no lab has tested it in this firmware.

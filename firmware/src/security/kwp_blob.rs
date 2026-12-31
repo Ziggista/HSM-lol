@@ -197,8 +197,7 @@ mod tests {
         assert!(unwrap(&[8; 32], &KCV, &blob, &mut blank()).is_err());
     }
 
-    /// From an independent implementation (Python, OpenSSL); opened by
-    /// `mldsa-ca.py verify` too (tools/python/tests/test_mldsa_ca.py).
+    /// From an independent implementation (Python, OpenSSL).
     #[test]
     fn fixed_blob() {
         let mut k = key(KeyType::Aes, AlgorithmId::AesGcm, &[7; 32]);

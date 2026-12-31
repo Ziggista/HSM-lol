@@ -6,7 +6,7 @@ Exercises the pico2hsm PIV applet (NIST SP 800-73-4) using the standard
 Yubico CLI:
 
 - Selects the PIV applet (AID `A0 00 00 03 08 00 00 10 00 01 00`).
-- Generates an ECC P-256 keypair on slot `9A` (PIV Authentication).
+- Generates an ECC P-384 keypair on slot `9A` (PIV Authentication).
 - Exports the public key.
 - Signs a challenge with the slot-9A private key and verifies the signature
   with OpenSSL using the exported public key.
@@ -58,9 +58,9 @@ This example uses that default — rotate it before deploying in anger.
    required to satisfy the PIV spec's "both PIN and PUK blocked before
    factory reset" rule. `run.sh` handles this automatically.)
 
-2. Generate a P-256 keypair in slot 9A:
+2. Generate a P-384 keypair in slot 9A:
    ```sh
-   yubico-piv-tool -r "$READER" -a generate -s 9a -A ECCP256 -o slot-9a.pub
+   yubico-piv-tool -r "$READER" -a generate -s 9a -A ECCP384 -o slot-9a.pub
    ```
    Expected: a PEM public key is written to `slot-9a.pub`.
 
@@ -127,7 +127,7 @@ The PIV applet isn't compiled into the firmware. Rebuild with
 **`Algorithm not supported: 8a`**
 
 pico2hsm does not advertise P-384 or RSA-4096 on PIV in the shipped build.
-Use `-A ECCP256` (P-256) or `-A RSA2048`.
+Use `-A ECCP384` (P-384) or `-A RSA2048`.
 
 **"Key data does not match that expected for slot"**
 
@@ -141,7 +141,7 @@ and re-run.
 The management key on the device is not the default. Use your key:
 
 ```sh
-yubico-piv-tool -r "$READER" -a generate -s 9a -A ECCP256 \
+yubico-piv-tool -r "$READER" -a generate -s 9a -A ECCP384 \
   --key 112233445566778899AABBCCDDEEFF00112233445566778899 \
   -o slot-9a.pub
 ```

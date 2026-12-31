@@ -1,5 +1,10 @@
 # Network Sync Setup (Two Hosts)
 
+> **Needs a build with `deprecated-algorithms`.** The boards agree on their
+> shared key with P-256 keys, which NIST has deprecated, so the default firmware
+> refuses that exchange ([APPROVED_MODE.md](APPROVED_MODE.md#switched-off)).
+> With `mldsa`, use sealed shares instead (`mldsa-ca.py split`).
+
 > **Superseded by [CLUSTER_PLAN_V3.md](CLUSTER_PLAN_V3.md).** This guide
 > describes 1.x two-host sync through the Python daemon.
 > Domains, enrollment against any member, and multi-way sync replace
@@ -512,7 +517,7 @@ Both devices should show the same generation counter and `sync=success`.
 
 ```sh
 # Host A -- generate a test key
-pkcs11-tool --login --pin 648219 --keypairgen --key-type EC:prime256v1 \
+pkcs11-tool --login --pin 648219 --keypairgen --key-type EC:secp384r1 \
   --id 03 --label "network-sync-test"
 ```
 
