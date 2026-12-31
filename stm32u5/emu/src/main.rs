@@ -318,6 +318,13 @@ fn main() -> ! {
         hardware_key: Some(key),
     });
     hold().by_watchdog = 0;
+    // A restart in the middle of a command loses the rest of it, as on USB.
+    let mut quiet = embassy_time::Instant::now();
+    while quiet.elapsed().as_millis() < 20 {
+        if uart::try_get().is_some() {
+            quiet = embassy_time::Instant::now();
+        }
+    }
     uart::frame(b'U', &version.to_le_bytes());
     let above = ABOVE.start(ABOVE_IRQ);
     above.spawn(feeder().expect("task"));

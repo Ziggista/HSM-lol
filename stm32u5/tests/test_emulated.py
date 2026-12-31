@@ -128,6 +128,14 @@ def test_a_session_ends_with_the_plug():
         assert d.send(0x80, 0x68, 1, P256, bytes(32))[1] == 0x6982
 
 
+def test_a_restart_loses_the_command_it_interrupts():
+    """Background writes can meet a power cut while a command comes in."""
+    with ready() as d:
+        d.p.stdin.write(b"R\0\0" + b"\0\0")  # the end of some command
+        d.wait_up()
+        d.select()
+
+
 def test_nothing_is_signed_without_the_button():
     with ready() as d:
         public = generate(d, 1, P256)
