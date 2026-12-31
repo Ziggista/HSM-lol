@@ -26,10 +26,11 @@ part('J4','Connector:Conn_01x04_Pin','SCREEN','Connector_PinSocket_2.54mm:PinSoc
 JP='Jumper:SolderJumper-3_P1.3mm_Bridged12_RoundedPad1.0x1.5mm'
 part('JP1','Jumper:SolderJumper_3_Bridged12','GND FIRST',JP,'','',46.5,66.5,0,{1:G,2:'SCR_P1',3:V},False); part('JP2','Jumper:SolderJumper_3_Bridged12','GND FIRST',JP,'','',46.5,63.3,0,{1:V,2:'SCR_P2',3:G},False)
 r('R71','4.7k',56.0,62.6,0,V,'SCR_SCL'); r('R72','4.7k',60.0,62.6,0,V,'SCR_SDA'); c('C71','1uF',50.2,62.6,0,V)
-# keypad 1-9, * 0 #, then APPROVE on its own pin
-KEY='Button_Switch_SMD:SW_Push_1P1T_XKB_TS-1187A'; KX=(9.0,22.0,35.0); KY=(59.0,47.0,35.0,23.0); KN='123456789*0#'
-for i,k in enumerate(KN): part(f'SW{11+i}','Switch:SW_Push',{'*':'STAR','#':'HASH'}.get(k,k),KEY,'TS-1187A-B-A-B','C318884',KX[i%3],KY[i//3],0,{1:f'COL{i%3+1}',2:f'ROW{i//3+1}'})
-part('SW3','Switch:SW_Push','APPROVE',KEY,'TS-1187A-B-A-B','C318884',35.0,8.0,0,{1:'BTN_OK',2:G})
+# front panel (daughter-boards/keypad): 20 keys, APPROVE, screen and lights on a 20-way ribbon cable. Each BAV99 splits one column pin into two lines,
+# so 3 column pins and 4 row pins read up to 24 keys. A lines: column low, read rows. B lines: row low, read columns
+part('J7','Connector_Generic:Conn_02x10_Odd_Even','KEYPAD','Connector_IDC:IDC-Header_2x10_P2.54mm_Vertical','','',10.5,50.0,90,
+  {1:V,2:G,3:'SCR_SCL',4:G,5:'SCR_SDA',6:G,7:'LED',8:G,9:'BTN_OK',10:G,11:'ROW1',12:'ROW2',13:'ROW3',14:'ROW4',15:'K1A',16:'K1B',17:'K2A',18:'K2B',19:'K3A',20:'K3B'},False)
+for i in(1,2,3): part(f'D{4+i}','Device:D_Dual_Series_AKC','BAV99','Package_TO_SOT_SMD:SOT-23','BAV99,215','C2500',25.0+4.5*i,42.5,90,{1:f'K{i}A',2:f'K{i}B',3:f'COL{i}'})
 # one pin for both lights: low is green, high is red, floating is off
 r('R61','1k',14.4,9.5,0,'LED','LED_G_K'); r('R62','1k',14.4,6.5,0,'LED','LED_R_A')
 part('D1','Device:LED','GREEN',LD,'KT-0603G','C12624',10.6,9.5,0,{1:'LED_G_K',2:V}); part('D2','Device:LED','RED',LD,'KT-0603R','C2286',10.6,6.5,0,{1:G,2:'LED_R_A'})

@@ -3,7 +3,7 @@ Usage: python3 tools/gen5_sch.py <v4 schematic> <folder of KiCad libraries> <out
 import sys,re,uuid; sys.path.insert(0,'tools')
 from k import parse,kids
 import os; from daughter import P,V,G,NAME
-v4=open(sys.argv[1]).read(); LIBD=sys.argv[2]; U=lambda:str(uuid.uuid4()); ROOT='5a5e000a-0000-4000-8000-0000000000'+{'TPM32':'d1','W72':'d2','BLANK':'d3'}[NAME]+''
+v4=open(sys.argv[1]).read(); LIBD=sys.argv[2]; U=lambda:str(uuid.uuid4()); ROOT='5a5e000a-0000-4000-8000-0000000000'+{'TPM32':'d1','W72':'d2','BLANK':'d3','KEYPAD':'d4'}[NAME]+''
 def cut(t,name,ind):
     a=t.index(f'{ind}(symbol "{name}"\n'); e=t.index(f'\n{ind})\n',a)+len(ind)+3; return t[a:e]
 need=sorted({p[0] for p in P.values()})+['power:+3.3V','power:GND','power:PWR_FLAG']; L=''
@@ -51,7 +51,7 @@ def place(ref,x,y):
         seen.add(xy)
 done=set(); g=lambda k:round(k*2.54,2)
 def row(refs,x,y,dx=7): [place(r,g(x+i*dx),g(y)) for i,r in enumerate(refs)]
-text('Large daughter board: '+NAME,g(4),g(5),4); text('Unbuilt. Plugs into either socket on the main board.',g(4),g(8))
+text('Large daughter board: '+NAME,g(4),g(5),4); text('Unbuilt. Joins J7 on the main board with a 20-way ribbon cable.' if NAME=='KEYPAD' else 'Unbuilt. Plugs into either socket on the main board.',g(4),g(8))
 big=[r for r in P if r[0] in 'UJ' and r[:2]!='JP']; small=[r for r in P if r not in big]
 x=20
 for r in big: place(r,g(x),g(30)); x+=30

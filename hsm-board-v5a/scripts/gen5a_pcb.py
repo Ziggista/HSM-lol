@@ -125,11 +125,16 @@ for n,q,a in links:
     data+=f'{ids[n]} {iy*nx+ix}\n'.encode()+b''.join(m.astype(np.uint8).tobytes() for m in(f,k,v,go,o))
 cF=np.full((ny,nx),10,np.uint8); cB=cF.copy(); ox,oy=gx-DX,gy-DY; cF[(ox>24.5)&(ox<30.4)&(oy>23.6)&(oy<29.8)]=60; cB[(ox>25)&(ox<30)&(oy>25)&(oy<28.5)]=40
 cB[(ox>43)&(ox<50.6)&(oy>25.6)&(oy<28)]=14; cF[(ox>37.5)&(ox<43)&(oy>13)&(oy<18.5)]=60
+PR=[]
 def run(seed):
-    j=np.kron(np.random.default_rng(seed).integers(0,1+2*seed,(2,ny//30+1,nx//30+1),dtype=np.uint8),np.ones((1,30,30),np.uint8))[:,:ny,:nx]; r=subprocess.run(['./pathfind',str(TW),str(CL),str(VD),'40'],input=data+(cF+j[0]).tobytes()+(cB+j[1]).tobytes(),capture_output=True)
-    return int(r.stderr.decode().split()[-1]),seed,0,r.stdout
-from concurrent.futures import ThreadPoolExecutor
-rs=list(ThreadPoolExecutor(4).map(run,range(4))); print('router conflicts by seed',[q[0] for q in rs]); rs=min(rs)[3]
+    j=np.kron(np.random.default_rng(seed).integers(0,1+2*seed,(2,ny//30+1,nx//30+1),dtype=np.uint8),np.ones((1,30,30),np.uint8))[:,:ny,:nx]; p_=subprocess.Popen(['./pathfind',str(TW),str(CL),str(VD),'40'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE); PR.append(p_)
+    o_,e_=p_.communicate(data+(cF+j[0]).tobytes()+(cB+j[1]).tobytes()); return int(e_.decode().split()[-1]),seed,0,o_
+from concurrent.futures import ThreadPoolExecutor,as_completed
+ex=ThreadPoolExecutor(4); rs=[]
+for q in as_completed([ex.submit(run,s_) for s_ in range(4)]):   # the first clean layout wins, so stop the others
+    rs.append(q.result())
+    if rs[-1][0]==0: [p_.kill() for p_ in PR]; break
+print('router conflicts by seed',[(q[1],q[0]) for q in rs]); rs=min(rs)[3]
 N=nx*ny; seen=set()
 for (n,q,a),line in zip(links,rs.decode().split('\n')):
     p=[int(z) for z in line.split()[1:]]

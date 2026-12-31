@@ -6,7 +6,7 @@ DX=DY=0
 F,B=pcbnew.F_Cu,pcbnew.B_Cu; mm=pcbnew.FromMM; T=pcbnew.ToMM; X0,Y0=40.0,110.0; OFF=[DX,DY]  # version 5 routes below are in version 5 positions
 XY=lambda x,y:pcbnew.VECTOR2I(mm(round(X0+x,4)),mm(round(Y0-y,4)))
 b=pcbnew.LoadBoard(NAME+'/'+NAME+'.kicad_pcb'); at=lambda p:(T(p.x)-X0,Y0-T(p.y))
-tracks=[];vias=[];TW,CL,VD=.15,.15,.5
+tracks=[];vias=[];TW,CL,VD=(.25,.2,.6) if NAME=='KEYPAD' else (.15,.15,.5)
 def nn(n): return n if n in(V3,G) else '/'+n
 def tr(n,pts,w=.25,l=F):
     pts=[(p[0]+OFF[0],p[1]+OFF[1]) for p in pts]
@@ -20,9 +20,8 @@ pads=[]  # net, x0,y0,x1,y1, front?, through?, ref, number, centre
 for f in b.GetFootprints():
     for p in f.Pads():
         bb=p.GetEffectivePolygon(F).BBox() if p.IsOnLayer(F) else p.GetBoundingBox(); x0,y0=at(bb.GetOrigin()); x1,y1=at(bb.GetEnd()); th=p.GetDrillSize().x>0
-        if not th and not p.IsOnLayer(F): continue
         net=p.GetNetname() if p.GetNetCode() else f'*{len(pads)}'
-        pads.append((net,min(x0,x1),min(y0,y1),max(x0,x1),max(y0,y1),True,th,f.GetReference(),p.GetNumber(),at(p.GetPosition())))
+        pads.append((net,min(x0,x1),min(y0,y1),max(x0,x1),max(y0,y1),p.IsOnLayer(F),th,f.GetReference(),p.GetNumber(),at(p.GetPosition())))
 def pad(r,n): q=[p[9] for p in pads if p[7]==r and p[8]==str(n)][0]; return (q[0]-OFF[0],q[1]-OFF[1])
 EP={'TPM32':'33','W72':'49'}.get(NAME)
 if EP: [via(G,P['U1'][5]+i,P['U1'][6]+j) for i in(-1,0,1) for j in(-1,0,1)]
@@ -48,7 +47,7 @@ def trok(n,a,c,w):
 def reserved(x,y): return False
 for p in sorted(pads,key=lambda p:(p[7]!='U3',p[7])):
     n,c=p[0],p[9]
-    if n!=G or p[6] or (p[7]=='U1' and p[8]==EP): continue
+    if n!=G or p[6] or not p[5] or (p[7]=='U1' and p[8]==EP): continue
     if any(v[0]==n and math.dist(v[1:],c)<.9 and trok(n,c,v[1:],.25) for v in vias):
         v=min((v for v in vias if v[0]==n),key=lambda v:math.dist(v[1:],c)); tr(n,[c,v[1:]]); continue
     q=lambda z:math.dist(z,c)+(1.0 if reserved(*z) else 0)
@@ -56,7 +55,7 @@ for p in sorted(pads,key=lambda p:(p[7]!='U3',p[7])):
     if best: via(n,best[1],best[2]); tr(n,[c,best[1:]])
     else: print('NO VIA',p[7],p[8],n)
 # --- signals: rip-up router
-g=.1; nx,ny=int(W/g)+1,int(H/g)+1; gx,gy=np.meshgrid(np.arange(nx)*g,np.arange(ny)*g)
+g=.2 if NAME=='KEYPAD' else .1; nx,ny=int(W/g)+1,int(H/g)+1; gx,gy=np.meshgrid(np.arange(nx)*g,np.arange(ny)*g)
 rects=lambda p:np.hypot(np.maximum(np.maximum(p[1]-gx,0),gx-p[3]),np.maximum(np.maximum(p[2]-gy,0),gy-p[4]))
 def sd(a,c):
     dx,dy=c[0]-a[0],c[1]-a[1]; L=dx*dx+dy*dy or 1; t=np.clip(((gx-a[0])*dx+(gy-a[1])*dy)/L,0,1); return np.hypot(gx-a[0]-t*dx,gy-a[1]-t*dy)
@@ -66,7 +65,7 @@ PD=[(p,rects(p)) for p in pads]; TD=[(t,sd(t[2],t[3])-t[4]/2) for t in tracks]; 
 def masks(n):
     f=edge.copy(); k=edge.copy(); v=edge.copy()|(gx<.7)|(gy<.7)|(gx>W-.7)|(gy>H-.7)
     for p,d in PD:
-        if p[0]!=n: m=d<TW/2+CL-e; f|=m; v|=d<VD/2+CL-e; k|=m if p[6] else False
+        if p[0]!=n: m=d<TW/2+CL-e; v|=d<VD/2+CL-e; f|=m&(p[5] or p[6]); k|=m&(p[6] or not p[5])
         else: v|=d<VD/2+.05
     for t,d in TD:
         if t[0]!=n: (f if t[1]==F else k).__ior__(d<TW/2+CL-e); v|=d<VD/2+CL-e
@@ -89,8 +88,8 @@ for q_ in {'TPM32':[('C3','2')]}.get(NAME,[]):   # a ground pad the tracks would
 cell=lambda c:(int(round(c[1]/g)),int(round(c[0]/g)))
 ids={n:i for i,n in enumerate(nets)}; data=f'{nx} {ny} {len(links)} {g} 12\n'.encode()
 for n,q,a in links:
-    f,k,v=masks(n); iy,ix=cell(q[9]); go=np.zeros_like(f); ay,ax=cell(a[9]); go[ay,ax]=1; f[iy,ix]=f[ay,ax]=0; o=go if a[6] else np.zeros_like(go)
-    data+=f'{ids[n]} {iy*nx+ix}\n'.encode()+b''.join(m.astype(np.uint8).tobytes() for m in(f,k,v,go,o))
+    f,k,v=masks(n); iy,ix=cell(q[9]); go=np.zeros_like(f); ay,ax=cell(a[9]); go[ay,ax]=1; z=np.zeros_like(go); s=0 if q[5] else nx*ny; (f if q[5] else k)[iy,ix]=0; (f if a[5] else k)[ay,ax]=0; o=go if a[6] or not a[5] else z; go=go if a[5] else z
+    data+=f'{ids[n]} {iy*nx+ix+s}\n'.encode()+b''.join(m.astype(np.uint8).tobytes() for m in(f,k,v,go,o))
 cF=np.full((ny,nx),10,np.uint8); cB=cF.copy()
 cB[:]=16
 if EP: cB[(abs(gx-P['U1'][5])<4.6)&(abs(gy-P['U1'][6])<4.6)]=120
@@ -104,7 +103,7 @@ for (n,q,a),line in zip(links,rs.decode().split('\n')):
     p=[int(z) for z in line.split()[1:]]
     if not p: print('UNROUTED',n,q[7],a[7]); continue
     pt=lambda z:(round((z%N)%nx*g,3),round((z%N)//nx*g,3)); s=[pt(z) for z in p]; l=[z//N for z in p]
-    tr(nk(n),[q[9],s[0]],TW); tr(nk(n),[s[-1],a[9]],TW); i=0
+    tr(nk(n),[q[9],s[0]],TW,(F,B)[l[0]]); tr(nk(n),[s[-1],a[9]],TW,(F,B)[l[-1]]); i=0
     while i<len(p)-1:
         if l[i]!=l[i+1]:
             if (n,s[i]) not in seen: seen.add((n,s[i])); via(nk(n),*s[i])
@@ -122,7 +121,7 @@ def stitch():
     for y in np.arange(1.2,H-1,.4):
         for x in np.arange(1.2,W-1,.4):
             x,y=round(float(x),2),round(float(y),2)
-            if all(math.dist((x,y),v[1:])>2.6 for v in vias if v[0]==G) and viaok(G,x,y): via(G,x,y); k+=1
+            if all(math.dist((x,y),v[1:])>(8 if NAME=='KEYPAD' else 2.6) for v in vias if v[0]==G) and viaok(G,x,y): via(G,x,y); k+=1
     print('stitching vias',k)
 stitch()
 # --- labels
@@ -143,13 +142,14 @@ for turn in range(4):
         while par[i]!=i: i=par[i]
         return i
     gv=[t_ for t_ in b.GetTracks() if t_.GetClass()=='PCB_VIA' and t_.GetNetname()==G]; hit=lambda pt,th=True,l=None:[i for i,(ly,o) in enumerate(L) if (th or ly==l) and o.PointInside(pt)]
+    lay=lambda o:B if isinstance(o,tuple) and not o[5] else F
     pts=[(v_.GetPosition(),v_,True) for v_ in gv]+[(XY(*p[9]),p,p[6]) for p in pads if p[0]==G]
     for q,o,th in pts:
-        h=hit(q,th,F)
+        h=hit(q,th,lay(o))
         for i in h[1:]: par[f(i)]=f(h[0])
     big=f(max(range(len(L)),key=lambda i:abs(L[i][1].Area()) if L[i][0]==B else 0)); bad=[]
     for q,o,th in pts:
-        h=hit(q,th,F)
+        h=hit(q,th,lay(o))
         if not h or f(h[0])!=big:
             if isinstance(o,tuple): print('GROUND PAD CUT OFF',o[7:9])
             elif not any(p[0]==G and math.dist(p[9],at(q))<1.3 for p in pads): bad.append(o)

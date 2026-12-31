@@ -2,7 +2,7 @@
 import sys; sys.path.insert(0,'tools')
 import pcbnew
 from k import parse,kids
-from daughter import P,W,H,NAME
+from daughter import P,W,H,NAME,BACK
 mm=pcbnew.FromMM; T=pcbnew.ToMM; X0,Y0=40.0,110.0; XY=lambda x,y:pcbnew.VECTOR2I(mm(round(X0+x,4)),mm(round(Y0-y,4)))
 FP='/usr/share/kicad/footprints/'
 b=pcbnew.LoadBoard('v4k/RP2354.kicad_pcb'); old={}
@@ -34,5 +34,7 @@ for r,(sym,val,fp,mpn,lcsc,x,y,rot,nets,bom) in P.items():
     if not bom: f.SetExcludedFromBOM(True); f.SetExcludedFromPosFiles(True)
     for p in f.Pads():
         if (r,p.GetNumber()) in pn: p.SetNet(b.FindNet(pn[r,p.GetNumber()]))
+    if r in BACK:   # connector on the back, centred on its position
+        f.Flip(f.GetPosition(),pcbnew.FLIP_DIRECTION_LEFT_RIGHT); q=[p.GetPosition() for p in f.Pads()]; t=XY(x,y); f.Move(pcbnew.VECTOR2I(t.x-sum(p.x for p in q)//len(q),t.y-sum(p.y for p in q)//len(q)))
     R=f.Reference(); R.SetTextSize(pcbnew.VECTOR2I(mm(.7),mm(.7))); R.SetTextThickness(mm(.11)); R.SetTextAngleDegrees(0)
 b.Save(''+NAME+'/'+NAME+'.kicad_pcb')

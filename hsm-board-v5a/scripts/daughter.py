@@ -1,12 +1,12 @@
 """Daughter boards for "Large": parts, nets and positions, in mm from the lower left corner of a 40 x 25 mm board, y up. Socket and screw hole match the main board."""
 import sys; import design5 as d5
 from design5 import V,G,R0,C0,part,r,c
-P=d5.P; P.clear(); W,H=40.0,25.0; NAME=sys.argv[1] if len(sys.argv)>1 and sys.argv[1] in('TPM32','W72','BLANK') else __import__('os').environ['DB']
+P=d5.P; P.clear(); W,H=40.0,25.0; NAME=sys.argv[1] if len(sys.argv)>1 and sys.argv[1] in('TPM32','W72','BLANK','KEYPAD') else __import__('os').environ['DB']
 HOLES=((36.5,21.5),); TPS='TestPoint:TestPoint_THTPad_D1.5mm_Drill0.7mm'
-part('J1','Connector_Generic:Conn_02x06_Odd_Even','TO MAIN BOARD','Connector_PinHeader_2.54mm:PinHeader_2x06_P2.54mm_Vertical','','',4.0,2.5,90,
+if NAME!='KEYPAD': part('J1','Connector_Generic:Conn_02x06_Odd_Even','TO MAIN BOARD','Connector_PinHeader_2.54mm:PinHeader_2x06_P2.54mm_Vertical','','',4.0,2.5,90,
   {1:'CS',3:'MOSI',5:'MISO',7:'SCK',9:G,11:V,2:'IRQ',4:'RST',6:'SCL',8:'SDA',10:G,12:V},False)
 if NAME=='W72': [P['J1'][8].pop(k) for k in('6','8')]   # no I2C on this one
-part('H1','HSM:MountingHole','M2.5','MountingHole:MountingHole_2.7mm_M2.5','','',36.5,21.5,0,{},False)
+if NAME!='KEYPAD': part('H1','HSM:MountingHole','M2.5','MountingHole:MountingHole_2.7mm_M2.5','','',36.5,21.5,0,{},False)
 def tp(ref,name,x,y,net): part(ref,'HSM:TESTPAD',name,TPS,'','',x,y,0,{1:net},False)
 if NAME=='TPM32':
     # 32-pad 5 x 5 mm TPM layout: Infineon SLB 9672 and 9678, SEALSQ QVault TPM 185 and QS7001. JP1 open: Infineon wants pad 6 floating
@@ -36,3 +36,20 @@ if NAME=='BLANK':
     c('C1','100nF',29.8,6.4,0,V); c('C2','10uF',30.0,4.0,0,V)
     for i in range(5):
         for j in range(5 if i<4 else 4): part(f'TP{20+i*5+j}','HSM:TESTPAD','.',TPS,'','',23.6+i*2.54,(11.4 if i<4 else 8.86)+j*2.54,0,{},False)
+BACK=()
+if NAME=='KEYPAD':
+    # front panel: 20 keys and APPROVE on plug-in sockets for MX keyboard switches, screen, two lights. The ribbon cable plugs in at the back
+    W,H=100.0,114.0; BACK=('J1',); HOLES=((3.6,110.4),(96.4,110.4),(21.425,21.625),(78.575,21.625),(21.425,59.725),(78.575,59.725))
+    CABLE={1:V,2:G,3:'SCR_SCL',4:G,5:'SCR_SDA',6:G,7:'LED',8:G,9:'BTN_OK',10:G,11:'ROW1',12:'ROW2',13:'ROW3',14:'ROW4',15:'K1A',16:'K1B',17:'K2A',18:'K2B',19:'K3A'}
+    part('J1','Connector_Generic:Conn_02x10_Odd_Even','TO MAIN BOARD','Connector_IDC:IDC-Header_2x10_P2.54mm_Vertical','','',64.0,104.0,90,CABLE,False)
+    KEYS=('0 1 2 3 ENTER','4 5 6 7 DOWN','8 9 A B UP','C D E F BACK'); LINES=('K1A','K1B','K2A','K2B','K3A'); MX='hsm:SW_Hotswap_Kailh_MX_1.00u'
+    for j,t in enumerate(KEYS):
+        for i,k in enumerate(t.split()): part(f'SW{1+j*5+i}','Switch:SW_Push',k,MX,'','',11.9+19.05*i,12.1+19.05*j,0,{1:LINES[i],2:f'ROW{j+1}'},False)
+    part('SW21','Switch:SW_Push','APPROVE',MX,'','',88.1,90.0,0,{1:'BTN_OK',2:G},False)
+    part('J2','Connector:Conn_01x04_Pin','SCREEN','Connector_PinSocket_2.54mm:PinSocket_1x04_P2.54mm_Vertical','','',21.89,110.8,90,{1:'SCR_P1',2:'SCR_P2',3:'SCR_SCL',4:'SCR_SDA'},False)
+    JP='Jumper:SolderJumper-3_P1.3mm_Bridged12_RoundedPad1.0x1.5mm'
+    part('JP1','Jumper:SolderJumper_3_Bridged12','GND FIRST',JP,'','',36.0,110.8,0,{1:G,2:'SCR_P1',3:V},False); part('JP2','Jumper:SolderJumper_3_Bridged12','GND FIRST',JP,'','',36.0,107.6,0,{1:V,2:'SCR_P2',3:G},False)
+    RT='Resistor_THT:R_Axial_DIN0204_L3.6mm_D1.6mm_P7.62mm_Horizontal'; L3='LED_THT:LED_D3.0mm'
+    part('D1','Device:LED','GREEN',L3,'','',52.0,88.0,0,{1:'LG',2:V},False); part('D2','Device:LED','RED',L3,'','',62.0,88.0,0,{1:G,2:'LR'},False)
+    part('R1','Device:R','1k',RT,'','',49.5,93.0,0,{1:'LG',2:'LED'},False); part('R2','Device:R','1k',RT,'','',60.5,93.0,0,{1:'LR',2:'LED'},False)
+    for i,(x,y) in enumerate(HOLES): part(f'H{i+1}','HSM:MountingHole','M2.5','MountingHole:MountingHole_2.7mm_M2.5','','',x,y,0,{},False)

@@ -1,7 +1,5 @@
 for f in b.GetFootprints(): f.Reference().SetVisible(False)
-KEYS=[('SW%d'%(11+i),k) for i,k in enumerate('123456789*0#')]
-for r,k in KEYS: x,y=P[r][5:7]; st(k,x,y+4.4,2.2)
-st('APPROVE',35.0,12.2,1.5); st('OK',6.8,9.5,1.0); st('ERR',6.6,6.5,1.0)
+st('KEYPAD PANEL',21.9,57.8,1.5); st('OK',6.8,9.5,1.0); st('ERR',6.6,6.5,1.0)
 st('SCREEN',57.8,69.0,1.0)
 for i,t in enumerate(('GND','VCC','SCL','SDA')): st(t,54.0+2.54*i,64.4,.7)
 st('BRIDGE LEFT: GND FIRST',47.6,68.7,.7); st('RIGHT: VCC FIRST',46.5,61.0,.7)

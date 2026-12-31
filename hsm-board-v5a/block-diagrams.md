@@ -39,6 +39,7 @@ The main chip reads 2.31 V and above as high, and 0.99 V and below as low. Its o
 | Socket switches, U9 and U10 | On from 1.1 V, off below 0.66 V | Fits. 10 kΩ holds them off at start-up |
 | W72 boards | 3.3 V supply, 220 Ω in each SPI and ready line | Fits |
 | USB data | Goes straight to the chip's own USB pins | Fits |
+| Keypad board, J7 | 3.3 V. A key read through a BAV99 pulls down to about 0.7 V | Fits, 0.3 V under the limit |
 | Debug header, J2 | 3.3 V | Use a 3.3 V probe. **Never feed 5 V in** |
 
 ## Conflicts found
@@ -51,6 +52,8 @@ The main chip reads 2.31 V and above as high, and 0.99 V and below as low. Its o
 | A socket that is off can be powered through its signal wires, up to about 12 mA each | **Firmware rule.** Hold PA4, PB2, PA5 and PB5 low whenever PC9 is low |
 | Two W72 boards would both drive the shared data line | **Firmware change.** [Details](two-w72-chips.md) |
 | Screen and socket I2C share wires | Off by default through JP3 and JP4 |
+| 20 keys need 9 pins, and 7 were free | **Fixed on the board.** Three BAV99 double diodes make 6 key lines from 3 pins |
+| The keypad cable carries the screen's I2C | A 30 cm ribbon adds little load. Not measured. Start at 100 kHz |
 | The chip's USB-C charging circuit can pull on PB15, a keypad row, and PA15 | **Firmware rule.** Set `UCPD_DBDIS` first thing |
 
 No two chips on the same bus have the same address or select line. The SE052F and the screen are on separate I2C buses.

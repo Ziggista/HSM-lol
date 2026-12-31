@@ -2,7 +2,7 @@
 
 31 December 2026. A desk review. The board has since been drawn: **[README.md](README.md) has the final pin map, checks and prices.** Nothing has been built or run.
 
-**Updated the same day.** Ziggista chose version 5's STM32U5A5 as the only main chip, with a 64 MB flash chip as extra storage and the existing storage design as the backup. This replaces the earlier two-chip proposal, which is kept as an [alternative](#two-chips-instead). The PIN is typed on a built-in 12-key pad.
+**Updated the same day.** Ziggista chose version 5's STM32U5A5 as the only main chip, with a 64 MB flash chip as extra storage and the existing storage design as the backup. This replaces the earlier two-chip proposal, which is kept as an [alternative](#two-chips-instead). The PIN is typed on the box, on a [0 to F keypad](README.md#keypad) with standard keyboard switches.
 
 ## Verdict
 
@@ -164,7 +164,7 @@ This is better than a USB keyboard on the box. It removes a chip, a socket and a
 
 **Typing never approves anything.** Someone could tap the cable or type commands on it. So:
 
-- **PIN on the built-in keys (agreed).** The 12-key pad costs about US$2 in parts.
+- **PIN on the built-in keys (agreed).** The first design was a 12-key pad. It is now a separate [0 to F keypad board](README.md#keypad).
 - **Every export, wipe and CA signature needs a press of APPROVE,** after the screen shows what will happen.
 - The box answers one port at a time, and logs which port a command came from.
 

@@ -1,5 +1,5 @@
-# One daughter board: bash daughter.sh TPM32, W72 or BLANK. Same work folder as build.sh. NXP footprint from hsm-board-v4/kicad, project file from HSM5a.
-N=$1; mkdir -p $N/hsm.pretty; cp v4k/hsm.pretty/NXP_SOT619* $N/hsm.pretty/; cp v5/fp-lib-table $N/; sed "s/HSM5a/$N/g" v5/HSM5a.kicad_pro > $N/$N.kicad_pro
+# One daughter board or the keypad: bash daughter.sh TPM32, W72, BLANK or KEYPAD. Same work folder as build.sh. NXP footprint from hsm-board-v4/kicad, project file from HSM5a.
+N=$1; mkdir -p $N/hsm.pretty; cp v4k/hsm.pretty/NXP_SOT619* $N/hsm.pretty/; [ $N = KEYPAD ] && cp ../daughter-boards/keypad/kicad/hsm.pretty/SW_* $N/hsm.pretty/; cp v5/fp-lib-table $N/; sed "s/HSM5a/$N/g" v5/HSM5a.kicad_pro > $N/$N.kicad_pro
 export DB=$N; python3 tools/gend_sch.py v4k/RP2354.kicad_sch lib $N/$N.kicad_sch || exit 1; chmod -R a+rwX .
 docker run --rm --network none -e DB=$N -v $PWD:/w -w /w kicad/kicad:9.0 bash -c "cd $N; kicad-cli sch erc --severity-error --format json -o erc.json $N.kicad_sch; kicad-cli sch export netlist -o n.net $N.kicad_sch >/dev/null; kicad-cli sch export pdf -o schematic.pdf $N.kicad_sch >/dev/null; cd ..; python3 tools/gend_place.py && python3 tools/gend_pcb.py; cd $N; kicad-cli pcb drc --schematic-parity --severity-all --format json -o drc.json $N.kicad_pcb >/dev/null; kicad-cli pcb render --side top --background opaque -w 1200 --height 760 -o top.png $N.kicad_pcb >/dev/null 2>&1" 2>&1 | grep -v Font
 python3 - $N <<'P'

@@ -16,32 +16,36 @@
 | W72 daughter boards, bare | 8 | **15** | Bare boards cost cents |
 | W72 chips and small parts | 8 | **12** | Four spares for soldering slips and burn-outs |
 | Screens | 8 | **10** | One for each main board |
+| Keypad boards, bare | 8 | **10** | Two spares |
+| Keyboard switches, plug-in sockets, keycaps | 168 of each | **about 180** | 21 for each box, sold in packs |
 
 Checked 31 December 2026. **These are worked-out prices, not binding quotes.** Both makers confirm a price only after the files are uploaded to an account, which hasn't been done.
 
 | US$ | JLCPCB | PCBWay |
 | --- | --- | --- |
 | 10 main boards, 4 layers, gold finish | 33 | 87 |
-| Assembling all 10 | 82 | 188 (estimate) |
+| Assembling all 10 | 78 | 188 (estimate) |
 | Main chips, 11 | 242 | 170 |
 | 64 MB flash, 11 | 91 | 91 |
 | SE052F security chips, 11 | 85 | 85 |
 | Backup storage chips, 22 | 37 | 37 |
-| All other fitted parts, 11 sets | 46 | 46 |
+| All other fitted parts, 11 sets | 43 | 43 |
 | 15 bare W72 daughter boards, 2 layers | 6 | 22 |
-| Shipping to Australia by DHL | 25 (allowance) | 34 |
-| GST, 10% | 65 | 76 |
-| **From the maker, US$** | **711** | **836** |
+| 10 bare keypad boards, 2 layers | 17 | 46 |
+| Shipping to Australia by DHL | 32 (allowance) | 42 |
+| GST, 10% | 66 | 81 |
+| **From the maker, US$** | **730** | **892** |
 
 | A$ | JLCPCB | PCBWay |
 | --- | --- | --- |
-| **From the maker** | **1,095** | **1,290** |
+| **From the maker** | **1,125** | **1,375** |
 | Import declaration charge | none | 50 |
 | 12 W72 chips and their small parts from DigiKey, with GST, before shipping | 185 | 185 |
 | 10 screens, bought in Australia | 117 | 117 |
 | Jacks, sockets, pins, spacers and local postage (allowance) | 70 | 70 |
 | 10 coin cell holders and CR2032 cells (allowance) | 30 | 30 |
-| **Total** | **about 1,500** | **about 1,740** |
+| Keypad parts for 8 boxes, [listed below](#keypad) | 370 | 370 |
+| **Total** | **about 1,900** | **about 2,200** |
 
 Cases aren't included, because none is designed for this board yet.
 
@@ -52,22 +56,22 @@ Cases aren't included, because none is designed for this board yet.
 | Figure | Source | How firm |
 | --- | --- | --- |
 | Bare boards | Each maker's own calculator | Firm |
-| PCBWay assembly and shipping | Its [calculator](https://www.pcbway.com/orderonline.aspx): 30 part types, 100 parts, 0.85 kg. The clock makes it 33 types and 105 parts, for which I added US$10 without asking the calculator again. A US$30 order discount it showed isn't counted | Subject to its review |
-| JLCPCB assembly | Its [published fees](https://jlcpcb.com/help/article/pcb-assembly-price), Economic service: setup 8.18, stencil 1.53, 3,890 joints 6.22, 16 non-basic part types 49.12, X-ray of 20 chips 16.40, placement check 0.45 | Worked out. Its Standard service costs more |
+| PCBWay assembly and shipping | Its [calculator](https://www.pcbway.com/orderonline.aspx): 30 part types, 100 parts, 0.85 kg. The clock and the keypad change make it 33 types and 95 parts, for which I added US$10 without asking the calculator again. A US$30 order discount it showed isn't counted | Subject to its review |
+| JLCPCB assembly | Its [published fees](https://jlcpcb.com/help/article/pcb-assembly-price), Economic service: setup 8.18, stencil 1.53, 3,460 joints 5.54, 15 non-basic part types 46.05, X-ray of 20 chips 16.40, placement check 0.45 | Worked out. Its Standard service costs more |
 | JLCPCB parts | Its live parts pages. The crystal's price is a guess of 10 cents | Firm, except the two pre-order chips |
 | PCBWay parts | Mouser's price for the main chip, JLCPCB's for the rest | **Estimate.** PCBWay prices parts after upload |
-| JLCPCB shipping | It showed US$16.00 by DHL for the bare main boards. Assembled ones weigh more | Allowance |
+| Shipping | JLCPCB showed US$16.00 by DHL for the bare main boards and US$22.58 for the keypad boards alone. I allowed for both in one parcel. PCBWay's figure has US$8 added for the keypad boards | Allowance |
 | W72 chips | DigiKey, US$7.45 each at 10, read 30 December. Small parts are an allowance of US$20 | Mostly firm |
 | Coin cell holders | [DigiKey](https://www.digikey.com/en/products/detail/keystone-electronics/3034/4499289), about US$0.40 each at 10. JLCPCB had only 21, so you fit them | Listed price |
 | Screens | [AuscomTech](https://www.auscomtech.com.au/product/1-3-oled-module-1-3-inch-display-module-white-blue-128x64spi-iic-i2c), up to A$11.66 each for 10 to 19. [Kobee](https://kobee.com.au/products/monochrome-1-3-inch-i2c-oled-display-module) has one at A$9.99 | Listed prices |
 
 US$1 is taken as A$1.54.
 
-**GST and customs.** At or under A$1,000 of goods, GST is normally collected by the seller at checkout. I haven't confirmed that either maker does so, and assumed it is paid. **Over A$1,000 of goods**, Border Force wants an [import declaration](https://www.abf.gov.au/importing-exporting-and-manufacturing/importing/cost-of-importing-goods/charges/import-processing-charge), which adds A$50 plus any courier or broker fees. **JLCPCB's goods come to about A$960, so a small price rise could cross the line.** PCBWay's come to about A$1,100, so it is already over.
+**GST and customs.** At or under A$1,000 of goods, GST is normally collected by the seller at checkout. I haven't confirmed that either maker does so, and assumed it is paid. **Over A$1,000 of goods**, Border Force wants an [import declaration](https://www.abf.gov.au/importing-exporting-and-manufacturing/importing/cost-of-importing-goods/charges/import-processing-charge), which adds A$50 plus any courier or broker fees. **JLCPCB's goods come to about A$975, so a small price rise could cross the line.** PCBWay's come to about A$1,185, so it is already over.
 
 ## Which maker
 
-**JLCPCB, for this run.** It is about A$240 cheaper, its goods stay just under the A$1,000 customs line, and most parts are in its own warehouse. The catch is waiting: the main chip (about 9 days) and the SE052F (about 14 days) must be pre-ordered and arrive before assembly can be ordered. Pre-orders can't be cancelled once quoted.
+**JLCPCB, for this run.** It is about A$300 cheaper, its goods stay just under the A$1,000 customs line, and most parts are in its own warehouse. The catch is waiting: the main chip (about 9 days) and the SE052F (about 14 days) must be pre-ordered and arrive before assembly can be ordered. Pre-orders can't be cancelled once quoted.
 
 **Before uploading to PCBWay, ask it about export rules.** Its order page makes you certify that the design and related items aren't subject to the US export rules (EAR). The main chip is listed under those rules as 5A992.c, a common class for chips with encryption. I don't know how PCBWay treats that.
 
@@ -75,7 +79,7 @@ Both makers were closing for 1 January.
 
 ## The board
 
-100 × 100 mm, four layers, all parts on top. The factory fits 105 parts of 33 kinds. **You solder five parts by hand:** the console jack, the screen socket, the two daughter board sockets and the coin cell holder. Keep solder off the holder's big round gold pad.
+100 × 100 mm, four layers, all parts on top. The factory fits 95 parts of 33 kinds. **You solder six parts by hand:** the console jack, the screen socket, the two daughter board sockets, the keypad cable header and the coin cell holder. Keep solder off the holder's big round gold pad.
 
 | Part | Job |
 | --- | --- |
@@ -84,12 +88,37 @@ Both makers were closing for 1 January.
 | Two M95P08 (U3, U4) | Backup copies A and B. Copy C is inside the main chip |
 | SE052F (U6) | The most important CA key, half of the storage key, PIN counting |
 | MAX3232 (U8) and RJ45 (J3) | Console port with Cisco's pinout |
-| 12 keys and APPROVE | PIN entry and approval |
+| Cable header (J7) and three BAV99 (D5 to D7) | The [keypad board](#keypad) plugs in here |
 | Coin cell (BT1) and crystal (Y2) | Keeps the time and watches the case switch while unplugged |
 | Screen socket (J4) | A plug-in 1.3 inch OLED |
 | Two daughter board sockets (J5, J6) | Plug-in post-quantum security chips. [Details](#daughter-boards) |
 
 **The move to ML-DSA-87 doesn't change the parts on this board.** It fits the main chip in builds and on an emulated chip ([PR 8](https://github.com/Ziggista/HSM-lol/pull/8)), not yet on a real one. The SE052F can't hold ML-DSA keys, so those stay in the main chip and encrypted storage. [More](requirements-review.md#where-each-key-lives)
+
+### Keypad
+
+![Front and back of the keypad board](daughter-boards/keypad/board-both.png)
+
+**A 100 × 114 mm front panel** with 0 to F, UP, DOWN, ENTER, BACK and a separate APPROVE key. It also carries the screen socket and the two lights, and joins the main board with a 20-way ribbon cable inside the case.
+
+- **Any standard MX keyboard switch plugs in,** and pulls out again without soldering. The soldered part is the socket, Kailh's CPG151101S11, on the back of the board.
+- **An 8-key code has about 4.3 billion combinations,** against 100 million with digits only.
+- **Two keys at once read correctly. Three can misread,** so the firmware must ignore more than two. This comes from working through the wiring by script for all 20 keys, 190 pairs and 1,140 sets of three.
+- **No extra chip pins.** Three double diodes let 3 of the pins do the work of 6. The firmware has to scan both ways: pull each column low and read the rows, then pull each row low and read the columns. Four more keys would still fit.
+- **Fit one screen,** on this board or on the main board, not both.
+- You solder 21 sockets, the cable header, the screen socket, two lights and two resistors on each board.
+
+| Parts for 8 boxes | A$ | Source |
+| --- | --- | --- |
+| 180 switches, in 4 packs of 45 | 116 | [Centre Com](https://www.centrecom.com.au/keyboard-switches), Akko Botany, A$29 a pack |
+| 190 plug-in sockets | 40 | [DIYKEY](https://diykey.net/en-au/products/kailh-new-mx-hot-swap-socket), A$0.20 each, 460 left. [Core Electronics](https://core-electronics.com.au/kailh-switch-sockets-for-mx-compatible-mechanical-keys-20-pack.html) has 20 for A$8.95 |
+| 180 clear-top keycaps, for paper labels | 81 | [MechStock](https://www.mechstock.com.au/products/1u-relegendable-keycap-for-mx-switches), A$4.50 for 10, 20 packs left |
+| 10 ribbon cables, 30 cm | 50 | [Core Electronics](https://core-electronics.com.au/gpio-ribbon-cable-2x10-idc-cable-20-pins-12-long.html), A$5.20 each, less at 10 |
+| Cable headers, lights, resistors, screen sockets, spacers | 40 | Allowance |
+| Postage from several shops | 40 | Allowance |
+| **Total** | **about 370** | about A$46 a box |
+
+JLCPCB had no stock of the socket on 31 December, so it can't fit them for you.
 
 ### Screen
 
@@ -150,7 +179,7 @@ Every pin was checked by script against [ST's pin data](https://github.com/STMic
 | SE052F | PB13 SCL, PB14 SDA, PC6 reset. **Never drive PC6 high** |
 | Screen | PB6 SCL, PB7 SDA |
 | Console | PA9 transmit, PA10 receive |
-| Keypad | Rows PA8, PC7, PC8, PB15; columns PA0, PA1, PB8 |
+| Keypad | Rows PA8, PC7, PC8, PB15; columns PA0, PA1, PB8, each split in two by a BAV99 |
 | Daughter boards | PA5 clock, PB4 in, PB5 out, PA4 select 1, PB2 select 2, PB3 interrupt, PC9 power on |
 | Time crystal | PC14, PC15 |
 | Coin cell | VBAT |
@@ -177,18 +206,18 @@ The jack is Amphenol's 54602-908LF, 12.7 mm tall, not the sunk "Lenovo" kind, wh
 
 | Check | Result |
 | --- | --- |
-| Circuit rules, all four boards | No errors |
-| Layout rules, all four boards | No errors, nothing unconnected, circuits and boards match. The main board has a few warnings about printed text |
-| Factory files read back with a second program | 100 × 100 mm and 40 × 25 mm, all layers present. On the main board the thinnest track is 0.15 mm and the smallest hole 0.3 mm |
-| Connections | Socket and daughter board connections compared by hand, pin by pin |
+| Circuit rules, all five boards | No errors |
+| Layout rules, all five boards | No errors, nothing unconnected, circuits and boards match. The main board has a few warnings about printed text |
+| Factory files read back with a second program | 100 × 100 mm, 100 × 114 mm and 40 × 25 mm, all layers present. On the main board the thinnest track is 0.15 mm and the smallest hole 0.3 mm |
+| Connections | Socket and daughter board connections compared by hand, pin by pin. The keypad cable is compared by script, `scripts/keypad_check.py` |
 
-**Not checked:** the USB pair by simulation, the fit of a real screen, jack, coin cell holder or daughter board, whether the time crystal starts reliably, the burn-out protection, part angles in JLCPCB's preview, and anything on real hardware.
+**Not checked:** the USB pair by simulation, the fit of a real screen, jack, switch socket, coin cell holder or daughter board, whether the time crystal starts reliably, the burn-out protection, part angles in JLCPCB's preview, and anything on real hardware.
 
 ## Before ordering
 
 - [ ] The firmware runs on ST's NUCLEO-U5A5ZJ-Q board, which has the same chip family. **Do this before paying.**
 - [ ] Main chips and SE052F are secured at the chosen maker.
-- [ ] The angles of U1, U7 to U10, D3, D4, Y1, Y2 and the keys are checked in the maker's preview.
+- [ ] The angles of U1, U7 to U10, D3 to D7, Y1 and Y2 are checked in the maker's preview.
 - [ ] Order 10 main boards, all assembled. Prove one or two before locking any.
 
 ## Files
@@ -199,10 +228,10 @@ The jack is Amphenol's 54602-908LF, 12.7 mm tall, not the sunk "Lenovo" kind, wh
 | `bom-jlcpcb.csv`, `cpl-jlcpcb.csv` | JLCPCB parts list and positions |
 | `bom-pcbway.csv` | PCBWay parts list. Use the same positions file |
 | `schematic.pdf`, `board-top.png` | For reading |
-| `daughter-boards/` | The three daughter boards: factory files, parts lists, circuits and KiCad projects |
+| `daughter-boards/` | The keypad board and the three daughter boards: factory files, parts lists, circuits and KiCad projects |
 | [`block-diagrams.md`](block-diagrams.md), `diagrams/` | Power, buses, clock, logic levels and conflicts |
 | `kicad/` | Editable KiCad 9 project for the main board |
-| `scripts/` | `design5a.py` lists what differs from version 5. `build.sh` has the steps. `daughter.py` and `daughter.sh` do the same for the daughter boards |
+| `scripts/` | `design5a.py` lists what differs from version 5. `build.sh` has the steps. `daughter.py` and `daughter.sh` do the same for the keypad and daughter boards |
 | [`requirements-review.md`](requirements-review.md) | Why the design is the way it is |
 
-The board descends from [RP2354A](https://github.com/jenschr/RP2354A) by Jens Chr Brynildsen, under the MIT licence in `LICENSE`.
+The board descends from [RP2354A](https://github.com/jenschr/RP2354A) by Jens Chr Brynildsen, under the MIT licence in `LICENSE`. The switch socket footprint is from [kiswitch](https://github.com/kiswitch/kiswitch), also under the MIT licence.
