@@ -1,0 +1,790 @@
+{
+ "format": 1,
+ "version": "2.3.0",
+ "commit": "67eb249cc22df0d55ad63293f3dd13a70edcdfc4",
+ "modules": [
+  {
+   "id": "mldsa",
+   "code": 1,
+   "feature": "mldsa",
+   "name": "Post-quantum keys",
+   "group": "Keys",
+   "about": "ML-DSA keys for certificates, ML-KEM keys for encryption, and splitting a backup into shares (2 of 3, for example).",
+   "always": true,
+   "why": "The firmware checks itself with ML-DSA at every start and protects backup shares with ML-KEM."
+  },
+  {
+   "id": "rsa",
+   "code": 2,
+   "feature": "rsa",
+   "name": "RSA",
+   "group": "Keys",
+   "about": "RSA keys of 2048, 3072 and 4096 bits, with a stock of ready-made ones, because making one is slow.",
+   "lose": "No RSA keys or RSA certificates. ECDSA and ML-DSA keys still work."
+  },
+  {
+   "id": "piv",
+   "code": 3,
+   "feature": "applet-piv",
+   "name": "PIV smart card",
+   "group": "Cards",
+   "about": "Sign in to computers and VPNs, as with a YubiKey's PIV slots.",
+   "note": "PIV keys are not guarded by the secure chip.",
+   "lose": "The board can't be used as a PIV login card."
+  },
+  {
+   "id": "openpgp",
+   "code": 4,
+   "feature": "applet-openpgp",
+   "name": "OpenPGP card",
+   "group": "Cards",
+   "about": "Sign and decrypt mail, sign Git commits and log in over SSH with GnuPG, with P-384, P-521 or RSA keys.",
+   "note": "OpenPGP keys are not guarded by the secure chip.",
+   "lose": "GnuPG won't see the board as a card."
+  },
+  {
+   "id": "curve25519",
+   "code": 5,
+   "feature": "applet-openpgp-curve25519",
+   "name": "Ed25519 and X25519",
+   "group": "Cards",
+   "about": "Curve25519 keys for OpenPGP.",
+   "needs": [
+    "openpgp",
+    "deprecated"
+   ],
+   "off": "NIST has deprecated these curves. OpenPGP uses P-384 or P-521 instead.",
+   "clashes": [
+    "approved"
+   ],
+   "lose": "No Ed25519 or X25519 keys in OpenPGP."
+  },
+  {
+   "id": "approved",
+   "code": 16,
+   "feature": "approved-mode",
+   "name": "Approved algorithms only",
+   "group": "Policy",
+   "about": "Also refuses what NIST has not approved but not deprecated by name: RSA decryption, and backup key shares in clear.",
+   "clashes": [
+    "curve25519",
+    "deprecated"
+   ],
+   "restricts": true,
+   "lose": "RSA decryption and backup key shares in clear stay available."
+  },
+  {
+   "id": "deprecated",
+   "code": 17,
+   "feature": "deprecated-algorithms",
+   "name": "Deprecated algorithms",
+   "group": "Policy",
+   "about": "P-256, secp256k1 and the other curves but P-384 and P-521, SHA-1 and SHA-224 signatures, 3DES in PIV, and backups in the SmartCard-HSM format.",
+   "clashes": [
+    "approved"
+   ],
+   "off": "NIST lists them as deprecated. Old backup formats still restore without it.",
+   "lose": "No new keys, signatures or backups with them. A stored P-256 or secp256k1 key can't sign."
+  }
+ ],
+ "presets": [
+  {
+   "id": "ca",
+   "name": "Certificate authority",
+   "about": "Root and issuing CA keys: ML-DSA, ECDSA with P-384 or P-521, and RSA.",
+   "modules": [
+    "rsa"
+   ]
+  },
+  {
+   "id": "ca-pqc",
+   "name": "Certificate authority without RSA",
+   "about": "ML-DSA and ECDSA keys only: the smallest firmware, with the least code to trust.",
+   "modules": []
+  },
+  {
+   "id": "ca-card",
+   "name": "CA and login card",
+   "about": "Certificate authority plus a PIV smart card.",
+   "modules": [
+    "rsa",
+    "piv"
+   ]
+  },
+  {
+   "id": "everything",
+   "name": "Everything",
+   "about": "All keys and both cards. The least room for CA keys.",
+   "modules": [
+    "rsa",
+    "piv",
+    "openpgp"
+   ]
+  }
+ ],
+ "boards": [
+  {
+   "id": "v3",
+   "name": "Board version 3",
+   "chip": "RP2354A",
+   "feature": "rp2354a_raid",
+   "layout": "rp2354a_2m",
+   "bench": {
+    "steps": [
+     "Hold `USBDEV1` (the boot button) while you plug the board into USB. A drive called RP2350 appears.",
+     "New board only: copy `1-flash-layout.uf2` to the drive. When the drive has gone, unplug the board and do the first step again.",
+     "Copy `2-firmware.uf2` to the drive. The board restarts with the new firmware.",
+     "Check it: `python3 tools/python/mldsa-ca.py modules`"
+    ]
+   },
+   "release": {
+    "steps": [
+     "Lock a new board first, with its own signing keys: docs/PROVISIONING.md. That burns fuses and can't be undone.",
+     "On a board in use, see whether every stored key stays in reach: `python3 tools/python/mldsa-ca.py modules --want {want}`",
+     "Unpack the ZIP and sign it on an offline computer: `tools/sign-release.py sign --release FOLDER --board board.json --key key0.pem --out signed`",
+     "Restart the board as a USB boot device: `python3 tools/python/mldsa-ca.py update-mode`. It asks for the SO-PIN and a press of APPROVE.",
+     "Load it: `picotool load -x signed/pico2hsm-NAME-key0.uf2`"
+    ]
+   },
+   "slot": 876544
+  },
+  {
+   "id": "v5",
+   "name": "Board version 5",
+   "chip": "STM32U5A5",
+   "feature": "stm32u5a5",
+   "layout": "stm32u5a5",
+   "bench": {
+    "steps": [
+     "New chip only: switch TrustZone on in STM32CubeProgrammer (option byte `TZEN=1`). A full erase takes it back.",
+     "Hold `BOOT` while you plug the board into USB, and connect with STM32CubeProgrammer over USB.",
+     "Write `firmware.bin` to address `0x08000000`, then unplug the board and plug it in again. The file also replaces the loader.",
+     "Check it: `python3 tools/python/mldsa-ca.py modules`"
+    ]
+   },
+   "release": {
+    "steps": [
+     "Lock a new chip first, with a loader built for your own key: docs/STM32U5.md. The last step of that can't be undone.",
+     "On a board in use, see whether every stored key stays in reach: `python3 tools/python/mldsa-ca.py modules --want {want}`",
+     "Unpack the ZIP and sign it on an offline computer: `python3 stm32u5/image.py make hsm-u5.elf hsm.bin --key KEY --security 1 --release {version}` (KEY.seed is your key file)",
+     "Send `hsm.bin` as update commands (`python3 stm32u5/image.py split hsm.bin` prints them). They need the SO-PIN and a press of APPROVE. There is no ready-made tool to send them yet."
+    ]
+   },
+   "slot": 843776
+  }
+ ],
+ "builds": [
+  {
+   "board": "v3",
+   "kind": "bench",
+   "modules": [],
+   "size": 382800,
+   "file": "hsm-v3-bench-base.zip",
+   "bytes": 300638,
+   "sha256": "c141af2a8d5ffe87b9e7004764d692a2cbcb702bb1ea5001fcbad02606ea7b9d",
+   "keys": 53
+  },
+  {
+   "board": "v3",
+   "kind": "bench",
+   "modules": [
+    "rsa"
+   ],
+   "size": 504876,
+   "file": "hsm-v3-bench-rsa.zip",
+   "bytes": 387518,
+   "sha256": "337b07933a8210509e6e9230bd144e43b797f79d00ba01a46e65f4d2a341212b",
+   "keys": 53
+  },
+  {
+   "board": "v3",
+   "kind": "bench",
+   "modules": [
+    "piv"
+   ],
+   "size": 397040,
+   "file": "hsm-v3-bench-piv.zip",
+   "bytes": 312682,
+   "sha256": "110ea53a6586f6e30c34d0d5ac1007ecc12334f7b54e362f36c7433595ac1b62",
+   "keys": 32
+  },
+  {
+   "board": "v3",
+   "kind": "bench",
+   "modules": [
+    "openpgp"
+   ],
+   "size": 398416,
+   "file": "hsm-v3-bench-openpgp.zip",
+   "bytes": 313276,
+   "sha256": "8b03dc7f0d0ac52987aa821cd90e003cbcf6c00ad6e868e4e48e8337e3cdfbb4",
+   "keys": 45
+  },
+  {
+   "board": "v3",
+   "kind": "bench",
+   "modules": [
+    "rsa",
+    "piv"
+   ],
+   "size": 518988,
+   "file": "hsm-v3-bench-rsa-piv.zip",
+   "bytes": 398759,
+   "sha256": "6cbc80120d2d1d3e925a582315ade68b27b0f335057804df66034c188eb67891",
+   "keys": 32
+  },
+  {
+   "board": "v3",
+   "kind": "bench",
+   "modules": [
+    "rsa",
+    "openpgp"
+   ],
+   "size": 520364,
+   "file": "hsm-v3-bench-rsa-openpgp.zip",
+   "bytes": 399351,
+   "sha256": "4c653e9dd550080e72841b2eca808ed593c4a00c047a1129d58b1f41dcdc4113",
+   "keys": 45
+  },
+  {
+   "board": "v3",
+   "kind": "bench",
+   "modules": [
+    "piv",
+    "openpgp"
+   ],
+   "size": 412816,
+   "file": "hsm-v3-bench-piv-openpgp.zip",
+   "bytes": 324313,
+   "sha256": "779f148b9fdf44bddc58008f3e1e39e7c0d3117afb9c32fefdaf6a809b70b133",
+   "keys": 24
+  },
+  {
+   "board": "v3",
+   "kind": "bench",
+   "modules": [
+    "rsa",
+    "piv",
+    "openpgp"
+   ],
+   "size": 534828,
+   "file": "hsm-v3-bench-rsa-piv-openpgp.zip",
+   "bytes": 411816,
+   "sha256": "a669c7e22cefe565af6b60a2afadc57dcaafc1bd3b031e65d1430d77a8a07917",
+   "keys": 24
+  },
+  {
+   "board": "v3",
+   "kind": "release",
+   "modules": [],
+   "size": 373264,
+   "file": "hsm-v3-release-base.zip",
+   "bytes": 532471,
+   "sha256": "866225842601ea270f17e9d5ecd29a12c963170385ca9b9ffaeb92b7a6b7fa83",
+   "keys": 53
+  },
+  {
+   "board": "v3",
+   "kind": "release",
+   "modules": [
+    "rsa"
+   ],
+   "size": 495372,
+   "file": "hsm-v3-release-rsa.zip",
+   "bytes": 692859,
+   "sha256": "c9d03454bfa7cc358538da054040694808bf56a53df6d8035549db4cd1c6e506",
+   "keys": 53
+  },
+  {
+   "board": "v3",
+   "kind": "release",
+   "modules": [
+    "piv"
+   ],
+   "size": 387504,
+   "file": "hsm-v3-release-piv.zip",
+   "bytes": 555754,
+   "sha256": "2a9ce7de973c09e03bd0e912adb78d3e10630584d4157babf2a128aeeb1c85aa",
+   "keys": 32
+  },
+  {
+   "board": "v3",
+   "kind": "release",
+   "modules": [
+    "openpgp"
+   ],
+   "size": 388944,
+   "file": "hsm-v3-release-openpgp.zip",
+   "bytes": 556817,
+   "sha256": "d182e8555649070dd5006cdb71f87239f2e319daf417b858de8dd59534062736",
+   "keys": 45
+  },
+  {
+   "board": "v3",
+   "kind": "release",
+   "modules": [
+    "approved"
+   ],
+   "size": 373232,
+   "file": "hsm-v3-release-approved.zip",
+   "bytes": 533582,
+   "sha256": "a07d8b20fbed93a67d90b32a875460d335624828c822816fc0e2ab26d08ceb9d",
+   "keys": 53
+  },
+  {
+   "board": "v3",
+   "kind": "release",
+   "modules": [
+    "rsa",
+    "piv"
+   ],
+   "size": 509452,
+   "file": "hsm-v3-release-rsa-piv.zip",
+   "bytes": 714109,
+   "sha256": "e075b867f900438673385fc36ada466c081acc17d8601897ee96d259d87cfe15",
+   "keys": 32
+  },
+  {
+   "board": "v3",
+   "kind": "release",
+   "modules": [
+    "rsa",
+    "openpgp"
+   ],
+   "size": 510860,
+   "file": "hsm-v3-release-rsa-openpgp.zip",
+   "bytes": 715529,
+   "sha256": "3d3b45cb043d05f4902e3d62574c1946e3bc01a08c49a4f1eda46aaf0dd2ed08",
+   "keys": 45
+  },
+  {
+   "board": "v3",
+   "kind": "release",
+   "modules": [
+    "rsa",
+    "approved"
+   ],
+   "size": 494828,
+   "file": "hsm-v3-release-rsa-approved.zip",
+   "bytes": 692106,
+   "sha256": "b28de228899471118d6193eab9a2a3c8eaf244e54441c864e5e2d41ac1a3c4b4",
+   "keys": 53
+  },
+  {
+   "board": "v3",
+   "kind": "release",
+   "modules": [
+    "piv",
+    "openpgp"
+   ],
+   "size": 403312,
+   "file": "hsm-v3-release-piv-openpgp.zip",
+   "bytes": 578399,
+   "sha256": "820aab074ea5f02727498388e9ad7256244b12e5a02bc0c611de3d0e45a0bbbf",
+   "keys": 24
+  },
+  {
+   "board": "v3",
+   "kind": "release",
+   "modules": [
+    "piv",
+    "approved"
+   ],
+   "size": 387472,
+   "file": "hsm-v3-release-piv-approved.zip",
+   "bytes": 555776,
+   "sha256": "a6d3569c14a33199b22f05c3ae5254ae7d62f3863ac67115a4ea1b68edf5df2a",
+   "keys": 32
+  },
+  {
+   "board": "v3",
+   "kind": "release",
+   "modules": [
+    "openpgp",
+    "approved"
+   ],
+   "size": 388912,
+   "file": "hsm-v3-release-openpgp-approved.zip",
+   "bytes": 556685,
+   "sha256": "0811e69323119cb299ea83761654f2125114ee61fb17ba6e1b57b0362d54ee35",
+   "keys": 45
+  },
+  {
+   "board": "v3",
+   "kind": "release",
+   "modules": [
+    "rsa",
+    "piv",
+    "openpgp"
+   ],
+   "size": 525324,
+   "file": "hsm-v3-release-rsa-piv-openpgp.zip",
+   "bytes": 737754,
+   "sha256": "b9dfe3edfd9809da7fe5ff084893610da852b21154000bd96043c0e15dd647e1",
+   "keys": 24
+  },
+  {
+   "board": "v3",
+   "kind": "release",
+   "modules": [
+    "rsa",
+    "piv",
+    "approved"
+   ],
+   "size": 508876,
+   "file": "hsm-v3-release-rsa-piv-approved.zip",
+   "bytes": 713240,
+   "sha256": "2c13402edfaebcd89ae58574e6c29a9fc870983e72fa6f10d1573d5dee110b30",
+   "keys": 32
+  },
+  {
+   "board": "v3",
+   "kind": "release",
+   "modules": [
+    "rsa",
+    "openpgp",
+    "approved"
+   ],
+   "size": 510348,
+   "file": "hsm-v3-release-rsa-openpgp-approved.zip",
+   "bytes": 714601,
+   "sha256": "514252598bf9943f303f40b24df2336734df54966e16e2211e09fe9e3e12e678",
+   "keys": 45
+  },
+  {
+   "board": "v3",
+   "kind": "release",
+   "modules": [
+    "piv",
+    "openpgp",
+    "approved"
+   ],
+   "size": 403280,
+   "file": "hsm-v3-release-piv-openpgp-approved.zip",
+   "bytes": 577043,
+   "sha256": "dd496d0853dfac6bc421963faf184bb616be093fcc6b40d9cb811dff185f97b8",
+   "keys": 24
+  },
+  {
+   "board": "v3",
+   "kind": "release",
+   "modules": [
+    "rsa",
+    "piv",
+    "openpgp",
+    "approved"
+   ],
+   "size": 524748,
+   "file": "hsm-v3-release-rsa-piv-openpgp-approved.zip",
+   "bytes": 736907,
+   "sha256": "a55b9df65ed1354a21d1acda020edaa9ba4c611b0e1af6dba821ea1589687eeb",
+   "keys": 24
+  },
+  {
+   "board": "v5",
+   "kind": "bench",
+   "modules": [],
+   "size": 387088,
+   "file": "hsm-v5-bench-base.zip",
+   "bytes": 306899,
+   "sha256": "c81655b7e42b549b694c42bd81f3f50c9862086cebd8d9986cce46fd9d40944d",
+   "keys": 53
+  },
+  {
+   "board": "v5",
+   "kind": "bench",
+   "modules": [
+    "rsa"
+   ],
+   "size": 508880,
+   "file": "hsm-v5-bench-rsa.zip",
+   "bytes": 386287,
+   "sha256": "236d95ebe8a6c9cd86a5acb0f48eeffcf4e5bc1c583b1401ed78d20e3b78216a",
+   "keys": 53
+  },
+  {
+   "board": "v5",
+   "kind": "bench",
+   "modules": [
+    "piv"
+   ],
+   "size": 401296,
+   "file": "hsm-v5-bench-piv.zip",
+   "bytes": 318264,
+   "sha256": "b9c8aaa07b4cab5e668a2b1eb85ec5e9c323712519d8a5a712506bba0a3ccf38",
+   "keys": 32
+  },
+  {
+   "board": "v5",
+   "kind": "bench",
+   "modules": [
+    "openpgp"
+   ],
+   "size": 402512,
+   "file": "hsm-v5-bench-openpgp.zip",
+   "bytes": 318388,
+   "sha256": "b755d1902fb00a6a5a805b64ceb34c3b154ebab845c69953548f46216667678b",
+   "keys": 45
+  },
+  {
+   "board": "v5",
+   "kind": "bench",
+   "modules": [
+    "rsa",
+    "piv"
+   ],
+   "size": 523152,
+   "file": "hsm-v5-bench-rsa-piv.zip",
+   "bytes": 397250,
+   "sha256": "dc22a64fbf1f1b4b9d822d96143e5d7c16d7cf7ae92ccab831eace3040abd9b3",
+   "keys": 32
+  },
+  {
+   "board": "v5",
+   "kind": "bench",
+   "modules": [
+    "rsa",
+    "openpgp"
+   ],
+   "size": 524400,
+   "file": "hsm-v5-bench-rsa-openpgp.zip",
+   "bytes": 397426,
+   "sha256": "8c4dd34837d75fc06d3f887475a929086aadb6cea4705727a147edee72658ed2",
+   "keys": 45
+  },
+  {
+   "board": "v5",
+   "kind": "bench",
+   "modules": [
+    "piv",
+    "openpgp"
+   ],
+   "size": 417168,
+   "file": "hsm-v5-bench-piv-openpgp.zip",
+   "bytes": 329136,
+   "sha256": "c6e9d39b273231c9088a3d826cd5d858e6440cf93b17e38a6e4a452a57998ea2",
+   "keys": 24
+  },
+  {
+   "board": "v5",
+   "kind": "bench",
+   "modules": [
+    "rsa",
+    "piv",
+    "openpgp"
+   ],
+   "size": 538896,
+   "file": "hsm-v5-bench-rsa-piv-openpgp.zip",
+   "bytes": 408489,
+   "sha256": "2c013668ac62b79c9a4877ab196d226c13f09551281542f53a3291bddf89154b",
+   "keys": 24
+  },
+  {
+   "board": "v5",
+   "kind": "release",
+   "modules": [],
+   "size": 387120,
+   "file": "hsm-v5-release-base.zip",
+   "bytes": 333661,
+   "sha256": "a1a36ae650f6c8904c5358dbf70bc34aeefb14913a9e383acb1ed355198b0fdc",
+   "keys": 53
+  },
+  {
+   "board": "v5",
+   "kind": "release",
+   "modules": [
+    "rsa"
+   ],
+   "size": 508912,
+   "file": "hsm-v5-release-rsa.zip",
+   "bytes": 431873,
+   "sha256": "080172949921b7cba5fab0c32f7bd1fa4dc9eb1bbfd37855d99d85b2734a6600",
+   "keys": 53
+  },
+  {
+   "board": "v5",
+   "kind": "release",
+   "modules": [
+    "piv"
+   ],
+   "size": 401296,
+   "file": "hsm-v5-release-piv.zip",
+   "bytes": 346013,
+   "sha256": "9501c7317c379abcbc281175efcc0e76c9fb3e55cbee27eb4ae2a1345aa75439",
+   "keys": 32
+  },
+  {
+   "board": "v5",
+   "kind": "release",
+   "modules": [
+    "openpgp"
+   ],
+   "size": 402544,
+   "file": "hsm-v5-release-openpgp.zip",
+   "bytes": 346945,
+   "sha256": "85fcae6d4c391c5bd9eee0073b87ede80041ea341ed949f7a939faf0ef82649c",
+   "keys": 45
+  },
+  {
+   "board": "v5",
+   "kind": "release",
+   "modules": [
+    "approved"
+   ],
+   "size": 387088,
+   "file": "hsm-v5-release-approved.zip",
+   "bytes": 333656,
+   "sha256": "3e8d909e1c263d3986a05adac63ae18d3d2cf89c4545e1044cf7dd009aa45750",
+   "keys": 53
+  },
+  {
+   "board": "v5",
+   "kind": "release",
+   "modules": [
+    "rsa",
+    "piv"
+   ],
+   "size": 523184,
+   "file": "hsm-v5-release-rsa-piv.zip",
+   "bytes": 444085,
+   "sha256": "a2f82dfb555b5530d381aace8bcd23885a04baac2d608f89831bb4a6905d495b",
+   "keys": 32
+  },
+  {
+   "board": "v5",
+   "kind": "release",
+   "modules": [
+    "rsa",
+    "openpgp"
+   ],
+   "size": 524432,
+   "file": "hsm-v5-release-rsa-openpgp.zip",
+   "bytes": 444790,
+   "sha256": "9a101a6dcdfde313e2ff184d6f4cccbb2aac5ba94ad69a6382ad4dd64389d325",
+   "keys": 45
+  },
+  {
+   "board": "v5",
+   "kind": "release",
+   "modules": [
+    "rsa",
+    "approved"
+   ],
+   "size": 508240,
+   "file": "hsm-v5-release-rsa-approved.zip",
+   "bytes": 431302,
+   "sha256": "d502216976cc799eaea7fdc66fc67033bf7a7f175a5fe845905b5040ac93d45a",
+   "keys": 53
+  },
+  {
+   "board": "v5",
+   "kind": "release",
+   "modules": [
+    "piv",
+    "openpgp"
+   ],
+   "size": 417200,
+   "file": "hsm-v5-release-piv-openpgp.zip",
+   "bytes": 360495,
+   "sha256": "3be62a8271ac13840e5fe894d1481bf76bbf847fa46af34a453d3e0f42dac466",
+   "keys": 24
+  },
+  {
+   "board": "v5",
+   "kind": "release",
+   "modules": [
+    "piv",
+    "approved"
+   ],
+   "size": 401264,
+   "file": "hsm-v5-release-piv-approved.zip",
+   "bytes": 345948,
+   "sha256": "c96c380332bf64d03716c406c511ad2471a77368cb5c30938f9563ab008d60b3",
+   "keys": 32
+  },
+  {
+   "board": "v5",
+   "kind": "release",
+   "modules": [
+    "openpgp",
+    "approved"
+   ],
+   "size": 402512,
+   "file": "hsm-v5-release-openpgp-approved.zip",
+   "bytes": 346860,
+   "sha256": "31b7aceba1611b96e612c2805e87af665923c34d9595338096b1ff464bec1030",
+   "keys": 45
+  },
+  {
+   "board": "v5",
+   "kind": "release",
+   "modules": [
+    "rsa",
+    "piv",
+    "openpgp"
+   ],
+   "size": 538928,
+   "file": "hsm-v5-release-rsa-piv-openpgp.zip",
+   "bytes": 457854,
+   "sha256": "93cbe0c22ba959dbba9820963933abd9f6c36ad6373fa682e5d72bf827470bd4",
+   "keys": 24
+  },
+  {
+   "board": "v5",
+   "kind": "release",
+   "modules": [
+    "rsa",
+    "piv",
+    "approved"
+   ],
+   "size": 522480,
+   "file": "hsm-v5-release-rsa-piv-approved.zip",
+   "bytes": 443392,
+   "sha256": "163914478ee5327bedd94e8220f6b7cbdaadcf2ee244e12848e44f0cb9b6ba94",
+   "keys": 32
+  },
+  {
+   "board": "v5",
+   "kind": "release",
+   "modules": [
+    "rsa",
+    "openpgp",
+    "approved"
+   ],
+   "size": 523728,
+   "file": "hsm-v5-release-rsa-openpgp-approved.zip",
+   "bytes": 444233,
+   "sha256": "358dd1b131f47fbc02d71b1f3846530b0a73756855bf7ce3272d2d33aafd78db",
+   "keys": 45
+  },
+  {
+   "board": "v5",
+   "kind": "release",
+   "modules": [
+    "piv",
+    "openpgp",
+    "approved"
+   ],
+   "size": 417168,
+   "file": "hsm-v5-release-piv-openpgp-approved.zip",
+   "bytes": 360496,
+   "sha256": "c41500ce33f4498856028b4061dba7abdb0cf2341db21fa9e6c1785503c637ed",
+   "keys": 24
+  },
+  {
+   "board": "v5",
+   "kind": "release",
+   "modules": [
+    "rsa",
+    "piv",
+    "openpgp",
+    "approved"
+   ],
+   "size": 538224,
+   "file": "hsm-v5-release-rsa-piv-openpgp-approved.zip",
+   "bytes": 457080,
+   "sha256": "3f2a569436ffd75245fd82d9f8d9a528031775301b8b20bd89131efa1c30861a",
+   "keys": 24
+  }
+ ]
+}
