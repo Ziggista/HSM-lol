@@ -15,8 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   this kind; the older ones still work.
 - `mldsa-ca.py decapsulate`, and `issue --public-key` for ML-KEM certificates.
 - `mldsa-ca.py --serial NUMBER` (or `HSM_SERIAL`) and `boards`, to choose one
-  of several boards by its USB serial number; `--reader NAME` where the system
-  shows none.
+  of several boards by its USB serial number; `--reader NAME` for a board that
+  shows none. Windows doesn't put the number in reader names, so there the tool
+  asks each board with the new EXTRAS `6C`, which needs no PIN.
 - **Modules.** `firmware/modules.toml` lists the optional parts;
   `tools/modules.py` builds and tests every combination for the two custom
   boards, and `picker/` is a web page to choose and download one

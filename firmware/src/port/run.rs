@@ -949,14 +949,10 @@ pub async fn usb<D: embassy_usb::driver::Driver<'static>>(driver: D) {
         cdc: CdcAcmState::new(),
         session: Session,
     });
-    let id = super::chip().id();
-    for (i, c) in b.serial.iter_mut().enumerate() {
-        *c = b"0123456789ABCDEF"[((id >> (60 - 4 * i)) & 0xF) as usize];
-    }
     let mut config = embassy_usb::Config::new(USB_VID, USB_PID);
     config.manufacturer = Some("pico2hsm");
     config.product = Some("pico2hsm SC-HSM");
-    config.serial_number = core::str::from_utf8(&b.serial).ok();
+    config.serial_number = Some(crate::security::device::serial(&mut b.serial));
     config.max_power = 100;
     let mut builder = embassy_usb::Builder::new(
         driver,

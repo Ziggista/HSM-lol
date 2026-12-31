@@ -2,7 +2,7 @@
 """Show the emulated board as a smart card to pcscd.
 
   emulator_bridge.py [--vpcd HOST:PORT] HSMSIM_COMMAND...
-  emulator_bridge.py [--vpcd HOST:PORT] --stm32u5 [--keys]
+  emulator_bridge.py [--vpcd HOST:PORT] --stm32u5 [--keys] [NUMBER]
 
 Starts the emulator (`hsmsim`, pki-lab/mldsa-firmware/emulator), which takes
 `apdu HEX` lines and answers `ok CYCLES HEX`, and passes on what vsmartcard's
@@ -10,7 +10,7 @@ vpcd driver sends.  With --stm32u5 it is board version 5 in QEMU
 (stm32u5/tests/device.py; build and sign stm32u5/emu first); with --keys it has
 the keys of "Large".  They type what the file named in PICO2HSM_SIM_PINS says:
 lines like `USER PIN=648219` or, for one prompt only, `OLD USER PIN=…`, and
-cancel where it says nothing.  What the PC sends then goes to the file named in
+cancel where it says nothing.  NUMBER is the chip's own, 1 without.  What the PC sends then goes to the file named in
 PICO2HSM_SIM_SENT, to look for PINs in.  FF 69 from pinpad_ifd.c is a PIN entry
 that the reader was asked for.  Every button press is simulated, except while the file
 named in PICO2HSM_SIM_NOPRESS exists.  For tests only.
@@ -46,10 +46,10 @@ class Hsmsim:
 
 
 class Stm32u5:
-    def __init__(self, keys=False):
+    def __init__(self, keys=False, number=1):
         sys.path.insert(0, str(pathlib.Path(__file__).parents[2] / "stm32u5/tests"))
         from device import Device
-        self.d = Device()
+        self.d = Device(number)
         self.button = self.d.button
         self.keys = keys
         if keys:
@@ -92,7 +92,10 @@ def main():
     args, where = sys.argv[1:], "127.0.0.1:35963"
     if args[:1] == ["--vpcd"]:
         where, args = args[1], args[2:]
-    sim = Stm32u5(args[1:] == ["--keys"]) if args[:1] == ["--stm32u5"] else Hsmsim(args)
+    if args[:1] == ["--stm32u5"]:
+        sim = Stm32u5("--keys" in args, int(args[-1]) if args[-1].isdigit() else 1)
+    else:
+        sim = Hsmsim(args)
     host, port = where.rsplit(":", 1)
     s = socket.create_connection((host, int(port)))
     f = s.makefile("rb")
