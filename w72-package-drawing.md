@@ -67,6 +67,7 @@ Before the guide was available, I measured the underside photo on JLCPCB's page 
 
 ## Not checked
 
-- The rest of UG10273 (power supply, crystal and antenna layout) against the board.
 - Drawing pages 2, 6 and 7 of 98ASA02055D, which the guide doesn't include.
 - A chip measured by hand.
+
+The rest of UG10273, on the power supply, crystal and antenna, is compared with the board in the [circuit check](w72-circuit-check.md).

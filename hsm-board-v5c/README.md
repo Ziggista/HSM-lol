@@ -281,6 +281,8 @@ Every supply pin was compared with the [data sheet](https://www.nxp.com/docs/en/
 | 24 (NMI), 43 (ready), 46 (select) | 10 kOhm to 3.3 V | |
 | 10 (loader) | 4.7 kOhm to ground. Bridge `LOADER` to start NXP's loader | |
 
+The same wiring was later compared with NXP's hardware guide, UG10273. It agrees, apart from a 0.1 µF capacitor that could be added on pin 22. See the [circuit check](../w72-circuit-check.md).
+
 The wrong voltage could only come from the 3.3 V supply itself, because the other two are made inside the chip. That is why switch 6 starts off. The switch is rated for only 25 mA, so it works a small transistor (Q1) that carries the W72's current.
 
 **Check the W72's angle in the factory's preview before paying.** JLCPCB publishes no footprint for this chip, so the placement file uses KiCad's angle, which hasn't been checked there. Pin 1 is at the marked corner. Its pads are underneath, so a wrong one needs hot air to fix.
