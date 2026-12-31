@@ -95,12 +95,20 @@ For 8 main boards. Prices read on 30 and 31 December 2026.
 
 | Item | Need | Suggest | Where | About |
 |---|---|---|---|---|
-| ST33KTPM2X32DKJ1 | 8 | 16 | element14 Australia, A$5.11 each at 10 or more, 2,238 in stock | A$82 before GST |
+| ST33KTPM2X32DKJ1 | 8 | 3 for now, see below | element14 Australia, A$6.04 for one, 2,238 in stock | A$18 before GST |
 | MCXW727AMFTBR | 8 | 12 | DigiKey, US$8.11 for one | US$97 |
 | 32-pad daughter boards, bare | 8 | 20 | With the main board order | Quoted with the boards |
 | 48-pad daughter boards, bare | 8 | 15 | With the main board order | Quoted with the boards |
 
-The extra 32-pad boards are for the SEALSQ and Infineon chips when samples can be had. Doubling the ST chips costs about A$40 and covers soldering losses and smoke.
+The extra 32-pad boards are for the SEALSQ and Infineon chips when samples can be had.
+
+**Changed later on 31 December 2026: hold off buying 16 ST chips.** The upgrade firmware looks out of reach for one person at the moment (see below), so I now suggest three chips, enough to prove the daughter board and ordinary TPM work, and the rest only once the firmware question is answered. Bare boards cost little, so the spare boards stay.
+
+What changed:
+
+- EnactTrust's TPM Updater is priced by volume for companies. Its pricing page lists the post-quantum update under the paid offline product; a figure of US$10,000 to start was read from that page in another lookup, which my own read of the page didn't show.
+- EnactTrust also has a free tool on GitHub (EnactTrust/enact). Its example shows an Infineon SLB 9672 being updated. Nothing on that page says it carries ST's post-quantum update, so that is untested.
+- ST's newer chip, the ST33KTPMXQ, is said to ship with the post-quantum algorithms. I found no ST product page, no data brief and no shop listing for it, so its package, sizes and price are unknown. If it keeps the family's 32-pad package it would drop onto the same daughter board, but that is a guess.
 
 Compromises:
 

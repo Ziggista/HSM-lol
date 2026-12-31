@@ -54,6 +54,7 @@ Compromises and unknowns:
 - ST's own product page and data sheet still describe the older standard (1.59), and an independent tracking list still marks the chip "not supported". The only source saying the upgrade is available today is EnactTrust, which sells the update service.
 - Whether one person with eight boards can get that firmware, and at what price, is not known. It needs an email to EnactTrust or ST.
 - A chip bought today does no ML-DSA until it is upgraded.
+- Added later on 31 December 2026: EnactTrust's updater is priced by volume for companies (a starting figure of US$10,000 was read from its pricing page in another lookup). Its free GitHub tool shows only an Infineon update in its example. So treat the upgrade as out of reach for now, and buy two or three chips to prove the board, not sixteen.
 - TPM signing is slow next to the main chip, and a TPM's ML-DSA key is used through TPM commands, not PKCS#11 directly, so the firmware would need a TPM driver.
 - Key backup would be the TPM standard's "duplicate to another TPM" route. The standard covers it for the new key types; whether ST's firmware allows it is unchecked.
 
