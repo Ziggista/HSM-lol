@@ -356,7 +356,7 @@ impl Dispatcher {
         &mut self,
         raw_apdu: &[u8],
         store: &mut dyn crate::storage::KeyStore,
-    ) -> Vec<u8, 4098> {
+    ) -> pico2hsm_core::apdu::ResponseBytes {
         let mut out = Vec::new();
         self.dispatch_into(raw_apdu, store, &mut out);
         out
@@ -369,7 +369,7 @@ impl Dispatcher {
         &mut self,
         raw_apdu: &[u8],
         store: &mut dyn crate::storage::KeyStore,
-        out: &mut Vec<u8, 4098>,
+        out: &mut pico2hsm_core::apdu::ResponseBytes,
     ) {
         // Parse the APDU
         let cmd = match ApduCommand::parse(raw_apdu) {
@@ -427,7 +427,7 @@ impl Dispatcher {
     /// protocol with Le-truncation applied afterward.
     ///
     /// Returns the serialized response bytes (data + SW1 + SW2).
-    pub fn dispatch(&mut self, raw_apdu: &[u8]) -> Vec<u8, 4098> {
+    pub fn dispatch(&mut self, raw_apdu: &[u8]) -> pico2hsm_core::apdu::ResponseBytes {
         // Parse the APDU
         let cmd = match ApduCommand::parse(raw_apdu) {
             Ok(c) => c,
@@ -460,7 +460,7 @@ impl Dispatcher {
         self.shared_buf.clear_if_not_get_response();
 
         // Forward to the active protocol.
-        let raw_resp: Vec<u8, 4098> = match self.active {
+        let raw_resp: pico2hsm_core::apdu::ResponseBytes = match self.active {
             ActiveProtocol::ScHsm => self.sc_hsm.process_apdu(raw_apdu),
             ActiveProtocol::Applet(kind) => match self.applets.get_mut(kind) {
                 Some(applet) => applet.apdu(raw_apdu),
@@ -510,9 +510,9 @@ impl Dispatcher {
     /// `raw_resp` is the serialized response from the protocol (data + SW1 + SW2).
     fn apply_le_truncation(
         &mut self,
-        mut raw_resp: Vec<u8, 4098>,
+        mut raw_resp: pico2hsm_core::apdu::ResponseBytes,
         le: Option<u16>,
-    ) -> Vec<u8, 4098> {
+    ) -> pico2hsm_core::apdu::ResponseBytes {
         self.truncate_for_le(&mut raw_resp, le);
         raw_resp
     }
@@ -520,7 +520,7 @@ impl Dispatcher {
     /// Le-truncation in place: a successful response with more data than
     /// Le (or than one CCID message) keeps the first part and SW 61xx; the
     /// rest goes to `shared_buf` for GET RESPONSE, and is wiped from `resp`.
-    fn truncate_for_le(&mut self, resp: &mut Vec<u8, 4098>, le: Option<u16>) {
+    fn truncate_for_le(&mut self, resp: &mut pico2hsm_core::apdu::ResponseBytes, le: Option<u16>) {
         // Last 2 bytes are SW, the rest is data.
         if resp.len() < 2 {
             return;
@@ -651,7 +651,8 @@ pub(crate) fn display_algo_of_key_type(key_type: u8) -> u8 {
         9..=11 => algo::AES,
         13 => algo::ED25519,
         14 => algo::X25519,
-        17 => algo::MLDSA,
+        17 | 18 => algo::MLDSA,
+        19 | 20 => algo::MLKEM,
         _ => algo::NONE,
     }
 }
@@ -1012,6 +1013,9 @@ fn km_algo_to_core_key_type(
         AlgorithmId::Ed25519 => CoreKeyType::Ed25519,
         AlgorithmId::X25519 => CoreKeyType::X25519,
         AlgorithmId::MlDsa65 => CoreKeyType::MlDsa65,
+        AlgorithmId::MlDsa87 => CoreKeyType::MlDsa87,
+        AlgorithmId::MlKem768 => CoreKeyType::MlKem768,
+        AlgorithmId::MlKem1024 => CoreKeyType::MlKem1024,
     }
 }
 
@@ -1284,7 +1288,7 @@ mod tests {
     fn oversized_response_is_chained_not_dropped() {
         let mut slot = core::mem::MaybeUninit::<Dispatcher>::uninit();
         let d = Dispatcher::init_in_place(&mut slot);
-        let mut raw: Vec<u8, 4098> = Vec::new();
+        let mut raw: pico2hsm_core::apdu::ResponseBytes = Vec::new();
         raw.resize(4096, 0xAB).unwrap();
         raw.extend_from_slice(&[0x90, 0x00]).unwrap();
         for le in [None, Some(0)] {

@@ -856,7 +856,7 @@ impl Piv {
         &mut self,
         apdu: &[u8],
         store: &mut dyn crate::storage::KeyStore,
-    ) -> Vec<u8, 4098> {
+    ) -> pico2hsm_core::apdu::ResponseBytes {
         #[cfg(feature = "applet-piv")]
         {
             let resp = match ApduCommand::parse(apdu) {
@@ -949,7 +949,7 @@ impl Piv {
 use pico2hsm_core::key::AppletId;
 
 impl HsmProtocol for Piv {
-    fn process_apdu(&mut self, apdu: &[u8]) -> Vec<u8, 4098> {
+    fn process_apdu(&mut self, apdu: &[u8]) -> pico2hsm_core::apdu::ResponseBytes {
         #[cfg(feature = "applet-piv")]
         {
             let resp = match ApduCommand::parse(apdu) {
@@ -1036,14 +1036,14 @@ impl super::applets::Applet for Piv {
         self.state.mgmt_challenge = None;
         build_piv_fci()
     }
-    fn apdu(&mut self, raw: &[u8]) -> Vec<u8, 4098> {
+    fn apdu(&mut self, raw: &[u8]) -> pico2hsm_core::apdu::ResponseBytes {
         self.process_apdu(raw)
     }
     fn apdu_with_store(
         &mut self,
         raw: &[u8],
         store: &mut dyn crate::storage::KeyStore,
-    ) -> Vec<u8, 4098> {
+    ) -> pico2hsm_core::apdu::ResponseBytes {
         self.process_apdu_with_store(raw, store)
     }
     fn load(&mut self, store: &mut dyn crate::storage::KeyStore) {

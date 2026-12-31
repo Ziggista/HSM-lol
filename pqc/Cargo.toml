@@ -4,7 +4,11 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.75"
 license = "MIT"
-description = "ML-DSA-65 from a 32-byte seed, and a threshold split of the DKEK, for pico2hsm"
+description = "ML-DSA and ML-KEM keys from their seeds, and a threshold split of the DKEK, for pico2hsm"
+
+[features]
+default = ["mlkem"]
+mlkem = []  # off: ML-DSA and the split alone, as the STM32U5 loader uses it
 
 [dependencies]
 sha2 = { version = "0.10", default-features = false }

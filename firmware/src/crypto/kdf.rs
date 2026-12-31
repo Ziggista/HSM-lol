@@ -8,6 +8,7 @@
 //! |------------------|--------------------|----------------------------------|
 //! | HKDF-SHA256      | RFC 5869           | Storage Master Key from OTP      |
 //! | HKDF-SHA256      | RFC 5869           | EXTRAS command                   |
+//! | HKDF-SHA384      | RFC 5869           | Backups of post-quantum keys     |
 //! | PBKDF2-SHA256    | RFC 2898           | PIN → key derivation             |
 //! | X9.63-KDF-SHA256 | ANSI X9.63         | ECDH key agreement expand        |
 //! | BIP32            | bitcoin/bips#32    | secp256k1 HD key derivation      |
@@ -18,7 +19,7 @@ use pico2hsm_core::{error::CryptoError, key::KeyMaterial};
 use hkdf::Hkdf;
 use hmac::{Hmac, Mac as HmacMac};
 use pbkdf2::pbkdf2_hmac;
-use sha2::{Digest, Sha256, Sha512};
+use sha2::{Digest, Sha256, Sha384, Sha512};
 use zeroize::Zeroize;
 
 // -------------------------------------------------------------------------
@@ -80,6 +81,18 @@ pub fn hkdf_sha256(
 ) -> Result<(), CryptoError> {
     let hkdf = Hkdf::<Sha256>::new(if salt.is_empty() { None } else { Some(salt) }, ikm);
     hkdf.expand(info, output)
+        .map_err(|_| CryptoError::KdfFailure)
+}
+
+/// HKDF-SHA384, extract and expand.
+pub fn hkdf_sha384(
+    salt: &[u8],
+    ikm: &[u8],
+    info: &[u8],
+    output: &mut [u8],
+) -> Result<(), CryptoError> {
+    Hkdf::<Sha384>::new(Some(salt), ikm)
+        .expand(info, output)
         .map_err(|_| CryptoError::KdfFailure)
 }
 

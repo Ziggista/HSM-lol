@@ -41,6 +41,7 @@ pub const MODULES: &[Module] = modules! {
     0x03 "applet-piv"
     0x04 "applet-openpgp"
     0x05 "applet-openpgp-curve25519"
+    0x06 "mlkem"
     0x10 "approved-mode"
 };
 
@@ -54,7 +55,8 @@ fn has_data(feature: &str, state: &ScHsmState, store: &mut dyn KeyStore) -> bool
             .any(|m| ty.iter().any(|t| *t as u8 == m.key_type))
     };
     match feature {
-        "mldsa" => holds(&[KeyType::MlDsa65]),
+        "mldsa" => holds(&[KeyType::MlDsa65, KeyType::MlDsa87]),
+        "mlkem" => holds(&[KeyType::MlKem768, KeyType::MlKem1024]),
         "rsa" => holds(&[
             KeyType::RsaPrivate2048,
             KeyType::RsaPrivate3072,

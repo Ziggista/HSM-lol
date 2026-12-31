@@ -168,9 +168,24 @@ pub enum KeyType {
     /// ML-DSA-65 private key, stored as its 32-byte FIPS 204 seed.
     /// Discriminant 17.
     MlDsa65,
+    /// ML-DSA-87 private key, stored as its 32-byte FIPS 204 seed.
+    /// Discriminant 18.
+    MlDsa87,
+    /// ML-KEM-768 private key, stored as its 64-byte FIPS 203 seed.
+    /// Discriminant 19.
+    MlKem768,
+    /// ML-KEM-1024 private key, stored as its 64-byte FIPS 203 seed.
+    /// Discriminant 20.
+    MlKem1024,
 }
 
 impl KeyType {
+    /// Whether `key_type`, a stored discriminant, is one of the
+    /// post-quantum keys.
+    pub const fn is_post_quantum(key_type: u8) -> bool {
+        key_type >= KeyType::MlDsa65 as u8 && key_type <= KeyType::MlKem1024 as u8
+    }
+
     /// Returns the expected raw key material size in bytes for this key type.
     #[allow(clippy::match_same_arms)] // one row per key type reads as a table
     pub fn raw_key_len(&self) -> usize {
@@ -192,7 +207,8 @@ impl KeyType {
             KeyType::Bip32Master => 64, // 32-byte seed + 32-byte chain code
             KeyType::Ed25519 => 32,
             KeyType::X25519 => 32,
-            KeyType::MlDsa65 => 32, // the seed
+            KeyType::MlDsa65 | KeyType::MlDsa87 => 32, // the seed
+            KeyType::MlKem768 | KeyType::MlKem1024 => 64, // the seed
         }
     }
 }

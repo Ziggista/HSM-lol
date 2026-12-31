@@ -48,9 +48,13 @@ pub trait Applet {
     /// It was selected: authentication starts over.  Returns the FCI.
     fn select(&mut self) -> ApduResponse;
     /// Run a command that needs no storage.
-    fn apdu(&mut self, raw: &[u8]) -> Vec<u8, 4098>;
+    fn apdu(&mut self, raw: &[u8]) -> pico2hsm_core::apdu::ResponseBytes;
     /// Run a command.
-    fn apdu_with_store(&mut self, raw: &[u8], store: &mut dyn KeyStore) -> Vec<u8, 4098>;
+    fn apdu_with_store(
+        &mut self,
+        raw: &[u8],
+        store: &mut dyn KeyStore,
+    ) -> pico2hsm_core::apdu::ResponseBytes;
     /// Read keys and PIN state from the store (boot, USB reset).
     fn load(&mut self, store: &mut dyn KeyStore);
     /// The host session ended: drop every authentication.

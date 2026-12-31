@@ -7,8 +7,9 @@ license.workspace = true
 [features]
 # As the board's own program (app/).
 default = ["all-modules"]
-all-modules = ["rsa", "applet-piv", "applet-openpgp-curve25519"]
+all-modules = ["rsa", "mlkem", "applet-piv", "applet-openpgp-curve25519"]
 rsa = ["pico2hsm-firmware/rsa"]
+mlkem = ["pico2hsm-firmware/mlkem"]
 applet-piv = ["pico2hsm-firmware/applet-piv"]
 applet-openpgp = ["pico2hsm-firmware/applet-openpgp"]
 applet-openpgp-curve25519 = ["pico2hsm-firmware/applet-openpgp-curve25519"]

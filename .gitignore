@@ -18,3 +18,4 @@ ec_firmware_signing_key*.pem
 ec_firmware_signing_key*.pub
 tools/m33bench/target/
 /picker/images/
+pqc/m33/target/

@@ -1020,7 +1020,7 @@ impl ScHsm {
                         && (m.key_type == CoreKeyType::Aes128 as u8
                             || m.key_type == CoreKeyType::Aes192 as u8
                             || m.key_type == CoreKeyType::Aes256 as u8
-                            || m.key_type == CoreKeyType::MlDsa65 as u8)
+                            || CoreKeyType::is_post_quantum(m.key_type))
                 });
                 // EC and RSA keys have an intrinsic ID and need no sidecar.
                 if needs_id && object_id::assign_random(store, local, object_id::KIND_KEY).is_err()
@@ -1914,7 +1914,7 @@ impl ScHsm {
         &mut self,
         apdu: &[u8],
         store: &mut dyn crate::storage::KeyStore,
-    ) -> Vec<u8, 4098> {
+    ) -> pico2hsm_core::apdu::ResponseBytes {
         let resp = match ApduCommand::parse(apdu) {
             Ok(cmd) => self.dispatch_with_store(&cmd, store),
             Err(_) => ApduResponse::err(SW_INS_NOT_SUPPORTED),
@@ -1925,7 +1925,7 @@ impl ScHsm {
 }
 
 impl HsmProtocol for ScHsm {
-    fn process_apdu(&mut self, apdu: &[u8]) -> Vec<u8, 4098> {
+    fn process_apdu(&mut self, apdu: &[u8]) -> pico2hsm_core::apdu::ResponseBytes {
         // Used by the stateless dispatch path (host-side tests).
         // Key-mutating commands here use NullKeyStore (no-op flash writes).
         // GET RESPONSE chaining and Le-truncation are handled by the Dispatcher.
