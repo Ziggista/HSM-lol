@@ -4,6 +4,8 @@
 
 ![Top of the board](board-top.png)
 
+**[Block diagrams, logic levels and conflicts](block-diagrams.md)** show how the chips, power and buses connect.
+
 ## Price: 8 boxes plus spares
 
 **What the run contains**
@@ -20,25 +22,26 @@ Checked 31 December 2026. **These are worked-out prices, not binding quotes.** B
 | US$ | JLCPCB | PCBWay |
 | --- | --- | --- |
 | 10 main boards, 4 layers, gold finish | 33 | 87 |
-| Assembling all 10 | 79 | 178 |
+| Assembling all 10 | 82 | 188 (estimate) |
 | Main chips, 11 | 242 | 170 |
 | 64 MB flash, 11 | 91 | 91 |
 | SE052F security chips, 11 | 85 | 85 |
 | Backup storage chips, 22 | 37 | 37 |
-| All other fitted parts, 11 sets | 44 | 44 |
+| All other fitted parts, 11 sets | 46 | 46 |
 | 15 bare W72 daughter boards, 2 layers | 6 | 22 |
 | Shipping to Australia by DHL | 25 (allowance) | 34 |
-| GST, 10% | 64 | 75 |
-| **From the maker, US$** | **705** | **823** |
+| GST, 10% | 65 | 76 |
+| **From the maker, US$** | **711** | **836** |
 
 | A$ | JLCPCB | PCBWay |
 | --- | --- | --- |
-| **From the maker** | **1,085** | **1,265** |
+| **From the maker** | **1,095** | **1,290** |
 | Import declaration charge | none | 50 |
 | 12 W72 chips and their small parts from DigiKey, with GST, before shipping | 185 | 185 |
 | 10 screens, bought in Australia | 117 | 117 |
 | Jacks, sockets, pins, spacers and local postage (allowance) | 70 | 70 |
-| **Total** | **about 1,460** | **about 1,690** |
+| 10 coin cell holders and CR2032 cells (allowance) | 30 | 30 |
+| **Total** | **about 1,500** | **about 1,740** |
 
 Cases aren't included, because none is designed for this board yet.
 
@@ -49,20 +52,22 @@ Cases aren't included, because none is designed for this board yet.
 | Figure | Source | How firm |
 | --- | --- | --- |
 | Bare boards | Each maker's own calculator | Firm |
-| PCBWay assembly and shipping | Its [calculator](https://www.pcbway.com/orderonline.aspx): 30 part types, 100 parts, 0.85 kg. A US$30 order discount it showed isn't counted | Subject to its review |
-| JLCPCB assembly | Its [published fees](https://jlcpcb.com/help/article/pcb-assembly-price), Economic service: setup 8.18, stencil 1.53, 3,780 joints 6.05, 15 non-basic part types 46.05, X-ray of 20 chips 16.40, placement check 0.45 | Worked out. Its Standard service costs more |
+| PCBWay assembly and shipping | Its [calculator](https://www.pcbway.com/orderonline.aspx): 30 part types, 100 parts, 0.85 kg. The clock makes it 33 types and 105 parts, for which I added US$10 without asking the calculator again. A US$30 order discount it showed isn't counted | Subject to its review |
+| JLCPCB assembly | Its [published fees](https://jlcpcb.com/help/article/pcb-assembly-price), Economic service: setup 8.18, stencil 1.53, 3,890 joints 6.22, 16 non-basic part types 49.12, X-ray of 20 chips 16.40, placement check 0.45 | Worked out. Its Standard service costs more |
 | JLCPCB parts | Its live parts pages. The crystal's price is a guess of 10 cents | Firm, except the two pre-order chips |
 | PCBWay parts | Mouser's price for the main chip, JLCPCB's for the rest | **Estimate.** PCBWay prices parts after upload |
 | JLCPCB shipping | It showed US$16.00 by DHL for the bare main boards. Assembled ones weigh more | Allowance |
 | W72 chips | DigiKey, US$7.45 each at 10, read 30 December. Small parts are an allowance of US$20 | Mostly firm |
+| Coin cell holders | [DigiKey](https://www.digikey.com/en/products/detail/keystone-electronics/3034/4499289), about US$0.40 each at 10. JLCPCB had only 21, so you fit them | Listed price |
 | Screens | [AuscomTech](https://www.auscomtech.com.au/product/1-3-oled-module-1-3-inch-display-module-white-blue-128x64spi-iic-i2c), up to A$11.66 each for 10 to 19. [Kobee](https://kobee.com.au/products/monochrome-1-3-inch-i2c-oled-display-module) has one at A$9.99 | Listed prices |
 
 US$1 is taken as A$1.54.
 
-**GST and customs.** At or under A$1,000 of goods, GST is normally collected by the seller at checkout. I haven't confirmed that either maker does so, and assumed it is paid. **Over A$1,000 of goods**, Border Force wants an [import declaration](https://www.abf.gov.au/importing-exporting-and-manufacturing/importing/cost-of-importing-goods/charges/import-processing-charge), which adds A$50 plus any courier or broker fees. **JLCPCB's goods come to about A$950, so a small price rise could cross the line.** PCBWay's come to about A$1,100, so it is already over.
+**GST and customs.** At or under A$1,000 of goods, GST is normally collected by the seller at checkout. I haven't confirmed that either maker does so, and assumed it is paid. **Over A$1,000 of goods**, Border Force wants an [import declaration](https://www.abf.gov.au/importing-exporting-and-manufacturing/importing/cost-of-importing-goods/charges/import-processing-charge), which adds A$50 plus any courier or broker fees. **JLCPCB's goods come to about A$960, so a small price rise could cross the line.** PCBWay's come to about A$1,100, so it is already over.
+
 ## Which maker
 
-**JLCPCB, for this run.** It is about A$230 cheaper, its goods stay just under the A$1,000 customs line, and most parts are in its own warehouse. The catch is waiting: the main chip (about 9 days) and the SE052F (about 14 days) must be pre-ordered and arrive before assembly can be ordered. Pre-orders can't be cancelled once quoted.
+**JLCPCB, for this run.** It is about A$240 cheaper, its goods stay just under the A$1,000 customs line, and most parts are in its own warehouse. The catch is waiting: the main chip (about 9 days) and the SE052F (about 14 days) must be pre-ordered and arrive before assembly can be ordered. Pre-orders can't be cancelled once quoted.
 
 **Before uploading to PCBWay, ask it about export rules.** Its order page makes you certify that the design and related items aren't subject to the US export rules (EAR). The main chip is listed under those rules as 5A992.c, a common class for chips with encryption. I don't know how PCBWay treats that.
 
@@ -70,7 +75,7 @@ Both makers were closing for 1 January.
 
 ## The board
 
-100 × 100 mm, four layers, all parts on top. The factory fits 100 parts of 30 kinds. **You solder four parts by hand:** the console jack, the screen socket and the two daughter board sockets.
+100 × 100 mm, four layers, all parts on top. The factory fits 105 parts of 33 kinds. **You solder five parts by hand:** the console jack, the screen socket, the two daughter board sockets and the coin cell holder. Keep solder off the holder's big round gold pad.
 
 | Part | Job |
 | --- | --- |
@@ -80,6 +85,7 @@ Both makers were closing for 1 January.
 | SE052F (U6) | The most important CA key, half of the storage key, PIN counting |
 | MAX3232 (U8) and RJ45 (J3) | Console port with Cisco's pinout |
 | 12 keys and APPROVE | PIN entry and approval |
+| Coin cell (BT1) and crystal (Y2) | Keeps the time and watches the case switch while unplugged |
 | Screen socket (J4) | A plug-in 1.3 inch OLED |
 | Two daughter board sockets (J5, J6) | Plug-in post-quantum security chips. [Details](#daughter-boards) |
 
@@ -145,15 +151,17 @@ Every pin was checked by script against [ST's pin data](https://github.com/STMic
 | Screen | PB6 SCL, PB7 SDA |
 | Console | PA9 transmit, PA10 receive |
 | Keypad | Rows PA8, PC7, PC8, PB15; columns PA0, PA1, PB8 |
-| Daughter boards | PA5 clock, PB4 in, PB5 out, PA4 select 1, PB2 select 2, PC14 interrupt, PC15 power on |
+| Daughter boards | PA5 clock, PB4 in, PB5 out, PA4 select 1, PB2 select 2, PB3 interrupt, PC9 power on |
+| Time crystal | PC14, PC15 |
+| Coin cell | VBAT |
 | APPROVE | PC1, to ground |
-| Lights | PC9 green, PA15 red. Low is on |
+| Lights | PA15 for both. Low is green, high is red, floating is off |
 | Case switch | PC13 |
 | USB, crystal | PA11 and PA12, PH0 and PH1 |
-| Debug, loader button | PA13, PA14, PB3; PH3 |
+| Debug, loader button | PA13, PA14; PH3 |
 | Free | None |
 
-Firmware must switch off the USB-C dead-battery function (`UCPD_DBDIS`) before it uses PB14 or PB15.
+Firmware must switch off the USB-C dead-battery function (`UCPD_DBDIS`) before it uses PB14 or PB15. **While PC9 is low, hold PA4, PB2, PA5 and PB5 low too**, or they feed power into a socket that is off.
 
 ### Console jack
 
@@ -170,17 +178,17 @@ The jack is Amphenol's 54602-908LF, 12.7 mm tall, not the sunk "Lenovo" kind, wh
 | Check | Result |
 | --- | --- |
 | Circuit rules, all four boards | No errors |
-| Layout rules, all four boards | No errors, nothing unconnected, circuits and boards match. The main board has 6 warnings about printed text |
+| Layout rules, all four boards | No errors, nothing unconnected, circuits and boards match. The main board has a few warnings about printed text |
 | Factory files read back with a second program | 100 × 100 mm and 40 × 25 mm, all layers present. On the main board the thinnest track is 0.15 mm and the smallest hole 0.3 mm |
 | Connections | Socket and daughter board connections compared by hand, pin by pin |
 
-**Not checked:** the USB pair by simulation, the fit of a real screen, jack or daughter board, the burn-out protection, part angles in JLCPCB's preview, and anything on real hardware.
+**Not checked:** the USB pair by simulation, the fit of a real screen, jack, coin cell holder or daughter board, whether the time crystal starts reliably, the burn-out protection, part angles in JLCPCB's preview, and anything on real hardware.
 
 ## Before ordering
 
 - [ ] The firmware runs on ST's NUCLEO-U5A5ZJ-Q board, which has the same chip family. **Do this before paying.**
 - [ ] Main chips and SE052F are secured at the chosen maker.
-- [ ] The angles of U1, U7 to U10, D3, Y1 and the keys are checked in the maker's preview.
+- [ ] The angles of U1, U7 to U10, D3, D4, Y1, Y2 and the keys are checked in the maker's preview.
 - [ ] Order 10 main boards, all assembled. Prove one or two before locking any.
 
 ## Files
@@ -192,6 +200,7 @@ The jack is Amphenol's 54602-908LF, 12.7 mm tall, not the sunk "Lenovo" kind, wh
 | `bom-pcbway.csv` | PCBWay parts list. Use the same positions file |
 | `schematic.pdf`, `board-top.png` | For reading |
 | `daughter-boards/` | The three daughter boards: factory files, parts lists, circuits and KiCad projects |
+| [`block-diagrams.md`](block-diagrams.md), `diagrams/` | Power, buses, clock, logic levels and conflicts |
 | `kicad/` | Editable KiCad 9 project for the main board |
 | `scripts/` | `design5a.py` lists what differs from version 5. `build.sh` has the steps. `daughter.py` and `daughter.sh` do the same for the daughter boards |
 | [`requirements-review.md`](requirements-review.md) | Why the design is the way it is |

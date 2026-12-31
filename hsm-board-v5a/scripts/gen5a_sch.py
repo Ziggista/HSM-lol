@@ -62,7 +62,8 @@ text('SE052F secure chip, I2C2. Reset is open-drain: never drive it high',g(60),
 text('Main storage: 64 MB flash, OCTOSPI port 1',g(60),g(95)); place('U7',g(70),g(103)); row(['R70','C70'],86,103)
 text('Keypad and APPROVE',g(4),g(108))
 for i in range(12): place(f'SW{11+i}',g(8+(i%6)*9),g(113+(i//6)*7))
-place('SW3',g(8),g(127)); text('Lights, on when the pin is low',g(18),g(122)); row(['R61','D1','R62','D2'],20,127)
+place('SW3',g(8),g(127)); text('One pin for both lights: low green, high red, floating off',g(18),g(122)); row(['R61','D1','R62','D2'],20,127)
+text('Clock and coin cell. The cell keeps the time and the case switch working while unplugged',g(4),g(137)); place('BT1',g(9),g(143)); row(['R47','D4','Y2','C47','C48'],16,143,9)
 text('RS-232 console, Cisco pin order',g(114),g(30)); place('U8',g(124),g(46)); row(['C81','C82','C83','C84','C85'],138,40,5); place('D3',g(142),g(50)); place('J3',g(152),g(62))
 text('Plug-in OLED, I2C1. Cut and re-bridge JP1 and JP2 if the module has VCC first',g(114),g(72)); place('J4',g(122),g(78)); place('JP1',g(132),g(78)); place('JP2',g(142),g(78)); row(['R71','R72','C71'],150,78,5)
 text('Case switch, TAMP_IN1',g(114),g(88)); place('TP1',g(118),g(93)); place('TP2',g(134),g(93)); text('Screw holes',g(146),g(88)); row(['H1','H2','H3','H4'],147,93,4)
@@ -71,7 +72,7 @@ for k in (1,2):
     B=80+10*k; y=119+(k-1)*21; text(f'Socket {k}, Pmod pin order',g(60),g(y-4)); place(f'J{4+k}',g(68),g(y)); place(f'U{8+k}',g(84),g(y)); place(f'H{4+k}',g(150),g(y))
     row([f'R{B+i}' for i in range(8)],62,y+8,6); row([f'C{B+i}' for i in range(6,10)],112,y+8,6)
 place('R89',g(100),g(119)); place('JP3',g(112),g(119)); place('JP4',g(124),g(119))
-for i,n in enumerate(('VBUS','VDD11',G,'VBUS_USB','VLX','S1_3V3','S2_3V3')):
+for i,n in enumerate(('VBUS','VDD11',G,'VBUS_USB','VLX','S1_3V3','S2_3V3','VBAT')):
     p=(g(118+i*8),g(106)); sym('power:PWR_FLAG',f'#FLG{i+1:02d}','PWR_FLAG','',*p,bom=False,hide=True); power(n,p) if n==G else label(n,p,False)
 text('Tells KiCad these nets are powered',g(114),g(101))
 assert done==set(P),set(P)-done

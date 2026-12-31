@@ -34,7 +34,7 @@ tr(V3,[u(29),(x29,20.6),(38.65,20.9)],.3); via(V3,x29,20.6); via(V3,38.65,20.9);
 # --- chip supply and ground legs
 def leg(n,net,*pts,w=.25): tr(net,[u(n),*pts],w)
 leg(19,V3,(u(19)[0],18.4),pad('C2',1)); leg(33,V3,(43.7,u(33)[1]),pad('C3',1)); leg(48,V3,(43.6,u(48)[1]),pad('C5',1)); leg(64,V3,(u(64)[0],31.9),pad('C4',1))
-leg(1,V3,(30.4,u(1)[1]),pad('C6',1)); leg(13,V3,pad('C8',1)); tr(V3,[pad('C8',1),(29.88,21.9),(27.68,21.9),pad('C7',1)])
+leg(13,V3,pad('C8',1)); tr(V3,[pad('C8',1),(29.88,21.9),(27.68,21.9),pad('C7',1)])
 for n,x,y in((32,41.15,20.6),(47,41.5,28.3),(63,33.55,29.2),(18,33.6,20.7),(12,32.6,23.3)):
     a=u(n); mid=(a[0],y+(.3 if y<25 else -.0)) if n in(32,30,63,18) else (x,a[1]); via(G,x,y); tr(G,[a,(a[0],y),(x,y)] if n in(32,30,63,18) else [a,(x,y)])
 # --- crystal
@@ -81,7 +81,7 @@ def trok(n,a,c,w):
 def reserved(x,y): m=max(abs(x-73.25),abs(y-27.05)); return 4.6<m<7.3
 for p in sorted(pads,key=lambda p:(p[7]!='U3',p[7])):
     n,c=p[0],p[9]
-    if n not in(V3,G) or p[6] or p[7] in('U1','J1') or (p[7],p[8]) in(('U6','21'),('U7','9')) or (p[7],p[8]) in(('C15','1'),('U6','12'),('C14','1'),('C15','2'),('C11','2'),('U2','5')): continue
+    if n not in(V3,G) or p[6] or p[7] in('U1','J1') or (p[7],p[8]) in(('U6','21'),('U7','9')) or (p[7],p[8]) in(('BT1','2'),('C15','1'),('U6','12'),('C14','1'),('C15','2'),('C11','2'),('U2','5')): continue
     if any(v[0]==n and math.dist(v[1:],c)<.9 and trok(n,c,v[1:],.25) for v in vias):
         v=min((v for v in vias if v[0]==n),key=lambda v:math.dist(v[1:],c)); tr(n,[c,v[1:]]); continue
     q=lambda z:math.dist(z,c)+(1.0 if reserved(*z) else 0)

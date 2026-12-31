@@ -7,8 +7,8 @@ for i,t in enumerate(('GND','VCC','SCL','SDA')): st(t,54.0+2.54*i,64.4,.7)
 st('BRIDGE LEFT: GND FIRST',47.6,68.7,.7); st('RIGHT: VCC FIRST',46.5,61.0,.7)
 st('CONSOLE RS-232',84.5,64.6,1.0); st('PC USB',95.6,36.9,.9)
 st('BACKUP A',DX+13.1,DY+22.4,.6,90); st('BACKUP B',DX+13.1,DY+30.4,.6,90); st('BOOT',DX+50.4,DY+29.72,.7); st('64 MB',57.5,16.3,.8)
-st('SECURE',DX+44.3,DY+7.4,.75); st('ELEMENT',DX+44.3,DY+6.2,.75); st('CASE',44.0,59.0,.7); st('GND',46.54,59.0,.7)
-for i,t in enumerate(('3V3','DIO','CLK','RST','SWO','GND')): st(t,DX+40.6+2.54*i,DY+34.05,.7)
+st('SECURE',DX+44.3,DY+7.4,.75); st('ELEMENT',DX+44.3,DY+6.2,.75); st('CASE',56.0,59.6,.7); st('GND',63.2,59.6,.7); st('CR2032, + UP',52.0,56.2,.9)
+for i,t in enumerate(('3V3','DIO','CLK','RST','NC','GND')): st(t,DX+40.6+2.54*i,DY+34.05,.7)
 st('DIY HSM v5a LARGE',22.0,66.6,1.6); st('UNTESTED DESIGN',72.0,3.0,1.0)
 
 from design5a import SX,SY
