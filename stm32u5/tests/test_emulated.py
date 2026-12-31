@@ -230,6 +230,10 @@ def test_a_key_moves_to_a_second_board_with_two_of_three_shares():
     with ready(number=1) as a, ready(number=2) as b:
         assert a.login(so=True) == 0x9000
         a.ok(0x80, 0x54, 0x61, 0, bytes([2, 3]))
+        if "approved" in MODULES:
+            # Only sealed for a holder there (docs/APPROVED_MODE.md).
+            assert a.send(0x80, 0x54, 0x62, 1)[1] == 0x6985
+            return
         shares = [a.ok(0x80, 0x54, 0x62, x) for x in (1, 2, 3)]
         public = generate(a, 1, MLDSA)
         blob = a.ok(0x80, 0x72, 1, 0x92)
