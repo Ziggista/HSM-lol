@@ -2,7 +2,7 @@
 
 **Unbuilt, and not ready to order.** The circuit, layout and factory files are complete and pass KiCad's checks. Nobody has built this board. It has no firmware yet, and its memory encryption has [a known fault](#before-anyone-orders) with no fix from ST.
 
-This is ["Large" rev C](../hsm-board-v5c/README.md) with a faster main chip (STM32H7S3V8T6, 600 MHz) and 8 MB of outside working memory. It follows the [family 6 architecture](architecture.md), which is still under review in [PR 27](https://github.com/Ziggista/HSM-lol/pull/27).
+This is ["Large" rev C](../hsm-board-v5c/README.md) with a faster main chip (STM32H7S3V8T6, 600 MHz) and 8 MB of outside working memory. It follows the [family 6 architecture](architecture.md).
 
 ![Front of the main board, without parts](renders/front.jpg)
 
@@ -33,7 +33,7 @@ This is ["Large" rev C](../hsm-board-v5c/README.md) with a faster main chip (STM
 | --- | --- | --- | --- | --- |
 | **5 boxes** | **A$803** | **161** | **A$974** | **195** |
 | **10 boxes** | **A$1,345** | **135** | **A$1,672** | **167** |
-| Architecture's estimate, 5 boxes | 762 | 152 | 908 | 182 |
+| First estimate, before drawing, 5 boxes | 762 | 152 | 908 | 182 |
 
 **These are estimates, not full quotes.** I read the calculators and shop pages on 31 December 2026, using sizes and part counts. I uploaded no files, ordered nothing and put nothing in a cart. Allow 10 to 15 percent either way.
 
@@ -53,15 +53,15 @@ This is ["Large" rev C](../hsm-board-v5c/README.md) with a faster main chip (STM
 
 - The rest is as for rev C, in A$ and the same for both: shipping 63, screens 58, switches 33, pins and other hardware 40. US$1 is taken as A$1.54.
 - For 10 boxes the boards, PCBWay's fitting and the chip price steps were read live. Shipping and hardware are scaled up by guess.
-- **Why it costs more than the architecture said:** the dearer memory chip, JLCPCB's X-ray fee, and PCBWay's real fitting price for this many parts (131.86 against 89.26).
+- **Why it costs more than the first estimate:** the dearer memory chip, JLCPCB's X-ray fee, and PCBWay's real fitting price for this many parts (131.86 against 89.26).
 - PCBWay showed a US$30 order discount, which isn't counted.
 - Sending bought-in chips to the factory costs extra postage, which isn't counted.
 
 ## Checked against the data sheets
 
-Every pin function was compared by script with ST's own pin data, and the supplies with the [full data sheet](https://www.st.com/resource/en/datasheet/stm32h7s3v8.pdf) (DS14359, revision 7) and application note AN5935. **All pin functions in the architecture are right.**
+Every pin function was compared by script with ST's own pin data, and the supplies with the [full data sheet](https://www.st.com/resource/en/datasheet/stm32h7s3v8.pdf) (DS14359, revision 7) and application note AN5935. **All pin functions in the architecture are right.** The other corrections below are now in it too.
 
-| Architecture says | What I found | What the board does |
+| Architecture first said | What I found | What the board does |
 | --- | --- | --- |
 | Main chip gives off up to 0.9 W hot, 32 °C above the air | Up to 360 mA when the chip itself is at 105 °C. That is about 1.2 W and 41 °C | The 2 A regulator has room. The case needs air, or the firmware a lower speed when hot |
 | 24 MHz crystal, no type given | The chip can only be sure to start a low-capacitance crystal. A common 20 pF one fails ST's formula by nearly double | Uses a 9 pF crystal, which needs under half the limit |

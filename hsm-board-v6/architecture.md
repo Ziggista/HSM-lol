@@ -1,6 +1,6 @@
 # HSM board family 6: architecture
 
-Version 0.1, 31 December 2026. **A design on paper, for review. Nothing is drawn, ported, ordered or tested on this chip.**
+Version 0.1, 31 December 2026. **A design on paper, for review. Nothing is ported, ordered or tested on this chip.** The board has since been [drawn](README.md), which corrected a few figures here.
 
 Family 6 is ["Large" rev C](../hsm-board-v5c/README.md) with a new main chip, ST's STM32H7S3V8T6, and 8 MB of outside working memory. It keeps every feature in the ["Large" specification](../product/large-spec.md). Family 5a carries on unchanged beside it.
 
@@ -15,7 +15,7 @@ Family 6 is ["Large" rev C](../hsm-board-v5c/README.md) with a new main chip, ST
 | Does the signing code fit in the fast memory? | **Yes, at today's size settings.** All cryptography together is about 160 KB, and the fast code memory holds 192 KB |
 | Can the outside memory be encrypted? | **Program code: yes. Threshold-signing data: not by the chip, today.** See [the freeze](#the-freeze) |
 | Does ST's start-up check in ROM help us? | **Not on this board.** It only knows ECDSA P-256, and expects the flash on the port that the memory chip uses. Our own ML-DSA-87 loader stays |
-| Price for 5 boxes, with GST | **About A$152 a box at JLCPCB, A$182 at PCBWay.** That is level with family 5a |
+| Price for 5 boxes, with GST | **About A$161 a box at JLCPCB, A$195 at PCBWay.** That is slightly more than family 5a |
 
 **What family 6 gains:** a faster chip (600 MHz against 160) and room for full 3-of-5 threshold signing.
 
@@ -28,9 +28,9 @@ Family 6 is ["Large" rev C](../hsm-board-v5c/README.md) with a new main chip, ST
 | APS6404L memory, 8 legs, 4 data lines | **APS6408L-3OBM-BA**, 24 balls, 8 data lines and a strobe | About 5 times faster for program code by my sum, at about the same price. The strobe also avoids two faults in ST's errata |
 | The chip encrypts all of the outside memory | It encrypts the program only. Our software seals the threshold data | The freeze |
 | ST's ROM check replaces trust in our loader | Our loader stays the first check | See [start-up](#start-up) |
-| The chip can only check ECC signatures | The data sheet gives the H7S3 the full public-key unit. Only the H7R is limited to checking | [Data sheet][ds], features table |
+| The chip can only check ECC signatures | Probably the full public-key unit. The features table and section 3.34 say so, but the front page says checking only. Test it early on a real chip | [Data sheet][ds] |
 | Linear 3.3 V regulator | Switching 3.3 V regulator | Heat. See [power](#power) |
-| 16 MHz crystal | 24 MHz crystal | ST's own USB code assumed 24 MHz, and [other values failed for one user][usbclk] until it was patched |
+| 16 MHz crystal | 24 MHz crystal, low-capacitance type (9 pF) | The chip can't be sure to start a common 20 pF one. ST's own USB code assumed 24 MHz, and [other values failed for one user][usbclk] until it was patched |
 
 ## Block plan
 
@@ -80,7 +80,7 @@ flowchart LR
 
 The software seal is new work, and its speed is unknown. If ST fixes block mode, the seal can go. **Until one of the two works, threshold signing stays off.** The rest of the board doesn't need it.
 
-**Remaining weakness:** stream mode hides the program but doesn't stop someone changing single bits. ST says so itself. An attacker with probes on the memory wires of a running board could alter code after the check. Family 5a has no such wires. For this reason, code that decides about PINs, approvals and keys goes inside the chip, as far as it fits. Hiding the wires in inner layers and a sealed case help, but don't remove the risk.
+**Remaining weakness:** stream mode hides the program but doesn't stop someone changing single bits. ST says so itself. An attacker with probes on the memory wires of a running board could alter code after the check. Family 5a has no such wires. For this reason, code that decides about PINs, approvals and keys goes inside the chip, as far as it fits. A sealed case helps, but doesn't remove the risk. Hiding the wires in inner layers would help too, but [the drawn board](README.md) has them on the outer layers.
 
 ## Memory map
 
@@ -234,53 +234,44 @@ Counted from the [LQFP100 pin list][pins], and checked by script: no pin is used
 | --- | --- | --- |
 | Main chip, 600 MHz, units off / on, 25 °C | 125 / 175 typical, 180 at most | [Data sheet][ds], table 36 |
 | Main chip, everything on, chip at 85 °C | 280 at most | Same |
+| Main chip, everything on, chip at 105 °C | about 360 at most | Same data sheet |
 | Outside memory and its wires | about 40 | Allowance |
 | Flash and backup chips, writing | about 40 | Allowance |
 | Screen, lights, SE052F, serial chip | about 70 | Allowance |
-| **Total without the W72** | **about 330 typical, 430 at worst** | |
+| **Total without the W72** | **about 330 typical, 510 at worst** | |
 | W72 starting | up to 620 for a moment | Its data sheet's limit, unmeasured |
 
 - **Family 5a's AP2112K regulator is too small.** It is rated 600 mA, and at 400 mA it would turn about 0.7 W into heat in a tiny package.
-- **Use a 2 A switching regulator,** such as TI's TLV62569DBVR (JLCPCB C141836), with its own coil. It draws about 0.3 A from USB at worst, without the W72.
+- **Use a 2 A switching regulator,** such as TI's TLV62569DBVR (JLCPCB C141836), with its own coil. It draws about 0.4 A from USB at worst, without the W72.
 - **Start the W72 before raising the main chip to 600 MHz,** so the two peaks don't meet. Together they could pass USB's 500 mA and the board's fuse.
 - The main chip makes its own core voltage with a linear regulator, because this package has no switching one. The old chip's coil goes. It needs three 2.2 µF capacitors on `VCAP`, and `DVDD` joined to `VCAP` for USB.
 - `VDDXSPI1`, `VDD33USB` and `VDD50USB` all go to 3.3 V.
-- The main chip gives off about 0.6 W, up to 0.9 W hot. That makes it 20 to 32 °C warmer than the air in the case. Its limit is 105 °C at full speed.
+- The main chip gives off about 0.6 W, up to 1.2 W when the chip itself is at 105 °C. That makes it 20 to 41 °C warmer than the air in the case. Its limit is 105 °C at full speed, so the case needs air, or the firmware a lower speed when hot.
 
 ## Board
 
-- One side, 4 layers, about 95 x 50 mm. The larger chip needs more room than family 5a's 85 x 48 mm. Staying inside 100 x 100 mm keeps the lowest board price.
-- The memory chip sits right beside pins 29 to 49, with short, equal wires on an inner layer where possible.
+- One side, 4 layers, 90 x 50 mm as drawn. The larger chip needs more room than family 5a's 85 x 48 mm. Staying inside 100 x 100 mm keeps the lowest board price.
+- The memory chip sits right beside pins 29 to 49, with short wires. **They run on the outer layers,** because the inner two are whole ground and 3.3 V planes. That leaves them easier to probe.
 - It has balls underneath at 1.0 mm spacing. The factory fits it. By hand it needs hot air.
 - **Key board: unchanged.** Family 5a's fits.
 - The W72's surroundings are copied from rev C. NXP's own guide and board files stay out of this public repository.
 
 ## Price
 
-Worked out from [rev C's prices](../hsm-board-v5c/README.md#price), swapping only the parts that change. A$, GST and spares included, without case or keycaps. US$1 is taken as A$1.54.
+Estimated on 31 December 2026 from the drawn board, using the factories' calculators and shop pages. A$, GST and spares included, without case or keycaps. [The board's README](README.md#price) has every line and its source.
 
 | | JLCPCB, total | JLCPCB, a box | PCBWay, total | PCBWay, a box |
 | --- | --- | --- | --- | --- |
-| **5 boxes** | **762** | **152** | **908** | **182** |
+| **5 boxes** | **803** | **161** | **974** | **195** |
 | Family 5a, 5 boxes | 775 | 155 | 953 | 191 |
-| **10 boxes** | **about 1,350** | **135** | **about 1,640** | **164** |
+| **10 boxes** | **1,345** | **135** | **1,672** | **167** |
 
-| Change for 5 boxes, US$ | JLCPCB | PCBWay |
-| --- | --- | --- |
-| Old main chips out | -94.02 (7) | -117.00 (6) |
-| STM32H7S3V8T6, 6 | +50.82 (8.47 each, pre-order) | +61.38 (10.23 each, Mouser) |
-| APS6408L, 6 at 3.79 | +22.74 | +22.74 |
-| Regulator, coil, capacitors | +1.75 | +1.75 |
-| Fees for two new kinds of part | +6.18 | |
-| X-ray for the ball package, allowance | +5.00 | +5.00 |
-| **Difference** | **-7.53** | **-26.13** |
+- **Allow 10 to 15 percent either way.** No files were uploaded, so neither factory has quoted this.
+- PCBWay's family 5a figure has about A$5.50 a box added for the switches and lights. It still uses an older, lower fitting price, so the real gap to family 6 is probably smaller.
+- **The APS6408L-3OBM-BA was out of stock at Mouser,** with more due on 19 February 2027. The price uses the APS6408L-3OBMX-BA, which fits the same pads and was in stock at US$4.99.
+- An earlier version of this page said A$152 and A$182 a box for 5, before anything was drawn.
 
-- **Allow 10 to 15 percent either way.** No files exist, so nobody has quoted this. The 10-box figures are read off between rev C's 5 and 20.
-- PCBWay's family 5a figure here has about A$5.50 a box added for the switches and lights, which its earlier estimate left out.
-- Chip and memory prices come from shop pages found by search, not read live. JLCPCB's chip price is from the earlier chip comparison. I found no usable JLCPCB price for the 8-line memory, so it may have to be bought in.
-- The 4-line APS6404L costs about the same: US$3.32 to US$3.92.
-
-**One-off: ST's test board is about A$266 with GST, before postage** (STM32H7S78-DK, US$157.31, 361 at Mouser). It costs more than family 6 saves.
+**One-off: ST's test board is about A$266 with GST, before postage** (STM32H7S78-DK, US$157.31, 361 at Mouser). Family 6 doesn't save money, so this comes on top.
 
 ## Tests
 
