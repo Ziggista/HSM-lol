@@ -1,0 +1,150 @@
+# HSM board version 5c, "Large" rev C: compact main board and a bare key board
+
+**Unbuilt, and not ready to order.** The circuit, layout and factory files are complete and pass KiCad's checks. Nobody has built this board, and its firmware has never run on a real chip. [Rev A](../hsm-board-v5a/README.md) and [rev B](../hsm-board-v5b/README.md) stay as they are, so it is easy to go back.
+
+![The two boards plugged together](renders/box.png)
+
+![Main board with the screen](renders/main-screen.png)
+
+The pictures are drawings, not photos. [All views](renders/).
+
+## What changed from rev B
+
+- **Main board, 85 x 48 mm.** Every chip is on the top, so the factory fits one side only.
+- **Key board, 100 x 98 mm, 2 layers.** It holds 21 switches and one row of 12 pins, and nothing else. You solder it.
+- **The W72 is soldered straight on the main board.** There is no daughter board or slot. Leave the chip off for a cheaper box; nothing else changes.
+- **Keycaps and case are yours to 3D print.** Standard MX caps fit too.
+- The two lights are now small parts fitted by the factory.
+
+The main chip, 64 MB flash, both backup chips, SE052F, clock, coin cell and both USB-C ports are unchanged.
+
+## Price
+
+| 5 boxes, with GST and spares, without case or keycaps | Total A$ | A$ a box |
+| --- | --- | --- |
+| **Without the W72** | **660** | **132** |
+| With the W72, soldered by you | 742 | 148 |
+| Rev B, for comparison, with a W72 board and bought keycaps | 880 | 176 |
+
+Putting the keys on the same board would save about A$3 a box more, but the board would be bigger and a mistake would cost the whole box.
+
+| US$ for 5, read at JLCPCB on 31 December 2026 | |
+| --- | --- |
+| Main boards, 4 layers, gold finish | 25.10 |
+| Key boards, 2 layers, plain solder finish | 2.00 |
+| Fitting the parts, with fees | 46.92 |
+| Main chips from Avnet, through JLCPCB's Global Sourcing (minimum of 7) | 94.02 |
+| SE052F security chips, JLCPCB's own pre-order | 39.92 |
+| All other fitted parts | 66.87 |
+| **Total, before shipping and GST** | **275** |
+
+The rest, in A$: shipping 63, screens 58, switches 33, and 40 for pins, sockets, coin cells, spacers and postage. Six W72 chips are about A$82, from DigiKey's US$8.11 each. US$1 is taken as A$1.54.
+
+**How firm this is**
+
+- These files were uploaded to JLCPCB's quote page with an account signed in. It showed US$132.71 for 5 fitted main boards and US$2.00 for 5 key boards. The main chip and SE052F aren't in that figure, because JLCPCB can't quote them until they are bought. I added their prices and two US$3.09 fees.
+- Nothing was ordered or put in the cart. PCBWay isn't priced for rev C.
+- Shipping, pins, sockets, coin cell parts and postage are allowances.
+
+**More cuts you could make,** per box: a 0.96 inch screen saves about A$4, 32 MB of flash saves about A$8, and a lead-free solder finish in place of gold saves about A$4. I'd keep the gold, because the W72 and SE052F have fine pads underneath.
+
+## Joining the boards
+
+The pin rows match one for one, `GND 1A 1B 2A 2B 3A R1 R2 R3 R4 OK GND`, on both boards. Pick one:
+
+- **Plug together:** a plain 1x12 pin row under the key board, and an 8.5 mm tall 1x12 socket on the main board. The main board sits 11 mm behind the top edge of the keys, held by two M2.5 spacers, and the screen shows above the keys. The whole thing is about 100 x 139 mm.
+- **Wires:** 12 jumper wires, or 12 soldered wires, if you want the parts apart in your own case.
+
+Solder the pin row on the back of the key board, the side without the switches.
+
+For your case, [`case/`](case/) has 3D files (STEP) of both boards. Four more M2.5 holes sit between the keys.
+
+## First power-up
+
+Do this on one board before plugging in anything else.
+
+1. **Leave the `W72 POWER` pads open,** as they arrive. The W72 gets no power yet.
+2. With no USB plugged in, check with a meter that `3V3` and `GND` aren't shorted.
+3. Plug the `PC` port into USB. `3V3` should read 3.2 to 3.4 V.
+4. Hold BOOT while plugging in to load firmware. ST's own loader answers.
+5. If the W72 is fitted, unplug, bridge `W72 POWER` with solder, and plug in again. `1.8V` should read 1.71 to 1.98 V and `1.1V` about 1.0 to 1.15 V. **If either is higher, unplug at once.**
+
+Until step 5 is done, the firmware must keep the W72's lines low or floating. Otherwise they feed power into a chip that is off.
+
+The `W72 DEBUG` and main debug pins are on 2.54 mm holes. The main board's lower edge sits behind the keys, so use the `W72 DEBUG` holes before joining the boards, or solder wires to them.
+
+## W72 wiring, checked against NXP's data sheet
+
+Every supply pin was compared with the [data sheet](https://www.nxp.com/docs/en/data-sheet/MCXW72.pdf), Rev. 5, 28 July 2026.
+
+| W72 pins | Connected to | Limit |
+| --- | --- | --- |
+| 4, 6, 15, 21, 29, 34 | 3.3 V, after `W72 POWER` | 3.63 V, and 3.6 V on pin 34 |
+| 16, 41 (core) | Each other and their capacitors. The chip makes this itself | 1.26 V |
+| 22 (VDD_SYS) | 4.7 uF and its test point only. The chip makes 1.8 V here | 1.98 V |
+| 19, 49 | Ground | |
+| 7, 20, 30 | Open. **Firmware must never start the DC-DC converter** | |
+| 23 (reset) | Main chip pin 40, with 10 kOhm to 3.3 V. **Pull low or let float, never drive high** | |
+| 24 (NMI), 43 (ready), 46 (select) | 10 kOhm to 3.3 V | |
+| 10 (loader) | 4.7 kOhm to ground. Bridge `LOADER` to start NXP's loader | |
+
+The wrong voltage could only come from the 3.3 V supply itself, because the other two are made inside the chip. That is why the power bridge starts open.
+
+**Solder the W72 with hot air or a hot plate,** because its pads are underneath. JLCPCB lists it as C49310187 at US$6.92 but had only 3 on 31 December, so its parts list leaves it off.
+
+## Leaving the permanent locks off
+
+You chose not to burn the one-time locks, which suits a first build: a mistake can be undone. This is what you give up.
+
+| | Main chip, STM32U5A5 | W72 |
+| --- | --- | --- |
+| As it arrives | Anyone holding the box can read it and load their own firmware through the debug pins or BOOT | The same, through its debug pins. It [runs an image even if its signature is wrong](https://www.nxp.com.cn/docs/en/reference-manual/MCXW72SRM.pdf) |
+| Lock you can undo | **Level 1.** Debug can no longer read the flash. [Going back to level 0 erases it](https://www.st.com/resource/en/application_note/an5347-arm-trustzone-features-for-stm32l5-and-stm32u5-series-stmicroelectronics.pdf) | None. [Its life-cycle steps are one-way](https://docs.mcuxpresso.nxp.com/secure/25.12/06_processor_specific_workflow.html) |
+| Permanent lock | Level 2, unless an unlock password was set first | OEM Closed or OEM Locked |
+
+- **Use level 1 on the main chip once a board works.** A thief could still erase it and load fake firmware, but wouldn't get the keys that way. None of our tools sets level 1 yet, so that needs adding and testing on a spare board.
+- **At level 0, [ST uses the same hidden key in every chip](https://www.st.com/resource/en/reference_manual/rm0456-stm32u5-series-armbased-32bit-mcus-stmicroelectronics.pdf).** Our release firmware refuses to store keys then, so testing needs a lab build with throwaway keys.
+- **Don't trust the W72 alone with a key that matters** while it is unlocked. Locking it later may also lose keys made before.
+- **The SE052F isn't affected.** It protects its own keys, whatever the other chips do.
+
+## Pins that differ from rev B
+
+| Use | Main chip pins |
+| --- | --- |
+| W72 | PA5 clock, PB4 in, PB5 out, PA4 select, PB3 ready, PC9 reset (low is reset) |
+| Free | PB2 |
+
+Everything else matches [rev A's pin map](../hsm-board-v5a/README.md#pin-map). The screen is the normal way up again. The W72's ready line idles high through its resistor, so its firmware must pull it low when ready.
+
+## Parts you fit
+
+| Part | Per box |
+| --- | --- |
+| 5-pin MX switches, such as Gateron Milky Yellow | 21 |
+| 1x12 pin row and 1x12 socket, 2.54 mm | 1 each |
+| 1x4 socket, 2.54 mm, 8.5 mm tall, for the screen | 1 |
+| 1.3 inch I2C screen, 4 pins | 1 |
+| Keystone 3034 holder and CR2032 | 1 each |
+| W72, optional | 1 |
+
+**Check the order of the screen's first two pins.** The board expects ground first. For power first, cut the left bridge and join the right one on both sets of pads beside the screen socket.
+
+## Checks
+
+| Check | Result |
+| --- | --- |
+| KiCad circuit check, both boards | 0 errors |
+| KiCad board check, main board | 0 unconnected, 0 spacing errors, circuit and board match. 4 warnings, all printed lines at the USB sockets |
+| KiCad board check, key board | 0 errors, 0 warnings |
+| Keys, in a model of both boards joined | All 20 keys read as their own place, and all 190 pairs read correctly. Three at once can misread |
+| JLCPCB placement preview | Every part it could show sits on its pads the right way round, including the 64 MB flash. The main chip and SE052F can't be shown, so their angles are from rev A |
+
+**Not checked:** anything on a real board, how both boards fit your case, and whether the W72's own security part runs without the 32 MHz crystal, which is left off as on version 4.
+
+## Files
+
+- Main board: [circuit](schematic.pdf), [KiCad project](kicad/)
+- Key board: [circuit](keys/schematic.pdf), [KiCad project](keys/)
+- [Factory files](fab/): board files for both, and the main board's parts lists and placement
+- [3D files for a case](case/)
+- [Scripts](scripts/): `design5c.py` and `keys5c.py` list the parts, nets and positions. `s1.sh`, `s2.sh`, `s3.sh` and `k.sh` run the rest.
