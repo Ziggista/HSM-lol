@@ -28,6 +28,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   lock switch, and **zeroise**: a switch, then APPROVE held for 10 seconds, wipes
   the keys in the main chip, both backup chips and the SE052F (`docs/STM32U5.md`).
   Never run on a real board.
+- **PINs typed on the keys of "Large"**, for all three applets: they never cross
+  USB, and PINs from the computer are refused unless the SO-PIN allows them.
+  OpenSC sees a reader with a PIN pad. Never run on a real board.
+- `mldsa-ca.py set-up`, `new-user-pin`, `change-pin` and `pins-from`.
 - **Debug lights on "Large"** say what is wrong. Two of them show a 2-bit checksum
   of the **build marker**: four bytes in the signed image header, from a private
   file (`HSM_MARKER_FILE`, `docs/STM32U5.md`). An STM32U5 loader built before this
