@@ -5,7 +5,7 @@ Checked 31 December 2026 for the MCXW727A on the rev C board (`hsm-board-v5c`, U
 ## Result
 
 - **Power: the wiring matches NXP's.** The board uses the supply arrangement the data sheet calls LDO mode, and every unused pin is connected as the data sheet asks.
-- **Power: one small part is missing.** The data sheet lists a 0.1 µF capacitor on the chip's 1.8 V output (pin 22) beside the large one. The board has only the 4.7 µF. I'd add it on the next board change.
+- **Power: the one missing part is now fitted.** The data sheet lists a 0.1 µF capacitor on the chip's 1.8 V output (pin 22) beside the large one, and NXP fits one on its own board. Rev C now has it too (`C85`), 1.6 from the pin. Versions 4 and 5a don't have it.
 - **Crystal: nothing to compare yet.** The crystal position is empty on purpose. The guide's crystal advice only matters if one is fitted, and two points of it are not met. See [Crystal](#crystal).
 - **Antenna and radio: not applicable.** The radio pins are left open, which is what the data sheet requires when the radio isn't used. Most of the guide is about the radio and doesn't apply to this board.
 - **Nothing here blocks an order.** One thing should be measured on the first board: the 3.3 V supply when the W72 is switched on. See [Switch-on current](#switch-on-current).
@@ -14,6 +14,7 @@ Checked 31 December 2026 for the MCXW727A on the rev C board (`hsm-board-v5c`, U
 
 - **Guide:** NXP UG10273, MCX W72 Hardware Design Guide, rev 1.1, 10 November 2025. It needs an NXP sign-in and is NXP's copyright, so it isn't in this repository.
 - **Data sheet:** [MCXW72](https://www.nxp.com/docs/en/data-sheet/MCXW72.pdf), Rev. 5, 28 July 2026.
+- **NXP's own board:** FRDM-MCXW72 design files, 91744 rev D, October 2025. They need the same sign-in and aren't in this repository either.
 - **Board:** `hsm-board-v5c/kicad/HSM5c.kicad_pcb` on `main`. Pins, nets and distances were read from the file by script.
 
 ## Power
@@ -50,9 +51,19 @@ The guide's power section (6.1.2, pages 14 and 15) covers only the DC-DC convert
 | Output | Data sheet | Rev C | Match |
 |---|---|---|---|
 | Core, pins 16 and 41 | 3.7 to 10 µF, and 0.1 µF | 4.7 µF + 1 µF + 0.1 µF | Yes |
-| 1.8 V, pin 22 | 1.5 to 10 µF, and 0.1 µF | 4.7 µF only | **0.1 µF missing** |
+| 1.8 V, pin 22 | 1.5 to 10 µF, and 0.1 µF | 4.7 µF + 0.1 µF | Yes, since `C85` was added |
 
-The 0.1 µF figure is given as a typical value with no minimum, so I read it as a recommendation. The 4.7 µF capacitor is 3.4 from the pin, which is longer than I'd like for the only capacitor on a regulator output. A 100 nF part close to pin 22 would settle both points.
+`C85` sits 1.6 from pin 22, and the 4.7 µF is 3.4 away.
+
+**NXP's own board, FRDM-MCXW72.** From its circuit diagram, SPF-91744 rev D, sheets 3 and 4. It runs the chip from the DC-DC converter, unlike rev C, so only some of it compares.
+
+| Supply | NXP's board | Rev C |
+|---|---|---|
+| 1.8 V, pin 22 | 4.7 + 1.5 + 0.1 µF | 4.7 + 0.1 µF |
+| Core, pins 16 and 41 | 4.7 + 0.1 µF at pin 16, 0.1 µF at pin 41 | 4.7 µF at pin 16, 1 + 0.1 µF at pin 41 |
+| Input supplies, pins 4, 6, 15, 21, 29 and 34 | Separate supplies, 0.1 to 10 µF on each | One 3.3 V supply: 10 + 4.7 + 1 µF and four of 0.1 µF around the chip |
+
+NXP has a second 0.1 µF at pin 16. Rev C has only the 4.7 µF there. The data sheet asks for one 0.1 µF on the core supply, and rev C has it at pin 41, so I left this as it is.
 
 **Distance from each supply pin to its nearest capacitor,** centre to centre: 2.2 to 4.2. The longest is pin 34, VDD_RF, which matters only to the radio.
 
@@ -87,6 +98,6 @@ Using the radio later means a new board area copied from NXP's FRDM-MCXW72 desig
 
 ## Not checked
 
-- **NXP's FRDM-MCXW72 schematic and board files.** They are behind NXP's sign-in. They would show whether NXP fits the 0.1 µF on pin 22, and give the exact positions of the ground holes under the chip ([issue 13](https://github.com/Ziggista/HSM-lol/issues/13)).
+- **The radio side of NXP's FRDM-MCXW72 board.** Its circuit diagram and board files were compared only for the supplies above and for the [ground holes](w72-package-drawing.md#ground-holes-under-the-chip).
 - **Anything on a real board:** the supply voltages, the switch-on dip, and whether the chip runs without the crystal.
 - The reference manual's chapter on the power controller.

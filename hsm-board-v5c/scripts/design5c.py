@@ -40,7 +40,7 @@ WV='W72_3V3'; WX,WY=56.0,7.6
 part('U10','HSM:MCXW727','MCXW727AMFTBT','hsm:NXP_SOT619-17_HVQFN48','MCXW727AMFTBT','C49310187',WX,WY,0,{32:'W_XA',33:'W_XB',**{k:WV for k in(4,6,15,21,29,34)},1:'W_MISO',46:'W_CS',48:'W_SCK',47:'W_MOSI',10:'W_BOOT',43:'W_IRQ',23:'W_RST',8:'W_DIO',9:'W_CLK',24:'W_NMI',16:'W_CORE',41:'W_CORE',22:'W_SYS',19:G,49:G})
 w=lambda ref,val,dx,dy,rot,n: c(ref,val,round(WX+dx,2),round(WY+dy,2),rot,n)
 w('C20','100nF',-7.1,2.1,180,WV); w('C21','100nF',-7.1,.3,180,WV); w('C22','4.7uF',-1.9,-6.1,270,WV); w('C23','1uF',2.9,-6.1,270,WV); w('C24','100nF',7.5,-1.3,0,WV); w('C25','100nF',7.5,3.9,0,WV)
-w('C26','4.7uF',-.5,-6.1,270,'W_CORE'); w('C27','1uF',.9,6.1,90,'W_CORE'); w('C28','100nF',-.5,6.1,90,'W_CORE'); w('C29','4.7uF',4.4,-6.1,270,'W_SYS')
+w('C26','4.7uF',-.5,-6.1,270,'W_CORE'); w('C27','1uF',.9,6.1,90,'W_CORE'); w('C28','100nF',-.5,6.1,90,'W_CORE'); w('C29','4.7uF',4.4,-6.1,270,'W_SYS'); w('C85','100nF',1.8,-5.58,270,'W_SYS')
 c('C30','10uF',67.0,12.6,0,WV); c('C31','100nF',67.2,6.0,0,'W_RST')
 r('R91','10k',67.2,1.6,0,WV,'W_NMI'); r('R92','4.7k',44.5,5.1,0,'W_BOOT',G); r('R93','10k',63.5,13.2,0,WV,'W_IRQ'); r('R94','10k',44.5,10.4,0,WV,'W_CS'); r('R95','10k',67.2,4.2,0,WV,'W_RST')
 # switch 6 turns the W72 on through Q1, because the switch itself is only rated for 25 mA. C84 slows it, so the W72's capacitors don't pull 3.3 V down

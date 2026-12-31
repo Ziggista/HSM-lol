@@ -1,6 +1,6 @@
 """Ground area under the W72, copied from NXP's FRDM-MCXW72 board (UG10273 rev 1.1, page 13, figure 9): 12 holes between 20 paste openings.
 Runs in the KiCad 9 container after gen5c_pcb.py: python3 w72_ground5c.py <board> <NXP_SOT619-17_HVQFN48.kicad_mod>
-Positions were measured from the figure, using the 0.5 mm pin pitch as the ruler, so they are good to about 0.05 mm. The guide gives the 0.25 mm drill on page 4."""
+Positions were measured from the figure, using the 0.5 mm pin pitch as the ruler. NXP's design files (91744 rev D) later put every hole within 0.03 mm and every paste opening within 0.06 mm of these. The guide gives the 0.25 mm drill on page 4."""
 import sys,math,re,uuid,pcbnew
 mm=pcbnew.FromMM; X=lambda x,y:pcbnew.VECTOR2I(mm(x),mm(y))
 HX,HY=(-1.35,0,1.35),(-1.665,-.555,.555,1.665)          # holes
