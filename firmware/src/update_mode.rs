@@ -18,8 +18,14 @@ pub fn requested() -> bool {
     REQUESTED.load(Ordering::SeqCst)
 }
 
+/// As below, on another chip.
+#[cfg(port)]
+pub fn enter() -> ! {
+    crate::port::chip().update_mode()
+}
+
 /// Wipe all RAM and restart into BOOTSEL.  Core0 only.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 pub fn enter() -> ! {
     use embassy_rp::pac;
     /// REBOOT_TYPE_BOOTSEL | NO_RETURN_ON_SUCCESS (datasheet 5.4.8.24).

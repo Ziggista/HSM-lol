@@ -47,7 +47,8 @@ compatibility, which bounds what one device can usefully hold.
 | Waveshare RP2350-Geek, SD-card build | 16MB | microSD card | 251 | ST7789 LCD | `rp2350_geek_sdcard` |
 | Waveshare RP2350-LCD-1.47-B | 16MB | ~7.8 MB internal | 251 | ST7789V3 LCD, WS2812B LED | `waveshare_rp2350_lcd_16m` |
 | Waveshare RP2350-LCD-1.47-B, SD-card build | 16MB | microSD card | 251 | ST7789V3 LCD, WS2812B LED | `waveshare_rp2350_lcd_sdcard` |
-| Custom RP2354A board, version 3 | 2MB in package | 1,020 KB, three copies | 24 with certificates | Green and red LED | `rp2354a_raid` |
+| Custom RP2354A board, version 3 | 2MB in package | 1,020 KB, three copies | 24 to 53 with certificates, [by modules](docs/MODULES.md) | Green and red LED | `rp2354a_raid` |
+| Custom STM32U5A5 board, version 5 (not yet run on a chip, [docs/STM32U5.md](docs/STM32U5.md)) | 4MB in chip | 1,020 KB, three copies | 24 to 53 with certificates, [by modules](docs/MODULES.md) | Green and red LED | `stm32u5a5`, built in `stm32u5/` |
 
 The custom board adds three things to the main chip, and none has run on real
 hardware yet:
@@ -181,6 +182,8 @@ See [BUILDING.md](BUILDING.md) for the full reference.
 - `rp2354a_raid` — the same with two M95P08 chips, an SE052F and an APPROVE button (implies `rp2354a_2m`, `mirror`, `approve-button` and `secure-chip`)
 
 ### Optional capabilities
+[docs/MODULES.md](docs/MODULES.md) says how to choose, and has a web picker with ready-made images for the two custom boards.
+
 - `mldsa` — ML-DSA-65 keys, and DKEK shares encrypted for each holder (`tools/python/mldsa-ca.py`)
   - `pkcs11/` — PKCS#11 driver, so that OpenSSL, OpenBao and other software can use these keys ([driver](pkcs11/README.md), [running an issuing CA](docs/ISSUING_CA.md))
 - `approved-mode` — leave out or refuse what is not NIST-approved ([docs/APPROVED_MODE.md](docs/APPROVED_MODE.md))

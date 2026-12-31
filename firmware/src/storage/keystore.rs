@@ -111,6 +111,14 @@ pub trait KeyStore {
     /// Uses `&mut dyn FnMut` instead of `impl FnMut` for dyn-compatibility.
     fn for_each_key(&self, f: &mut dyn FnMut(KeyId));
 
+    /// Whether anything of `owner` is stored.  Unlike the listing above,
+    /// this also works in a store that commands see while they run.
+    fn holds_any(&self, owner: AppletId) -> bool {
+        let mut found = false;
+        self.for_each_key(&mut |k| found |= k.applet_byte() == owner as u8);
+        found
+    }
+
     /// The credential retry-counter store (see `storage::retry_counter`),
     /// or `None` if this store has none.  Without one every credential
     /// check fails closed (6581) and credentials load blocked.

@@ -1259,6 +1259,7 @@ RESPONSE (`61xx`); no response exceeds 4084 bytes.
 | `0x4A` | IMPORT_REVOCATION | none | `revocation(121) [‖ certificate(187)]` | `01` added / `00` marked revoked |
 | `0x50` | RSA_POOL_STATUS | none | — | 43 bytes, see "RSA key pool" |
 | `0x51` | RSA_POOL_CONFIG | SO-PIN | 8 bytes, see "RSA key pool" | the new status |
+| `0x6B` | MODULES | none | — | version `01`, then a code and flags for each module ([MODULES.md](MODULES.md)) |
 | `0x4E` | FORMAT_STORE | SO-PIN (see below) | `FORMAT-STORE-V2` | — |
 | `0x4F` | OPEN_DEGRADED | SO-PIN | `OPEN-DEGRADED` | — |
 | `0x52` | STORE_STATUS | none | — | 26 bytes, see "Storage V2 store commands" |

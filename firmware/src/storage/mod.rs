@@ -33,28 +33,34 @@ pub use keystore::NullKeyStore;
 
 // The following sub-modules use embassy-rp / embassy-time / defmt and can
 // only compile for ARM bare-metal targets.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 pub mod board_chips;
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 pub mod flash_chip;
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 pub mod integrity;
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 pub mod sdcard;
 
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 pub use board_chips::BoardChip;
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 pub use board_chips::{BoardKeyStore, BoardStoreChip};
 
 /// The retry-counter log on internal flash, as every board uses it.
-#[cfg(all(target_arch = "arm", not(feature = "mirror")))]
+#[cfg(all(rp, not(feature = "mirror")))]
 pub type BoardCounterLog = retry_counter::CounterLog<flash_chip::QmiCounterFlash>;
 /// The same on a mirrored board: two copies.
-#[cfg(all(target_arch = "arm", feature = "mirror"))]
+#[cfg(all(rp, feature = "mirror"))]
 pub type BoardCounterLog =
     retry_counter::CounterLog<twin_log::TwinLog<flash_chip::QmiLogCopyA, flash_chip::QmiLogCopyB>>;
 
+/// The same store on another chip (`crate::port`).
+#[cfg(all(port, feature = "rsa"))]
+pub use crate::port::run::BoardPoolRegion;
+#[cfg(port)]
+pub use crate::port::run::{BoardCounterLog, BoardKeyStore, BoardStoreChip};
+
 /// The RSA key pool region on internal flash, as every board uses it.
-#[cfg(all(target_arch = "arm", feature = "rsa"))]
+#[cfg(all(rp, feature = "rsa"))]
 pub type BoardPoolRegion = rsa_pool::PoolRegion<flash_chip::QmiPoolFlash>;

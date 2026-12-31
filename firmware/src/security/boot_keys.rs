@@ -127,7 +127,7 @@ pub fn signer(read: impl Fn(u32) -> Option<u32>) -> Option<[u8; 32]> {
     None
 }
 
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 mod device {
     use super::*;
     use embassy_rp::otp::{read_ecc_word, read_raw_word, write_raw_word};
@@ -198,15 +198,15 @@ pub enum Refused {
     Fuses,
 }
 
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 pub use device::{retire, state};
 
 /// Host builds have no fuses.
-#[cfg(not(target_arch = "arm"))]
+#[cfg(not(rp))]
 pub fn state() -> Option<State> {
     None
 }
-#[cfg(not(target_arch = "arm"))]
+#[cfg(not(rp))]
 pub fn retire(_slot: usize, _fingerprint: &[u8]) -> Result<State, Refused> {
     Err(Refused::Fuses)
 }

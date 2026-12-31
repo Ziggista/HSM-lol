@@ -50,10 +50,7 @@ const OPENPGP_AID_TEMPLATE: [u8; 16] = [
 /// like the same card.
 pub fn openpgp_aid() -> [u8; 16] {
     use sha2::{Digest, Sha256};
-    #[cfg(target_arch = "arm")]
-    let chip_id = embassy_rp::otp::get_chipid().unwrap_or(0);
-    #[cfg(not(target_arch = "arm"))]
-    let chip_id = 0u64;
+    let chip_id = crate::security::device::chip_id();
     let mut h = Sha256::new();
     h.update(b"pico2hsm-openpgp-serial");
     h.update(chip_id.to_be_bytes());
@@ -889,6 +886,121 @@ impl HsmProtocol for OpenPgp {
 
     fn protocol_name(&self) -> &'static str {
         "OpenPGP"
+    }
+}
+
+/// Build the FCI returned on SELECT OpenPGP AID and reset security state.
+///
+/// Structure per OpenPGP Card 3.4:
+/// ```text
+/// 6F xx
+///   84 10 <full 16-byte AID>
+///   A5 xx
+///     9F6E 04 03 04 00 00   — version 3.4
+/// ```
+fn build_openpgp_fci(openpgp: &mut OpenPgp) -> ApduResponse {
+    openpgp.state.reset_security_state();
+
+    let aid = &openpgp_aid();
+    let version: &[u8] = &[0x03, 0x04, 0x00, 0x00];
+
+    let a5_inner_len: u8 = 2 + 1 + version.len() as u8;
+    let outer_len: u8 = (2 + aid.len() as u8) + (2 + a5_inner_len);
+
+    let mut fci: Vec<u8, 48> = Vec::new();
+    let _ = fci.push(0x6F);
+    let _ = fci.push(outer_len);
+
+    let _ = fci.push(0x84);
+    let _ = fci.push(aid.len() as u8);
+    let _ = fci.extend_from_slice(aid);
+
+    let _ = fci.push(0xA5);
+    let _ = fci.push(a5_inner_len);
+    let _ = fci.push(0x9F);
+    let _ = fci.push(0x6E);
+    let _ = fci.push(version.len() as u8);
+    let _ = fci.extend_from_slice(version);
+
+    ApduResponse::ok(&fci)
+}
+
+impl super::applets::Applet for OpenPgp {
+    fn kind(&self) -> pico2hsm_core::op::Applet {
+        pico2hsm_core::op::Applet::Pgp
+    }
+    fn is_aid(&self, aid: &[u8]) -> bool {
+        self.handles_aid(aid)
+    }
+    fn select(&mut self) -> ApduResponse {
+        build_openpgp_fci(self)
+    }
+    fn apdu(&mut self, raw: &[u8]) -> Vec<u8, 4098> {
+        self.process_apdu(raw)
+    }
+    fn apdu_with_store(
+        &mut self,
+        raw: &[u8],
+        store: &mut dyn crate::storage::KeyStore,
+    ) -> Vec<u8, 4098> {
+        self.process_apdu_with_store(raw, store)
+    }
+    fn load(&mut self, store: &mut dyn crate::storage::KeyStore) {
+        self.load_from_store(store);
+    }
+    fn end_session(&mut self) {
+        self.state.pw1_verified_sign = false;
+        self.state.pw1_verified_other = false;
+        self.state.pw3_verified = false;
+    }
+    fn op_subject(&self, op: pico2hsm_core::op::OpCode, _: &ApduCommand<'_>) -> (u8, u8) {
+        use crate::display_snapshot::algo;
+        use pico2hsm_core::op::OpCode;
+        let st = &self.state;
+        let (slot, kt) = match op {
+            OpCode::Sign => (0x90, st.sig_key_type),
+            OpCode::Decipher => (0x91, st.dec_key_type),
+            OpCode::Auth => (0x92, st.auth_key_type),
+            _ => return (algo::NONE, 0),
+        };
+        let algo = kt.map_or(algo::NONE, |k| {
+            crate::apdu::dispatcher::display_algo_of_key_type(k as u8)
+        });
+        (algo, slot)
+    }
+    fn oneshot(&self) -> u8 {
+        if self.state.pw1_verified_sign && self.state.pw1_status == 0 {
+            crate::display_snapshot::oneshot::PGP_SIG_SINGLE
+        } else {
+            0
+        }
+    }
+    fn shown(&self) -> super::applets::Shown {
+        use crate::display_snapshot::{auth, blocked};
+        let pgp = &self.state;
+        let mut a = 0;
+        if pgp.pw1_verified_sign {
+            a |= auth::PGP_PW1_81;
+        }
+        if pgp.pw1_verified_other {
+            a |= auth::PGP_PW1_82;
+        }
+        if pgp.pw3_verified {
+            a |= auth::PGP_PW3;
+        }
+        super::applets::Shown {
+            auth: a,
+            blocked: if pgp.pw1_retries == 0 {
+                blocked::PGP
+            } else {
+                0
+            },
+            tries: (pgp.pw1_retries, PW1_MAX_RETRIES.max(pgp.pw1_retries)),
+            keys: [pgp.sig_key_type, pgp.dec_key_type, pgp.auth_key_type]
+                .iter()
+                .filter(|k| k.is_some())
+                .count(),
+        }
     }
 }
 

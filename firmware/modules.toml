@@ -1,0 +1,157 @@
+# The optional parts of the firmware: one list for people, the build
+# (tools/modules.py), the web picker and the tests.  firmware/src/modules.rs
+# holds the same codes for the board itself; `tools/modules.py check`
+# compares the two with Cargo.toml.
+#
+# Adding a module: docs/MODULES.md.
+
+format = 1
+
+# ── Modules ──────────────────────────────────────────────────────────────────
+#
+# id        what tools and links call it; never reuse or rename one
+# code      its number in the board's own report (EXTRAS 6B)
+# feature   the Cargo feature
+# always    can't be left out; `why` says why
+# needs     other modules it needs
+# clashes   modules it can't be built with
+# lose      what an owner gives up without it
+
+[[module]]
+id = "mldsa"
+code = 0x01
+feature = "mldsa"
+name = "ML-DSA-65"
+group = "Keys"
+about = "Post-quantum certificate keys, and splitting a backup into shares (2 of 3, for example)."
+always = true
+why = "The firmware checks itself with ML-DSA at every start, and the secure chip's code uses it too."
+
+[[module]]
+id = "rsa"
+code = 0x02
+feature = "rsa"
+name = "RSA"
+group = "Keys"
+about = "RSA keys of 2048, 3072 and 4096 bits, with a stock of ready-made ones, because making one is slow."
+lose = "No RSA keys or RSA certificates. ECDSA and ML-DSA keys still work."
+
+[[module]]
+id = "piv"
+code = 0x03
+feature = "applet-piv"
+name = "PIV smart card"
+group = "Cards"
+about = "Sign in to computers and VPNs, as with a YubiKey's PIV slots."
+note = "PIV keys are not guarded by the secure chip."
+lose = "The board can't be used as a PIV login card."
+
+[[module]]
+id = "openpgp"
+code = 0x04
+feature = "applet-openpgp"
+name = "OpenPGP card"
+group = "Cards"
+about = "Sign and decrypt mail, sign Git commits and log in over SSH with GnuPG."
+note = "OpenPGP keys are not guarded by the secure chip."
+lose = "GnuPG won't see the board as a card."
+
+[[module]]
+id = "curve25519"
+code = 0x05
+feature = "applet-openpgp-curve25519"
+name = "Ed25519 and X25519"
+group = "Cards"
+about = "The modern curves for OpenPGP. Without this, OpenPGP has the NIST curves only."
+needs = ["openpgp"]
+clashes = ["approved"]
+lose = "No Ed25519 or X25519 keys in OpenPGP."
+
+[[module]]
+id = "approved"
+code = 0x10
+feature = "approved-mode"
+name = "Approved algorithms only"
+group = "Policy"
+about = "Leaves out or refuses what NIST has not approved: secp256k1, SHA-1 signatures, RSA decryption, 3DES and more."
+clashes = ["curve25519"]
+restricts = true
+lose = "Algorithms that NIST has not approved stay available."
+
+# ── Boards ───────────────────────────────────────────────────────────────────
+
+[[board]]
+id = "v3"
+name = "Board version 3"
+chip = "RP2354A"
+feature = "rp2354a_raid"
+layout = "rp2354a_2m"
+
+# `bench` and `release`: how to load each kind, for the picker and the README
+# in each download.  {want} is this image's choice of modules.
+
+[board.bench]
+steps = [
+  "Hold `USBDEV1` (the boot button) while you plug the board into USB. A drive called RP2350 appears.",
+  "New board only: copy `1-flash-layout.uf2` to the drive. When the drive has gone, unplug the board and do the first step again.",
+  "Copy `2-firmware.uf2` to the drive. The board restarts with the new firmware.",
+  "Check it: `python3 tools/python/mldsa-ca.py modules`",
+]
+
+[board.release]
+steps = [
+  "Lock a new board first, with its own signing keys: docs/PROVISIONING.md. That burns fuses and can't be undone.",
+  "On a board in use, see whether every stored key stays in reach: `python3 tools/python/mldsa-ca.py modules --want {want}`",
+  "Unpack the ZIP and sign it on an offline computer: `tools/sign-release.py sign --release FOLDER --board board.json --key key0.pem --out signed`",
+  "Restart the board as a USB boot device: `python3 tools/python/mldsa-ca.py update-mode`. It asks for the SO-PIN and a press of APPROVE.",
+  "Load it: `picotool load -x signed/pico2hsm-NAME-key0.uf2`",
+]
+
+[[board]]
+id = "v5"
+name = "Board version 5"
+chip = "STM32U5A5"
+feature = "stm32u5a5"
+layout = "stm32u5a5"
+
+[board.bench]
+steps = [
+  "New chip only: switch TrustZone on in STM32CubeProgrammer (option byte `TZEN=1`). A full erase takes it back.",
+  "Hold `BOOT` while you plug the board into USB, and connect with STM32CubeProgrammer over USB.",
+  "Write `firmware.bin` to address `0x08000000`, then unplug the board and plug it in again. The file also replaces the loader.",
+  "Check it: `python3 tools/python/mldsa-ca.py modules`",
+]
+
+[board.release]
+steps = [
+  "Lock a new chip first, with a loader built for your own key: docs/STM32U5.md. The last step of that can't be undone.",
+  "On a board in use, see whether every stored key stays in reach: `python3 tools/python/mldsa-ca.py modules --want {want}`",
+  "Unpack the ZIP and sign it on an offline computer: `python3 stm32u5/image.py make hsm-u5.elf hsm.bin --key KEY.pem --security 1 --release {version}`",
+  "Send `hsm.bin` as update commands (`python3 stm32u5/image.py split hsm.bin` prints them). They need the SO-PIN and a press of APPROVE. There is no ready-made tool to send them yet.",
+]
+
+# ── Presets ──────────────────────────────────────────────────────────────────
+
+[[preset]]
+id = "ca"
+name = "Certificate authority"
+about = "Root and issuing CA keys: ML-DSA, ECDSA and RSA."
+modules = ["rsa"]
+
+[[preset]]
+id = "ca-pqc"
+name = "Certificate authority without RSA"
+about = "ML-DSA and ECDSA keys only: the smallest firmware, with the least code to trust."
+modules = []
+
+[[preset]]
+id = "ca-card"
+name = "CA and login card"
+about = "Certificate authority plus a PIV smart card."
+modules = ["rsa", "piv"]
+
+[[preset]]
+id = "everything"
+name = "Everything"
+about = "All keys and both cards. The least room for CA keys."
+modules = ["rsa", "piv", "openpgp", "curve25519"]

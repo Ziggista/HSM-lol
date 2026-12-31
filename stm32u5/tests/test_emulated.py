@@ -1,0 +1,337 @@
+"""The version 5 firmware on an emulated Cortex-M33 (stm32u5/emu).
+
+    cd stm32u5 && cargo build --release -p emu
+    python3 ../tools/sign-firmware.py target/thumbv8m.main-none-eabihf/release/emu
+    python3 -m pytest tests
+
+Needs qemu-system-arm and `cryptography` 47+.  What this can't show is in
+docs/STM32U5.md: USB, the chip's own registers and the secure chip.
+"""
+import hashlib
+import os
+import struct
+
+import pytest
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec, mldsa, padding, rsa
+from cryptography.hazmat.primitives.asymmetric.utils import Prehashed
+
+import image
+from device import PIN, SO_PIN, Dead, Device
+
+MLDSA, P256, P384, K256, RSA2048 = 0xD5, 0x13, 0x15, 0x19, 0x05
+CURVES = {P256: ec.SECP256R1(), P384: ec.SECP384R1(), K256: ec.SECP256K1()}
+
+
+def ready(**k):
+    d = Device(**k)
+    d.select()
+    d.initialize()
+    assert d.login() == 0x9000
+    d.button(1)
+    return d
+
+
+def back(d):
+    """After a restart: what a user does."""
+    d.select()
+    assert d.login() == 0x9000
+    d.button(1)
+
+
+def find(tlv, tag):
+    """The value of a one- or two-byte tag anywhere in a nested TLV."""
+    i = 0
+    while i < len(tlv):
+        n = 2 if tlv[i] & 0x1F == 0x1F else 1
+        t, i = tlv[i : i + n], i + n
+        size = tlv[i]
+        i += 1
+        if size > 0x80:
+            k = size - 0x80
+            size, i = int.from_bytes(tlv[i : i + k], "big"), i + k
+        v = tlv[i : i + size]
+        if t == tag:
+            return v
+        if t[0] & 0x20:
+            got = find(v, tag)
+            if got is not None:
+                return got
+        i += size
+    return None
+
+
+def generate(d, key, algorithm):
+    r = d.ok(0x00, 0x46, key, 0, bytes([0x5F, 0x29, 1, algorithm]))
+    if algorithm == MLDSA:
+        return mldsa.MLDSA65PublicKey.from_public_bytes(r[-1952:])
+    inner = find(r, b"\x7f\x49")
+    if algorithm == RSA2048:
+        num = lambda t: int.from_bytes(find(inner, t), "big")
+        return rsa.RSAPublicNumbers(num(b"\x82"), num(b"\x81")).public_key()
+    return ec.EllipticCurvePublicKey.from_encoded_point(CURVES[algorithm], find(inner, b"\x86"))
+
+
+def check(d, key, algorithm, public):
+    """Sign something new and check it here."""
+    message = os.urandom(100)
+    if algorithm == MLDSA:
+        public.verify(d.ok(0x80, 0x68, key, MLDSA, message), message)
+    elif algorithm == RSA2048:
+        sig = d.ok(0x80, 0x68, key, 0x33, message)
+        public.verify(sig, message, padding.PKCS1v15(), hashes.SHA256())
+    else:
+        digest = hashlib.sha256(message).digest()
+        if algorithm == P384:
+            digest = hashlib.sha384(message).digest()
+        sig = d.ok(0x80, 0x68, key, algorithm, digest)
+        public.verify(sig, digest, ec.ECDSA(Prehashed(hashes.SHA384() if algorithm == P384 else hashes.SHA256())))
+
+
+def clean(d):
+    """No flash rule was broken."""
+    assert d.info()["refused"] == 0
+
+
+# The modules of this build, as tools/modules.py names them; all if not set.
+MODULES = os.environ.get("HSM_MODULES", "rsa").split("+")
+
+
+@pytest.mark.parametrize("algorithm", [MLDSA, P256, P384, K256, RSA2048])
+def test_keys_sign_and_survive_a_restart(algorithm):
+    if (algorithm == RSA2048 and "rsa" not in MODULES) or (algorithm == K256 and "approved" in MODULES):
+        pytest.skip("not in this build; test_modules.py checks that it is refused")
+    with ready() as d:
+        public = generate(d, 1, algorithm)
+        check(d, 1, algorithm, public)
+        d.restart()
+        d.select()
+        assert d.send(0x80, 0x68, 1, algorithm, bytes(32))[1] == 0x6982, "no PIN yet"
+        back(d)
+        check(d, 1, algorithm, public)
+        clean(d)
+
+
+def test_self_tests_pass_and_the_image_is_signed():
+    with Device() as d:
+        d.select()
+        r = d.ok(0x80, 0x54, 0x64, 0)
+        assert (r[0], r[1], r[3]) == (1, 1, 1)
+
+
+def test_a_session_ends_with_the_plug():
+    with ready() as d:
+        generate(d, 1, P256)
+        d.replug()
+        d.select()
+        assert d.send(0x80, 0x68, 1, P256, bytes(32))[1] == 0x6982
+
+
+def test_a_restart_loses_the_command_it_interrupts():
+    """Background writes can meet a power cut while a command comes in."""
+    with ready() as d:
+        d.p.stdin.write(b"R\0\0" + b"\0\0")  # the end of some command
+        d.wait_up()
+        d.select()
+
+
+def test_nothing_is_signed_without_the_button():
+    with ready() as d:
+        public = generate(d, 1, P256)
+        d.button(0)
+        assert d.send(0x80, 0x68, 1, P256, bytes(32))[1] == 0x6600
+        d.button(1)
+        check(d, 1, P256, public)
+
+
+def tries(d):
+    sw = d.send(0x00, 0x20, 0, 0x81)[1]
+    return 0 if sw == 0x6983 else sw & 0xF if sw & 0xFFF0 == 0x63C0 else sw
+
+
+def wrong(d):
+    return d.send(0x00, 0x20, 0, 0x81, b"000000")[1]
+
+
+def test_wrong_pins_are_counted_across_restarts():
+    with ready() as d:
+        d.restart()
+        d.select()
+        for left in (2, 1, 0):
+            assert wrong(d) in (0x63C0 | left, 0x6983)
+            d.restart()
+            d.select()
+            assert tries(d) == left
+        assert d.login() == 0x6983, "blocked, also for the right one"
+        clean(d)
+
+
+def test_a_power_cut_never_gives_a_pin_try_back():
+    with ready() as d:
+        cuts = 0
+        for n in range(1, 40):
+            d.restart()
+            back(d)  # three tries again
+            d.replug()
+            d.select()
+            d.cut_after(n)
+            try:
+                sw = wrong(d)
+                d.restart()
+                d.select()
+                # It has answered, so that try is gone for good.
+                assert sw == 0x63C2 and tries(d) == 2, n
+                break
+            except Dead:
+                cuts += 1
+                d.select()
+                assert tries(d) in (2, 3), n
+        assert cuts, "no write was cut"
+        clean(d)
+
+
+@pytest.mark.parametrize("part", range(4))
+def test_a_power_cut_while_making_a_key_loses_nothing_else(part):
+    """Cut in the middle of the 1st, 2nd, ... write of making a key."""
+    with ready() as d:
+        old = generate(d, 1, P256)
+        finished = 0
+        for n in range(1 + part, 400, 4):
+            d.cut_after(n)
+            try:
+                generate(d, 2, P384)
+                finished += 1
+                d.cut_after(0)
+            except Dead:
+                assert finished == 0
+            else:
+                if finished == 2:
+                    break
+            if finished:
+                continue
+            back(d)
+            check(d, 1, P256, old)
+        assert finished == 2
+        clean(d)
+
+
+@pytest.mark.parametrize("copy", [0, 1, 2])
+def test_one_lost_copy_costs_nothing(copy):
+    with ready() as d:
+        keys = {k: generate(d, k, a) for k, a in ((1, MLDSA), (2, P256))}
+        d.ask(b"D", bytes([copy]))
+        d.restart()
+        back(d)
+        check(d, 1, MLDSA, keys[1])
+        check(d, 2, P256, keys[2])
+        d.ok(0x80, 0x54, 0x48, 1)
+        # Now another one: only a repaired store survives that.
+        d.ask(b"D", bytes([(copy + 1) % 3]))
+        d.restart()
+        back(d)
+        check(d, 1, MLDSA, keys[1])
+        check(d, 2, P256, keys[2])
+
+
+def test_a_key_moves_to_a_second_board_with_two_of_three_shares():
+    with ready(number=1) as a, ready(number=2) as b:
+        assert a.login(so=True) == 0x9000
+        a.ok(0x80, 0x54, 0x61, 0, bytes([2, 3]))
+        if "approved" in MODULES:
+            # Only sealed for a holder there (docs/APPROVED_MODE.md).
+            assert a.send(0x80, 0x54, 0x62, 1)[1] == 0x6985
+            return
+        shares = [a.ok(0x80, 0x54, 0x62, x) for x in (1, 2, 3)]
+        public = generate(a, 1, MLDSA)
+        blob = a.ok(0x80, 0x72, 1, 0x92)
+        assert b.login(so=True) == 0x9000
+        assert b.ok(0x80, 0x54, 0x63, 0, shares[2])[0] == 1
+        assert b.ok(0x80, 0x54, 0x63, 0, shares[0])[0] == 0
+        b.ok(0x80, 0x74, 1, 0x93, blob)
+        check(b, 1, MLDSA, public)
+
+
+# ─── Firmware updates ────────────────────────────────────────────────────────
+
+
+def some_image(security, key, size=20_000):
+    flat = bytearray(os.urandom(size))
+    return image.seal(flat, key, security, 0x020300)
+
+
+@pytest.fixture(scope="module")
+def keys():
+    """The test key, whose private half is not in the repository."""
+    path = os.environ.get("U5_BOOT_KEY", "/mnt/project-files/keys-test-only/u5-boot-key0.pem")
+    if not os.path.exists(path):
+        pytest.skip("U5_BOOT_KEY not set")
+    return image.load_key(path), ec.generate_private_key(ec.SECP256R1())
+
+
+def update(d, img, dropped=None):
+    """Send it; the last command restarts the board."""
+    for i, apdu in enumerate(image.pieces(img)):
+        if i != dropped:
+            _, sw = d.raw(apdu)
+            if sw != 0x9000:
+                return sw
+    d.version = d.wait_up()
+    d.select()
+    return 0x9000
+
+
+def officer(d):
+    assert d.login(so=True) == 0x9000
+    d.button(1)
+
+
+def test_an_update_is_installed_and_never_undone(keys):
+    good, foreign = keys
+    with ready() as d:
+        public = generate(d, 1, P256)
+        first = next(image.pieces(some_image(3, good)))
+        assert d.raw(first)[1] == 0x6982, "the user PIN is not enough"
+        officer(d)
+        assert update(d, some_image(3, good)) == 0x9000 and d.version == 3
+        # The loader refuses these by itself, whatever the firmware took in.
+        for img in (some_image(9, foreign), some_image(2, good)):
+            officer(d)
+            assert update(d, img) == 0x9000 and d.version == 3
+        officer(d)
+        assert update(d, some_image(4, good)) == 0x9000 and d.version == 4
+        # The key store is where it was.
+        back(d)
+        check(d, 1, P256, public)
+        clean(d)
+
+
+def test_a_damaged_or_partial_update_is_refused(keys):
+    with ready() as d:
+        officer(d)
+        img = some_image(3, keys[0])
+        assert update(d, img, dropped=5) == 0x6A80, "a piece is missing"
+        bad = bytearray(img)
+        bad[9_000] ^= 1
+        assert update(d, bytes(bad)) == 0x6A80, "the hash"
+        d.restart()
+        assert d.version == 0
+
+
+def test_a_power_cut_during_an_install_only_delays_it(keys):
+    with ready() as d:
+        officer(d)
+        update(d, some_image(3, keys[0]))
+        for n in (1, 50, 103, 104, 700, 1354, 1356):
+            officer(d)
+            img = some_image(4 + n, keys[0])
+            for i, apdu in enumerate(image.pieces(img)):
+                if apdu[3] == 3:
+                    # finish: 16 quad-words for the header, then the restart
+                    d.cut_after(16 + n)
+                _, sw = d.raw(apdu)
+                assert sw == 0x9000
+            d.version = d.wait_up()
+            assert d.version == 4 + n, n
+            d.select()
+        clean(d)

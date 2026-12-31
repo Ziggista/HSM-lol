@@ -6,6 +6,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Modules.** `firmware/modules.toml` lists the optional parts;
+  `tools/modules.py` builds and tests every combination for the two custom
+  boards, and `picker/` is a web page to choose and download one
+  (`docs/MODULES.md`). EXTRAS `6B` and `mldsa-ca.py modules` say what a board
+  has, and warn before an update that puts stored keys out of reach.
+
+### Changed
+
+- **More SC-HSM keys without PIV or OpenPGP.** The key cap counts only the
+  applets in the build: up to 53 instead of 24 on the 2 MB boards, 138
+  instead of 109 on 4 MB. Builds with both keep their cap. Moving to a build
+  with a lower cap keeps every stored key in reach.
+- PIV and OpenPGP sit behind one interface (`protocol/applets.rs`).
+- The version 5 firmware builds without `rsa`; a locked-chip build now names
+  its modules (`--no-default-features --features all-modules`).
+
+### Fixed
+
+- `tools/sign-firmware.py` handles an ELF whose segments leave an address gap
+  but no room for it in the file.
+
 ## [2.3.0] - 2026-11-05
 
 Maintenance and hardening release. No flash layout, partition table or

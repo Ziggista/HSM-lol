@@ -1,0 +1,23 @@
+[package]
+name = "pico2hsm-u5boot"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "STM32U5 first-stage check: flash map, image format, install and rollback logic"
+
+[features]
+# Flash that enforces the chip's rules and can lose power, for tests.
+model = []
+
+[dependencies]
+sha2 = { version = "0.10", default-features = false }
+p256 = { version = "0.14", default-features = false, features = ["ecdsa", "arithmetic"] }
+
+[dev-dependencies]
+pico2hsm-u5boot = { path = ".", features = ["model"] }
+
+[lints]
+workspace = true

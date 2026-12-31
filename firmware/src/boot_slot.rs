@@ -44,7 +44,7 @@ impl BootInfo {
 }
 
 /// Ask the bootrom about this boot.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 pub fn boot_info() -> Option<BootInfo> {
     let mut words = [0u32; 5];
     // SAFETY: the buffer is `words.len()` words long.
@@ -55,7 +55,7 @@ pub fn boot_info() -> Option<BootInfo> {
 }
 
 /// Boot (core0): note whether this image still has to be bought.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 pub fn init() -> Option<BootInfo> {
     let info = boot_info();
     let pending = info.is_some_and(|i| i.tbyb & FLAG_BUY_PENDING != 0);
@@ -132,7 +132,7 @@ pub fn check_layout(words: &[u32]) -> Layout {
 }
 
 /// Read the loaded partition table and check it (boot, core0).
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 pub fn read_layout() -> Layout {
     let mut words = [0u32; 40];
     // SAFETY: the buffer is `words.len()` words long.
@@ -155,7 +155,7 @@ pub fn buy_pending() -> bool {
 /// write: core1 paused, interrupts off, no flash DMA or XIP stream active.
 /// Returns `false` only if a buy was attempted and the ROM refused it (the
 /// trial then stands, and the next boot goes back to the other slot).
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 pub fn buy_if_pending() -> bool {
     if !BUY_PENDING.swap(false, Ordering::SeqCst) {
         return true;

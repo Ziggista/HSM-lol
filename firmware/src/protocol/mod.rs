@@ -8,6 +8,7 @@
 //! - `piv`      — NIST SP 800-73-4 PIV (a stub without `applet-piv`)
 //! - `openpgp`  — OpenPGP Card 3.4 (compiled only with `applet-openpgp`)
 
+pub mod applets;
 #[cfg(feature = "applet-openpgp")]
 pub mod openpgp;
 pub mod piv;

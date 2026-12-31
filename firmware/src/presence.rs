@@ -12,7 +12,10 @@
 //! Button: GPIO 16 to ground.  Green light (three-copy board GPIO 17, Pico 2
 //! GPIO 25) blinks while waiting; the red one (GPIO 18) flashes on refusal.
 
-#[cfg(all(feature = "approve-button", not(feature = "pico2_4m")))]
+#[cfg(all(
+    feature = "approve-button",
+    not(any(feature = "pico2_4m", feature = "stm32u5a5"))
+))]
 compile_error!("approve-button: only the Pico 2 and RP2354A boards have the button");
 
 /// Nobody pressed the button in time.
@@ -106,7 +109,7 @@ fn pressed() -> bool {
 }
 
 /// Set the button up; call once on core0 before core1 starts.
-#[cfg(all(feature = "approve-button", target_arch = "arm"))]
+#[cfg(all(feature = "approve-button", rp))]
 pub fn init(pin: embassy_rp::Peri<'static, embassy_rp::peripherals::PIN_16>) {
     use embassy_rp::gpio::{Input, Pull};
     // Dropping it would switch the pin off.
@@ -115,7 +118,7 @@ pub fn init(pin: embassy_rp::Peri<'static, embassy_rp::peripherals::PIN_16>) {
 
 /// Through the SIO's atomic set and clear registers: core0 owns the light
 /// drivers, and both cores may write.
-#[cfg(all(feature = "approve-button", target_arch = "arm"))]
+#[cfg(all(feature = "approve-button", rp))]
 mod hw {
     use embassy_rp::pac::SIO;
 
@@ -142,6 +145,23 @@ mod hw {
         } else {
             SIO.gpio_out(0).value_clr().write_value(light);
         }
+    }
+}
+
+#[cfg(all(feature = "approve-button", port))]
+mod hw {
+    use crate::port::{chip, Light};
+    pub const GREEN: Light = Light::Green;
+    pub const RED: Light = Light::Red;
+
+    pub fn button_high() -> bool {
+        !chip().button_down()
+    }
+    pub fn is_on(light: Light) -> bool {
+        chip().light_is_on(light)
+    }
+    pub fn set(light: Light, on: bool) {
+        chip().light(light, on);
     }
 }
 

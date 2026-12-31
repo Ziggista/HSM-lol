@@ -47,22 +47,10 @@ const SW_WRONG_P1P2: u16 = 0x6A86;
 /// Internal error / no precise diagnosis.
 const SW_INTERNAL_ERROR: u16 = 0x6F00;
 
-use crate::security::otp_layout::BOOT_FLAG_PRODUCTION_MODE;
-const OTP_BOOT_FLAGS_ROW: usize = crate::security::otp_layout::BOOT_FLAGS_ROW as usize;
-
 /// Whether the OTP production-mode flag is set (`false` on the host and
 /// when the row cannot be read).
 pub fn production_mode() -> bool {
-    #[cfg(target_arch = "arm")]
-    {
-        embassy_rp::otp::read_raw_word(OTP_BOOT_FLAGS_ROW)
-            .map(|flags| flags & BOOT_FLAG_PRODUCTION_MODE != 0)
-            .unwrap_or(false)
-    }
-    #[cfg(not(target_arch = "arm"))]
-    {
-        false
-    }
+    crate::security::device::production_mode()
 }
 
 /// Handle GET PROVISIONING STATUS (INS=0xF0).
@@ -95,63 +83,14 @@ pub fn handle_get_status(state: &mut ScHsmState, _cmd: &ApduCommand<'_>) -> Apdu
     // Read production mode flag from OTP.
     let production_mode = u8::from(production_mode());
 
-    // Read JTAG SW flag (bit 0 of the boot flags row).
-    let jtag_sw_flag: u8 = {
-        #[cfg(target_arch = "arm")]
-        {
-            embassy_rp::otp::read_raw_word(OTP_BOOT_FLAGS_ROW)
-                .map(|flags| if flags & (1 << 0) != 0 { 1 } else { 0 })
-                .unwrap_or(0)
-        }
-        #[cfg(not(target_arch = "arm"))]
-        {
-            0
-        }
-    };
-
+    use crate::security::device;
+    // JTAG SW flag (bit 0 of the boot flags row).
+    let jtag_sw_flag = u8::from(device::debug_closed());
     // Key page read lock (applied at boot on provisioned devices).
-    let otp_rows_locked: u8 = {
-        #[cfg(target_arch = "arm")]
-        {
-            crate::security::otp::key_page_locked() as u8
-        }
-        #[cfg(not(target_arch = "arm"))]
-        {
-            0
-        }
-    };
-
+    let otp_rows_locked = u8::from(device::storage_key_hidden());
     // Secure boot enabled (CRIT1 row 0x40 bit 0).
-    let secure_boot_enabled: u8 = {
-        #[cfg(target_arch = "arm")]
-        {
-            if crate::security::boot::is_secure_boot_enabled() {
-                1
-            } else {
-                0
-            }
-        }
-        #[cfg(not(target_arch = "arm"))]
-        {
-            0
-        }
-    };
-
-    // Glitch detector armed status.
-    let glitch_detector_armed: u8 = {
-        #[cfg(target_arch = "arm")]
-        {
-            if crate::security::anti_glitch::is_glitch_detector_armed() {
-                1
-            } else {
-                0
-            }
-        }
-        #[cfg(not(target_arch = "arm"))]
-        {
-            0
-        }
-    };
+    let secure_boot_enabled = u8::from(device::secure_boot());
+    let glitch_detector_armed = u8::from(device::glitch_detector_armed());
 
     // Build TLV response: 6F [len] 80 01 xx 81 01 xx 82 01 xx 83 01 xx 84 01 xx
     // 85 04 [major] [minor] 86 04 [skipped].  Inner length = 5 * 3 + 2 * 6 = 27.
@@ -219,7 +158,7 @@ pub fn handle_set_production_mode(state: &mut ScHsmState, _cmd: &ApduCommand<'_>
     // Decided at boot: the key page is read-locked by then (S-05), so
     // reading row 0x100 here would always fail.
     #[cfg(target_arch = "arm")]
-    if !crate::security::otp::storage_key_provisioned() {
+    if !crate::security::device::storage_key_provisioned() {
         return ApduResponse::err(SW_CONDITIONS_NOT_SATISFIED);
     }
 
@@ -227,11 +166,11 @@ pub fn handle_set_production_mode(state: &mut ScHsmState, _cmd: &ApduCommand<'_>
     // (security::boot): setting the flag first would leave the board in a
     // reset loop.  Secure boot comes first (docs/PROVISIONING.md, stage 5).
     #[cfg(target_arch = "arm")]
-    if !crate::security::boot::is_secure_boot_enabled() {
+    if !crate::security::device::secure_boot() {
         return ApduResponse::err(SW_CONDITIONS_NOT_SATISFIED);
     }
 
-    #[cfg(target_arch = "arm")]
+    #[cfg(rp)]
     {
         let mut otp = crate::security::otp::Otp::new();
         match otp.set_production_mode() {
@@ -240,9 +179,10 @@ pub fn handle_set_production_mode(state: &mut ScHsmState, _cmd: &ApduCommand<'_>
         }
     }
 
-    #[cfg(not(target_arch = "arm"))]
+    #[cfg(not(rp))]
     {
-        // Host-side tests: not supported.
+        // Host-side tests, and chips whose locks are set from outside
+        // (docs/STM32U5.md): not supported.
         ApduResponse::err(SW_INS_NOT_SUPPORTED)
     }
 }
@@ -265,8 +205,7 @@ pub fn handle_lock_otp_rows(state: &mut ScHsmState, _cmd: &ApduCommand<'_>) -> A
     // Require production mode before allowing row locking.
     #[cfg(target_arch = "arm")]
     {
-        let flags = embassy_rp::otp::read_raw_word(OTP_BOOT_FLAGS_ROW).unwrap_or(0);
-        if flags & BOOT_FLAG_PRODUCTION_MODE == 0 {
+        if !production_mode() {
             return ApduResponse::err(SW_CONDITIONS_NOT_SATISFIED);
         }
     }

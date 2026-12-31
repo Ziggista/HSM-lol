@@ -103,8 +103,12 @@ pub fn reset_pending() -> bool {
 /// feed the hardware watchdog.  Cheap enough for every sector operation.
 pub fn progress() {
     crate::WATCHDOG_HEARTBEAT.fetch_add(1, Ordering::Relaxed);
-    #[cfg(target_arch = "arm")]
+    #[cfg(rp)]
     if on_core0() {
+        feed();
+    }
+    #[cfg(port)]
+    if crate::port::run::starting() {
         feed();
     }
 }
@@ -353,7 +357,7 @@ pub struct BootReport {
 /// | `FA1D` | defmt panic |
 #[inline(always)]
 pub fn crumb(code: u32) {
-    #[cfg(target_arch = "arm")]
+    #[cfg(rp)]
     {
         use embassy_rp::pac;
         let core = pac::SIO.cpuid().read() as usize & 1;
@@ -371,7 +375,9 @@ pub fn crumb(code: u32) {
             ring.next[core] = ring.next[core].wrapping_add(1);
         }
     }
-    #[cfg(not(target_arch = "arm"))]
+    #[cfg(port)]
+    crate::port::chip().set_scratch(if code >> 24 == 2 { 3 } else { 2 }, code);
+    #[cfg(not(any(rp, port)))]
     let _ = code;
 }
 
@@ -389,7 +395,7 @@ pub struct CrumbRing {
 
 const CRUMB_MAGIC: u32 = 0xC0DE_C0DE;
 
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 #[link_section = ".uninit.crumbs"]
 static mut CRUMB_RING: CrumbRing = CrumbRing {
     magic: 0,
@@ -400,7 +406,7 @@ static mut CRUMB_RING: CrumbRing = CrumbRing {
 /// The previous run's breadcrumb history, oldest first, per core (`None`
 /// after a power-on, when the RAM held garbage), then start a new one.
 /// Core0, at boot, before core1 runs.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 pub fn take_crumb_history() -> Option<[[u32; CRUMB_DEPTH]; 2]> {
     // SAFETY: core1 is not running yet.
     let ring = unsafe { &mut *core::ptr::addr_of_mut!(CRUMB_RING) };
@@ -422,7 +428,7 @@ pub fn take_crumb_history() -> Option<[[u32; CRUMB_DEPTH]; 2]> {
 
 // ─── Hardware access (ARM only) ──────────────────────────────────────────────
 
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 fn on_core0() -> bool {
     embassy_rp::pac::SIO.cpuid().read() == 0
 }
@@ -430,7 +436,7 @@ fn on_core0() -> bool {
 /// `PSM.WDSEL` value: reset everything except ROSC and XOSC (Pico SDK
 /// `watchdog_enable`).  Built from the RP2350 field setters so the bit
 /// layout can't drift.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 fn wdsel_all() -> embassy_rp::pac::psm::regs::Wdsel {
     let mut w = embassy_rp::pac::psm::regs::Wdsel(0);
     w.set_proc_cold(true);
@@ -462,7 +468,7 @@ fn wdsel_all() -> embassy_rp::pac::psm::regs::Wdsel {
 /// Find out why the last reset happened, update the scratch registers, and
 /// arm the watchdog.  Call once on core0, right after `embassy_rp::init`
 /// (which starts the 1 µs watchdog tick); the caller logs the report.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 pub fn boot_init() -> BootReport {
     use embassy_rp::pac;
     let wd = pac::WATCHDOG;
@@ -485,7 +491,7 @@ pub fn boot_init() -> BootReport {
 }
 
 /// Arm the watchdog with [`HW_TIMEOUT_MS`], pausing while debugged.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 fn arm() {
     use embassy_rp::pac;
     let wd = pac::WATCHDOG;
@@ -505,7 +511,7 @@ fn arm() {
 }
 
 /// Reload the countdown, unless a reset has been decided.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 pub fn feed() {
     if reset_pending() {
         return;
@@ -517,7 +523,7 @@ pub fn feed() {
 
 /// Stop feeding for good and record why; the watchdog fires within
 /// [`HW_TIMEOUT_MS`].  The first recorded cause wins.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 pub fn starve(cause: ResetCause) {
     if !RESET_PENDING.swap(true, Ordering::SeqCst) {
         embassy_rp::pac::WATCHDOG
@@ -528,7 +534,7 @@ pub fn starve(cause: ResetCause) {
 
 /// Reset the whole chip now through the watchdog (both cores, USB, all
 /// peripherals).  Safe from either core; no logging.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 pub fn reset_now(cause: ResetCause) -> ! {
     use embassy_rp::pac;
     // The trigger is the actual reset: record its cause even if feeding had
@@ -546,6 +552,55 @@ pub fn reset_now(cause: ResetCause) -> ! {
     // The trigger takes effect within a few cycles; this is a fallback.
     cortex_m::peripheral::SCB::sys_reset()
 }
+
+/// The same on another chip: its watchdog, and its backup registers for the
+/// scratch words (0: cause, 1: resets in a row, 2 and 3: breadcrumbs).
+#[cfg(port)]
+mod ported {
+    use super::*;
+    use crate::port::chip;
+
+    pub fn boot_init() -> BootReport {
+        let c = chip();
+        let (watchdog, asked) = c.last_reset();
+        // A deliberate reset is a software reset with its cause recorded.
+        let forced = asked && decode_cause(c.scratch(0)).is_some();
+        let last = classify(watchdog, forced, c.scratch(0));
+        let wdt_resets = next_reset_count(c.scratch(1), last);
+        let crumbs = (c.scratch(2), c.scratch(3));
+        c.set_scratch(0, 0);
+        c.set_scratch(1, wdt_resets);
+        c.set_scratch(2, 0);
+        c.set_scratch(3, 0);
+        c.watchdog_start(HW_TIMEOUT_MS);
+        BootReport {
+            last,
+            wdt_resets,
+            chip_reset: 0,
+            crumbs,
+        }
+    }
+
+    pub fn feed() {
+        if !reset_pending() {
+            chip().watchdog_feed();
+        }
+    }
+
+    pub fn starve(cause: ResetCause) {
+        if !RESET_PENDING.swap(true, Ordering::SeqCst) {
+            chip().set_scratch(0, encode_cause(cause));
+        }
+    }
+
+    pub fn reset_now(cause: ResetCause) -> ! {
+        RESET_PENDING.store(true, Ordering::SeqCst);
+        chip().set_scratch(0, encode_cause(cause));
+        chip().reset()
+    }
+}
+#[cfg(port)]
+pub use ported::{boot_init, feed, reset_now, starve};
 
 #[cfg(test)]
 mod tests {

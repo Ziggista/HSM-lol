@@ -156,6 +156,36 @@ jobs:
             --features ${{ matrix.feature }},rsa \
             --target x86_64-unknown-linux-gnu
 
+  # Board version 5: the STM32U5A5 loader and firmware, and the firmware on an
+  # emulated Cortex-M33 (docs/STM32U5.md).
+  stm32u5:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable, 2026-10-16
+        with:
+          toolchain: stable
+          targets: thumbv8m.main-none-eabihf
+          components: rustfmt
+      - run: sudo apt-get update && sudo apt-get install -y gcc-arm-none-eabi qemu-system-arm
+      - run: pip install pytest 'cryptography>=47'
+      - name: Loader logic (host)
+        run: cargo test -p pico2hsm-u5boot --target x86_64-unknown-linux-gnu
+      - name: Build
+        working-directory: stm32u5
+        # One at a time: the loader must not get the firmware's features.
+        run: |
+          cargo fmt --all -- --check
+          cargo build --release -p loader-u5
+          cargo build --release -p hsm-u5
+          cargo build --release -p hsm-u5 --no-default-features
+          cargo build --release -p emu
+          python3 ../tools/sign-firmware.py target/thumbv8m.main-none-eabihf/release/emu
+      - name: Emulated board
+        working-directory: stm32u5
+        # Without U5_BOOT_KEY the update tests are skipped.
+        run: python3 -m pytest -q tests
+
   lint:
     runs-on: ubuntu-latest
     steps:

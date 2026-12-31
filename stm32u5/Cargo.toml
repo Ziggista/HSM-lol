@@ -1,0 +1,19 @@
+# The STM32U5A5 binaries.  A workspace of their own: the chip support crates
+# need newer versions than the RP2350 boards use.
+[workspace]
+members = ["hw", "app", "loader", "emu"]
+resolver = "2"
+
+[workspace.package]
+version = "2.3.0"
+edition = "2021"
+license = "MIT"
+
+# As in the main workspace; `strip` off, because the image tools read the ELF
+# and `cargo` sees no sizes otherwise.
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+debug = false

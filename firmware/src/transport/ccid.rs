@@ -101,8 +101,12 @@ const ERROR_OK: u8 = 0x00;
 
 // ─── Bulk packet size ─────────────────────────────────────────────────────
 
-/// USB full-speed bulk endpoint max packet size.
-const BULK_MAX_PACKET_SIZE: u16 = 64;
+/// Bulk endpoint max packet size: 64 on the RP2350's full-speed USB, 512 on
+/// a high-speed port (no other size is allowed there).
+pub const BULK_MAX_PACKET_SIZE: u16 = if cfg!(port) { 512 } else { 64 };
+/// Interrupt polling interval, 16 ms: in ms at full speed, as a power of two
+/// (2^(n-1) x 125 us) at high speed.
+const INTR_INTERVAL: u8 = if cfg!(port) { 8 } else { 16 };
 /// USB interrupt endpoint max packet size for slot notifications.
 const INTR_MAX_PACKET_SIZE: u16 = 8;
 
@@ -241,7 +245,7 @@ impl<'d, D: Driver<'d>> CcidTransport<'d, D> {
         // Allocate endpoints: Bulk OUT, Bulk IN, Interrupt IN.
         let read_ep = alt.endpoint_bulk_out(None, BULK_MAX_PACKET_SIZE);
         let write_ep = alt.endpoint_bulk_in(None, BULK_MAX_PACKET_SIZE);
-        let intr_ep = alt.endpoint_interrupt_in(None, INTR_MAX_PACKET_SIZE, 16);
+        let intr_ep = alt.endpoint_interrupt_in(None, INTR_MAX_PACKET_SIZE, INTR_INTERVAL);
 
         drop(func);
 
@@ -466,7 +470,7 @@ impl<'d, D: Driver<'d>> CcidTransport<'d, D> {
         &mut self,
         buf: &mut Vec<u8, 4096>,
     ) -> Result<CcidHeader, CcidError> {
-        let mut pkt = [0u8; 64];
+        let mut pkt = [0u8; BULK_MAX_PACKET_SIZE as usize];
         // Packets from a previous host session must not be glued onto this
         // one: restart the message whenever the session changes mid-read.
         let mut epoch = crate::SESSION_EPOCH.load(core::sync::atomic::Ordering::SeqCst);
