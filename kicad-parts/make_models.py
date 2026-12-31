@@ -107,9 +107,16 @@ def hotswap(p):
     ca,cb=C; tabs=join([box(p['tab_x'][0],ca[1]-tw/2,-p['contact_height'],x0,ca[1]+tw/2,0),box(x1,cb[1]-tw/2,-p['contact_height'],p['tab_x'][1],cb[1]+tw/2,0)])
     return [('body',body,BLACK),('tabs',tabs,METAL)]
 
+def led(p,colour):
+    """0603 light with a flat clear lens. The outside is the maker's; the end metal and the chip inside are drawn by eye."""
+    l,w,h,e,t=p['length'],p['width'],p['height'],p['terminal'],p['substrate']; c={'G':(.10,.85,.30),'R':(.95,.08,.06)}[colour]
+    base=cbox(l-2*e+.2,w,.03,t); ends=join([cbox(e,w,0,t+.015,s*(l-e)/2) for s in(-1,1)]).cut(base)
+    lens=cbox(l-.5,w,t,h).edges('>Z').chamfer(.03).cut(ends); chip=cbox(.28,.28,h-.001,h+.004)
+    return [('substrate',base,WHITE),('terminals',ends,GOLD),('lens',lens.cut(chip),(*c,.45)),('chip',chip,c)]
+
 def build(name):
     p=D[name]; a=cq.Assembly(name=name)
-    for n,s,c in globals()[p['shape']](p['mm']):
+    for n,s,c in globals()[p['shape']](p['mm'],*([p['colour']] if 'colour' in p else [])):
         assert s.val().isValid(),(name,n); a.add(s,name=n,color=cq.Color(*c))
     f=f'{HERE}/hsm-parts.3dshapes/{name}.step'; a.export(f); t=open(f).read()
     import re; t=re.sub(r"(FILE_NAME\('[^']*',')[^']*",r"\g<1>2026-12-31T00:00:00",t); open(f,'w').write(t)   # same file from the same sizes

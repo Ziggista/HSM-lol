@@ -2,11 +2,11 @@
 
 **Unbuilt, and not ready to order.** The circuit, layout and factory files are complete and pass KiCad's checks. Nobody has built this board, and its firmware has never run on a real chip. [Rev A](../hsm-board-v5a/README.md) and [rev B](../hsm-board-v5b/README.md) stay as they are, so it is easy to go back.
 
-![The two boards plugged together](renders/box.png)
+![The two boards plugged together](renders/box.jpg)
 
-![Main board with the screen](renders/main-screen.png)
+![Main board with the screen](renders/main-screen.jpg)
 
-The pictures are drawings, not photos. [All views](renders/).
+The pictures are drawings, not photos, with every part at its real outside size. [Which sizes come from the maker and which are typical](part-sizes.md). More views: [front](renders/main.jpg), [back](renders/back.jpg), [under the screen](renders/main-clear-screen.jpg), [every pin row fitted](renders/headers.jpg), [how the boards stack](renders/box-side.jpg), [keys](renders/keys.jpg), and close-ups of the [main chip](renders/close-main-chip.jpg), [W72](renders/close-w72.jpg), [switches](renders/close-switches.jpg), [lights](renders/close-lights.jpg) and [USB-C](renders/close-usb.jpg).
 
 ![What travels on each path, by colour](renders/main-paths.png)
 
@@ -70,6 +70,72 @@ A full box is A$156 and a main board alone is A$136. A main board without keys u
 - PCBWay's figures are looser. Its public [calculator](https://www.pcbway.com/orderonline.aspx) priced the boards and the fitting from sizes and part counts, with no files uploaded. It prices parts only after an upload, so those three rows are my estimate.
 - PCBWay's assembly page also showed a US$30 order discount, which isn't counted. With it, PCBWay would be about A$874, still dearer.
 - Shipping, pins, sockets, coin cell parts and postage are allowances.
+
+### Bigger runs
+
+| Boxes | JLCPCB, A$ each | JLCPCB, total | PCBWay, A$ each | PCBWay, total |
+| --- | --- | --- | --- | --- |
+| 20 | 126 | 2,510 | 161 | 3,210 |
+| 25 | 114 | 2,860 | 142 | 3,550 |
+| **50** | **103** | 5,140 | 119 | 5,930 |
+| 100 | 95 | 9,500 | 103 | 10,255 |
+| 200 | 92 | 18,430 | 97 | 19,480 |
+| 500 | 86 | 43,180 | 90 | 44,830 |
+
+With GST and the W72, without case or keycaps. Worked out on 31 December 2026 with a few spare chips. Nobody has quoted the full files at these sizes, so allow about 10 to 15 percent either way.
+
+**50 is the best value.** A box costs A$23 less than in a run of 20. Doubling to 100 saves only A$8 more.
+
+**Where prices drop:**
+
+| Quantity | What gets cheaper |
+| --- | --- |
+| 25 | Main chip 15.45 to 13.82, W72 7.03 to 6.66, SE052F 5.17 to 4.64 (US$) |
+| 100 | Main chip to 13.31, W72 to 6.14, SE052F to 4.33, 64 MB flash 8.30 to 7.13, backup chip 1.24 to 1.07 |
+| 260 and 300 | W72 to 5.82 at 260, 64 MB flash to 6.42 at 300 |
+| 500 | Main chip to 12.47, W72 to 5.60 (from 520), SE052F to 4.02 |
+
+The bare boards have no big step. Their set-up fee is just shared by more boards.
+
+**One box in a run of 100:**
+
+| A$ | JLCPCB | PCBWay |
+| --- | --- | --- |
+| Main chip | 20.91 | 20.91 |
+| 64 MB flash | 11.20 | 11.20 |
+| Screen | 11.07 | 11.07 |
+| W72 | 9.65 | 9.65 |
+| SE052F | 6.80 | 6.80 |
+| Key switches | 6.30 | 6.30 |
+| Sockets, coin holder and cell, pins, spacers | 6.00 | 6.00 |
+| Two backup chips | 3.36 | 3.36 |
+| Fitting the parts | 3.00 | 7.43 |
+| DIP switch, light chip, CH340C, two USB-C | 2.67 | 2.67 |
+| Resistors, capacitors, lights, buttons and other small parts | 1.57 | 1.57 |
+| Main board, bare | 1.49 | 2.82 |
+| Key board, bare | 1.29 | 2.41 |
+| Shipping | 1.80 | 1.80 |
+| Customs entry | 1.50 | 1.50 |
+| GST on the boards, parts and shipping | 6.37 | 7.06 |
+| **Total** | **95** | **103** |
+
+**Where the prices come from:**
+
+- **Read live:** bare boards at both makers, PCBWay's fitting, the main chip ([ST's own shop](https://estore.st.com/en/stm32u5a5rjt6q-cpn.html)), and JLCPCB's prices for the flash, backup chips, light chip and USB-C. JLCPCB's key board price at 25 and 50, and most fees at 25, are worked out between live prices.
+- **From stored copies of the page:** the W72 (DigiKey), SE052F (Mouser) and DIP switch (JLCPCB).
+- **My sum:** JLCPCB's fitting, from its [published fees](https://jlcpcb.com/help/article/pcb-assembly-price).
+- **Allowances:** small parts, shipping, customs, screens, switches and hardware. Screens and switches use small-shop prices, so buying them in bulk should cost less.
+
+**Watch for these at bigger sizes:**
+
+- **Backup chips:** JLCPCB had 183 free, enough for 91 boards.
+- **JLCPCB's cheap assembly stops at 50 boards.** Bigger runs use its Standard service, which is in the figures above.
+- **CH340C serial chip:** JLCPCB now lists C84681 as unavailable. Its replacement, C7464026, is on pre-order at about US$0.51.
+- **W72:** JLCPCB had 3, so they have to be bought in at any size. DigiKey listed 1,290.
+- **Chips bought through JLCPCB can cost more than the shop's own price.** It asked about a third more than Mouser for the main chip. That would add about A$10 a box at 100.
+- **Your time isn't counted.** The screen, keys, sockets and coin holder are fitted by hand, and each box needs its firmware loaded.
+
+### Cheaper parts
 
 **More cuts you could make,** per box: a 0.96 inch screen saves about A$4, 32 MB of flash saves about A$8, and a lead-free solder finish in place of gold saves about A$4. I'd keep the gold, because the W72 and SE052F have fine pads underneath.
 
@@ -264,7 +330,8 @@ Everything else matches [rev A's pin map](../hsm-board-v5a/README.md#pin-map). T
 | Check | Result |
 | --- | --- |
 | KiCad circuit check, both boards | 0 errors |
-| KiCad board check, main board, with every switch and light | 0 unconnected, 0 spacing errors, circuit and board match. 17 warnings: 5 printed lines that touch another line or the board's edge, and outlines I removed on purpose from four pin rows and the eight link places under the DIP switch |
+| KiCad board check, main board, with every switch and light | 0 unconnected, 0 spacing errors, circuit and board match. 16 warnings: 4 printed lines that touch the board's edge, and outlines I removed on purpose from four pin rows and the eight link places under the DIP switch |
+| Ground holes under the W72, read back from the factory files | 12 holes of 0.25 mm, all at least 0.17 mm clear of the 20 paste openings. The pattern [copies NXP's own board](../w72-package-drawing.md#ground-holes-under-the-chip), but was measured from a picture. Compare it with NXP's design files before ordering |
 | KiCad board check, key board | 0 errors, 0 warnings |
 | Keys, in a model of both boards joined | With DIP switches 1 to 4 on, all 20 keys read as their own place, and all 190 pairs read correctly. Three at once can misread. Switch 5 has a place of its own that no one, two or three keys can imitate |
 | JLCPCB placement preview | Every part it could show sits on its pads the right way round, including the 64 MB flash. The main chip and SE052F can't be shown, so their angles are from rev A. The W72, DIP switch, expander, extra buttons, lights and the two small transistors were added after this preview, so their angles haven't been checked there |
@@ -278,4 +345,5 @@ Everything else matches [rev A's pin map](../hsm-board-v5a/README.md#pin-map). T
 - [Factory test plan](factory-test.md), a draft, and its [self-test firmware and PC program](selftest/), never run on a real board
 - [Factory files](fab/): board files for both, and the main board's parts lists and placement
 - [3D files for a case](case/)
-- [Scripts](scripts/): `design5c.py` and `keys5c.py` list the parts, nets and positions. `s1.sh`, `s2.sh`, `s3.sh` and `k.sh` run the rest, and `s4.sh` redoes the labels, checks and board files without rerouting. `render/dump.py` and `render/map.py` draw the coloured picture.
+- [Part sizes](part-sizes.md): where each 3D model's size comes from
+- [Scripts](scripts/): `design5c.py` and `keys5c.py` list the parts, nets and positions. `s1.sh`, `s2.sh`, `s3.sh` and `k.sh` run the rest, and `s4.sh` redoes the labels, checks and board files without rerouting. `w72_ground5c.py` places the holes and paste under the W72. `render/export.sh`, `render/colour.py` and `render/blender_render.py` make the pictures, in Blender. `render/dump.py` and `render/map.py` draw the coloured picture.

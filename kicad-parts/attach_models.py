@@ -21,6 +21,7 @@ MAP={
 CAP={'SW_Cherry_MX_1.00u_PCB':(-2.54,-5.08,0),'SW_Hotswap_Kailh_MX_1.00u':(0,0,0)}
 def add(f,name,off,rot):
     m=pcbnew.FP_3DMODEL(); m.m_Filename=M+name+'.step'; m.m_Offset=pcbnew.VECTOR3D(*map(float,off)); m.m_Rotation=pcbnew.VECTOR3D(*map(float,rot)); f.Models().push_back(m)
+LED={'KT-0603G':'LED_KT-0603G','KT-0603R':'LED_KT-0603R','GREEN':'LED_KT-0603G','RED':'LED_KT-0603R'}   # a light's value, or its maker's number
 def attach(b,screen=None,keycaps=False):
     t=pcbnew.ToMM(b.GetDesignSettings().GetBoardThickness()); n=0; found=False
     for f in b.GetFootprints():
@@ -32,6 +33,7 @@ def attach(b,screen=None,keycaps=False):
             for m in old: f.Models().push_back(m)
             for name,off,rot in L: add(f,name,tuple(-t if v=='-board' else v for v in off),rot)
             if keycaps and k in CAP: add(f,'Keycap_1u',CAP[k],(0,0,0))
+        if k=='LED_0603_1608Metric' and f.GetValue() in LED: f.Models().clear(); add(f,LED[f.GetValue()],(0,0,0),(0,0,0)); n+=1
         if screen and f.GetReference()==screen:   # 1x4 socket, 8.5 mm tall, and the 2.5 mm plastic of the module's own pins
             assert f.GetPadCount()==4,'the screen socket should have 4 pads'
             keep=[m for m in f.Models() if 'HSM_PARTS_3D' not in m.m_Filename]; f.Models().clear()

@@ -1,4 +1,5 @@
 time python3 -u tools/gen5c_pcb.py
+python3 tools/w72_ground5c.py v5c/HSM5c.kicad_pcb v5c/hsm.pretty/NXP_SOT619-17_HVQFN48.kicad_mod
 cd v5c;  kicad-cli pcb drc --schematic-parity --severity-all --format json -o drc.json HSM5c.kicad_pcb | tail -3
 python3 - <<P
 import json,collections

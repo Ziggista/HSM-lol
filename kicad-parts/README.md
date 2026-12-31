@@ -13,6 +13,7 @@
 | NXP MCX W72, HVQFN48 | Model | NXP SOT619-17(D), 2018-10-23 |
 | NXP SE052F, HVQFN20 | Model | NXP SOT917-7, 2024-03-27 |
 | Winbond W25Q512JV, 8 x 6 mm WSON | Model | Winbond data sheet rev I, 2026-05-05, printed page 88 |
+| 0603 lights, KENTO KT-0603G and KT-0603R | Models, green and red | KENTO sheets: 1.6 x 0.8 x 0.6 mm. KiCad's own 0603 light is 1.1 mm tall |
 | CR2032 cell | Model | Panasonic CR2032 data sheet, 2026-02 |
 | 5-pin MX key switch, yellow stem | Model | Cherry MX catalogue, page 1. Stands in for the Gateron Milky Yellow |
 | Kailh CPG151101S11 switch socket | Model | Kailh KHA-PG1511-094EN rev B, 2019-01-03 |
