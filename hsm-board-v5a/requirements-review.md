@@ -2,13 +2,13 @@
 
 31 December 2026. A desk review, before any board or firmware work. Nothing here has been built or run.
 
-**Updated the same day** for two decisions: the main chip must have 8 MB or more of storage inside its package, and the PIN is typed on a built-in 12-key pad.
+**Updated the same day** after Ziggista asked for more storage (8 MB, then about 16 MB), a novel design, a boot chip or extra flash, and a TPM-style check of that flash. The PIN is typed on a built-in 12-key pad.
 
 ## Verdict
 
 **Your list works, with four changes that make it safer.** Together they turn version 5 from a USB stick into a small box that can run a CA with no computer attached.
 
-1. **Use the Infineon XMC7200D as the main chip.** It has 8 MB of storage on the chip itself, and it has legs. It has no USB, so a second chip handles the PC cable. It also has less memory than the STM32U5A5. **Proposed, not agreed yet.**
+1. **Split the box into two chips: a vault and a front desk.** The vault keeps the keys. The front desk handles USB, the keyboard, serial and 32 MB of extra flash, and never sees a secret. **Proposed, not agreed yet.** [Details](#the-design)
 2. **Type the PIN on keys built into the box, not on the USB keyboard.** Use the keyboard for names and commands. **Agreed.**
 3. **Use high-speed USB for PKCS#11, and leave Ethernet out.**
 4. **Let the serial port carry only public things:** certificates, requests and logs. Never PINs, keys or backup shares.
@@ -19,63 +19,105 @@ The largest piece of new work is firmware. Today a PC program builds the certifi
 
 | You asked for | Verdict | What I'd do |
 | --- | --- | --- |
-| Largest chip in stock, 8 MB or more | Yes | Infineon XMC7200D: 8 MB of storage inside, 1 MB of memory. [Details](#main-chip) |
-| Storage on the package is fine | Agreed, if it means inside the chip's own package | A separate flash chip on the board is different: it can be read, copied or swapped back. That still rules out the STM32N6 |
-| High-speed interface for PKCS#11 | Yes, needs one extra chip | USB at 480 Mbit/s. [Why not Ethernet](#pkcs11-speed) |
-| USB-C keyboard | Yes, needs one extra chip | A second USB-C socket for a plain wired keyboard. [Details](#keyboard) |
+| Largest chip in stock, 8 MB or more | Yes, by splitting the job | 32 MB of flash and 32 MB of memory on the front desk, on top of the vault's own 4 MB. [Details](#the-design) |
+| Storage on the package is fine | Yes, and extra flash on the board is now fine too | Keys stay inside the vault chip. The extra flash holds only things that are locked or signed by the vault |
+| High-speed interface for PKCS#11 | Yes, built into the front desk chip | USB at 480 Mbit/s. [Why not Ethernet](#pkcs11-speed) |
+| USB-C keyboard | Yes, built into the front desk chip | A second USB-C socket for a plain wired keyboard. [Details](#keyboard) |
 | Basic screen | Yes | A 2.4 to 2.8 inch colour screen on the box. No HDMI: an outside monitor is one more thing to trust |
 | Simple two-character commands | Yes | [Draft list](#commands) |
 | RJ45 serial, Cisco pinout, low profile | Yes | A sunk jack, wired like a Cisco console port. [Details](#serial) |
-| Or USB-C to serial | Do both | A USB-to-serial chip costs about US$2 and gets its own line to the main chip |
+| Or USB-C to serial | Do both | A USB-to-serial chip costs about US$2 and gets its own line to the front desk chip |
 | Sub CA export and import by serial and print | Yes, with limits | [Details](#sub-ca-on-paper) |
 | 4 for you, 4 for someone else | Yes | Order 10 bare boards and have 8 assembled. Bring up one or two before locking any |
 
-## Main chip
+## The design
 
-| | **Infineon XMC7200D** | Renesas RA8P1 with 8 MB | GigaDevice GD32H789 | NXP S32K388 | STM32U5A5, for comparison |
+```mermaid
+flowchart LR
+  PC[PC, USB-C] --- F
+  KB[Keyboard, USB-C] --- F
+  SER[RJ45 and USB-C serial, printer] --- F
+  F[Front desk<br/>ESP32-P4] --- V[Vault<br/>STM32U5A5]
+  F --- X[(32 MB flash)]
+  V -. checks at power-on .-> X
+  V --- PIN[PIN pad and APPROVE]
+  V --- SCR[Screen]
+  V --- SE[SE052F]
+```
+
+| | Vault | Front desk |
+| --- | --- | --- |
+| Chip | STM32U5A5 | Espressif ESP32-P4 |
+| Storage | 4 MB, on the chip itself | 32 MB flash chip on the board |
+| Memory | 2.5 MB | 32 MB in the same package |
+| Does | Holds keys, signs, checks the PIN, draws the screen | USB to the PC, keyboard, serial, printing, certificates, logs |
+| Sees keys or the PIN | Yes | **Never** |
+| Has Wi-Fi or Bluetooth | No | No |
+
+**Why this is better than one big chip:**
+
+- **Storage stops being a limit.** The flash chip can be 32 MB or larger without the keys ever going near it.
+- **The exposed parts are kept away from the keys.** USB, keyboard and certificate handling are where bugs are most likely. Someone who breaks in there still has to get past the vault.
+- **The screen and APPROVE button belong to the vault.** You see what is really being signed, even if the front desk is lying.
+- **The working firmware is kept.** The vault runs what we already have. The front desk is new, but it does no secret work.
+- **All of threshold signing that fits today still fits:** 2-of-3, and 3-of-5 in its smaller mode.
+
+Hardware wallets use the same idea of [not trusting any single chip](https://github.com/Coldcard/firmware/blob/master/docs/secure-elements.md). I haven't found this exact pair of chips used as an HSM, so treat it as new and unproven.
+
+### Checking the flash, TPM-style
+
+A TPM doesn't read flash itself. Another chip has to measure the flash and report to it, and a hacked chip can report a lie. Here the vault does the check directly:
+
+1. At power-on the vault holds the front desk chip switched off.
+2. The vault reads the front desk's firmware from the flash and checks its signature and version.
+3. If it is genuine and not an old version, the front desk may start. If not, the screen says so and nothing starts.
+4. The front desk chip also checks its own firmware with [start-up code fixed in the chip](https://docs.espressif.com/projects/esp-product-security/en/latest/security-features.html), and its flash contents are encrypted. That covers someone swapping the flash after step 2.
+
+Certificates and logs in the flash are signed by the vault. The vault also remembers the latest version inside itself, so putting an old copy back is noticed.
+
+**A separate boot ROM chip isn't needed.** It could be unsoldered and swapped. The start-up code that matters is inside each chip.
+
+**A real TPM isn't needed either.** The SE052F already gives certified protection for the PIN count and random numbers. A TPM would only add proof of the box's state to a PC.
+
+### Weak points
+
+- The vault's start-up check is still our own locked loader. It has never run on a real chip.
+- Two chips means two firmwares to write, sign and update.
+- The link between the chips can be tapped if the case is opened. Only requests, signatures and other public things cross it.
+- A broken front desk can refuse to work. It can't sign anything without APPROVE.
+- **PIV and OpenPGP need care.** Normal PC software sends the PIN over USB, which would pass through the front desk. The PIN pad has to replace that.
+- The ESP32-P4's Rust drivers are new. High-speed USB works, but [isn't yet tested on real hardware by its makers' automated tests](https://github.com/esp-rs/esp-hal/issues/6786).
+
+### Optional: split the key as well
+
+A second STM32U5A5 would hold half of each ML-DSA key. The two would sign together, and **neither chip would ever hold the whole key**. A third share could sit in your safe. It adds about A$330 for 8 boards at JLCPCB or A$265 at PCBWay.
+
+I'd leave it out of the first run. It works only for ML-DSA, and the signing method we have isn't peer reviewed. Two identical chips could also share the same flaw.
+
+## One big chip instead
+
+| | Storage in the package | Memory | High-speed USB | Can you buy 9? | Why not |
 | --- | --- | --- | --- | --- | --- |
-| Storage in the package | **8 MB, on the chip itself** | 1 MB on the chip, 8 MB beside it | 9.5 MB | 8 MB, on the chip itself | 4 MB |
-| Memory | 1 MB | 2 MB | 1.1 MB | 1.1 MB | 2.5 MB |
-| Speed | 350 MHz, two cores | 1 GHz | 750 MHz | 320 MHz | 160 MHz |
-| USB | **None** | 2 ports, one high-speed | 2 ports, one high-speed | None | 1, high-speed |
-| Checks firmware at start-up | Built into the chip | Built into the chip | Secure mode in the chip | Separate security engine | Our own loader |
-| Can be soldered at home | Yes, 176 legs at 0.5 mm, but the metal pad underneath needs hot air | No, ball grid | Yes | No, ball grid | Yes |
-| Can you buy 9? | **Yes** | No. Listed as preview, minimum order 952 | No. Mass production planned for [April 2027](https://www.cnx-software.com/2026/11/17/750-mhz-gigadevice-gd32h7-cortex-m7-mcu-family-gets-up-to-9-5mb-flash-ethercat-for-industrial-applications) | Yes, 332 at DigiKey | Yes |
-| Price for one, US$ | 26.06 | Not listed | Not announced | 53.15 | 19.52 |
+| Infineon AURIX TC397 | **16 MB** | 6.9 MB | No USB | Yes, [2,314 at DigiKey, US$88.41](https://www.digikey.com/en/products/detail/infineon-technologies/TC397XX256F300SBDKXUMA2/20841755) | A car chip with its own processor type and compilers. Its security documents need a signed secrecy agreement |
+| SiFli SF32LB57 | **16 or 32 MB** | 0.6 MB, plus up to 16 MB in the package | No, 12 Mbit/s | Only reels of 3,000 found | Data sheets are drafts, and it has Bluetooth |
+| Microchip PIC32CZ CA90 | 8 MB | 1 MB | **Yes, 2 ports** | Yes, 10 at JLCPCB, US$15.55 | Its security part [needs a signed secrecy agreement](https://www.microchip.com/en-us/products/microcontrollers/32-bit-mcus/pic32-sam/pic32cz-ca). Ball grid. DigiKey lists the version JLCPCB has as discontinued |
+| Infineon XMC7200D | 8 MB | 1 MB | No USB | Yes, 15 at DigiKey, US$26.06 | 3-of-5 signing won't fit, and the firmware has to be moved again |
+| GigaDevice GD32H789 | 9.5 MB | 1.1 MB | Yes | No. Mass production planned for [April 2027](https://www.cnx-software.com/2026/11/17/750-mhz-gigadevice-gd32h7-cortex-m7-mcu-family-gets-up-to-9-5mb-flash-ethercat-for-industrial-applications) | Not on sale |
+| Renesas RA8P1 with 8 MB | 8 MB | 2 MB | Yes | No. Listed as preview, minimum order 952 | Not on sale in small numbers |
 
-**Recommended: XMC7200D**, part number XMC7200D-F176K8384AA. It is the only one with 8 MB, legs and stock.
-
-- **Stock:** [DigiKey](https://www.digikey.com/en/products/detail/infineon-technologies/XMC7200D-F176K8384AA/16999555) had 15 and [RS UK](https://uk.rs-online.com/web/c?searchTerm=2601111) had it at £15.31, with 57 more shipping from 21 December. Both figures come from stored copies of the pages, 17 and 19 December. JLCPCB's live page has only 2.
-- **Start-up check:** the chip's fixed start-up code [refuses firmware with a bad signature](https://www.infineon.com/assets/row/public/documents/30/42/infineon-an234802-secure-system-configuration-in-xmc7000-and-xmc5000-mcus-applicationnotes-en.pdf), and the key's fingerprint is burned in for good. That is stronger than the U5A5, where our own loader does the job.
-- **Debug access** can be switched off for good.
-
-**What you give up compared with the STM32U5A5:**
-
-- **Memory drops from 2.5 MB to 1 MB.** 2-of-3 threshold signing needs about 960 KB with the rest of today's firmware, out of 1,022 KB usable. The screen and commands need some too, so it may only just fit. **3-of-5 would not fit.**
-- **No TrustZone.** Keys would be kept on the chip's small third core, behind its memory protection. I found no hidden per-chip storage key like the U5A5's, so the SE052F security chip matters more.
-- **The firmware has to be moved again**, a bigger job than the last move. Infineon publishes Rust register files for the [car version of this chip](https://crates.io/crates/cyt4bf), but there is no ready-made driver set for it in Embassy, which our firmware uses.
-
-**If you can wait, the RA8P1 with 8 MB is the better chip.** It has high-speed USB built in and enough memory for the smaller 3-of-5 mode. It isn't on sale in small numbers, and I found no date.
-
-### The second chip, for USB
-
-The PC cable goes to a small USB chip, which passes messages to the main chip. **It never sees a key or the PIN**, because the PIN pad is wired to the main chip. An attack over USB would reach this chip first, not the keys.
-
-I've priced the STM32U5A5 for this job. It has high-speed USB, 1,247 were in stock at Mouser, and our USB code is already written for it. It is more chip than the job needs, but reusing working code is worth more than saving a few dollars on 8 boards.
-
-A fixed-function chip, the FT232H (4,627 at JLCPCB, US$9.03), would be simpler and has no firmware to attack. The catch is that a PC wouldn't see a smart card, so PIV and OpenPGP would stop working with normal software.
+**The best single chip is still the XMC7200D**, because its [start-up check](https://www.infineon.com/assets/row/public/documents/30/42/infineon-an234802-secure-system-configuration-in-xmc7000-and-xmc5000-mcus-applicationnotes-en.pdf) is built in and publicly documented. It would cost about A$1,400 (JLCPCB) or A$1,545 (PCBWay) for 8, and it needs a second chip for USB anyway.
 
 ## PKCS#11 speed
 
 The connection isn't what limits signing. A hash going in and a signature coming out is a few kilobytes at most, which takes about a millisecond or less at 480 Mbit/s. The chip's own signing time is far longer. A faster chip would help, and a faster cable wouldn't.
 
-The XMC7200D does have Ethernet, but using it would make the box reachable by everything on the network. If you want signing over the network, let a small server hold the USB cable and share PKCS#11 from there.
+The ESP32-P4 can do Ethernet, but using it would make the box reachable by everything on the network. If you want signing over the network, let a small server hold the USB cable and share PKCS#11 from there.
 
 The current firmware works only at 480 Mbit/s, so an old 12 Mbit/s hub or port won't do.
 
 ## Keyboard
 
-**The main chip has no USB.** The keyboard port shouldn't share the PC's USB chip, or the PC side could fake key presses. So the keyboard needs a USB host chip: Analog Devices' [MAX3421E](https://www.analog.com/en/products/max3421e.html). It handles keyboards, is still in production, and runs no firmware of its own that could be tampered with. JLCPCB had 11 at US$6.72, which is just enough.
+**The front desk chip has [two USB ports](https://docs.espressif.com/projects/esp-usb/en/latest/esp32p4/usb_host.html):** a fast one for the PC and a slower one for the keyboard. No extra keyboard chip is needed. The front desk could fake key presses if it were hacked, so typing alone never approves anything.
 
 A USB keyboard is the weakest part of the list for security. A tapped cable or a fake keyboard can record a PIN or type commands. So:
 
@@ -146,53 +188,54 @@ Over serial, only `HE`, `ST`, `LK`, `LG`, `XC` and sending in a request or certi
 
 | Part | New work |
 | --- | --- |
-| Board | A new circuit around the XMC7200D. It reuses version 5's USB and SE052F parts and adds the keyboard chip, second and third USB-C sockets, both serial paths, keypad and larger screen. About 100 × 80 mm, 4 layers |
-| Pins | Plenty on a 176-leg chip. The pin map still has to be drawn up and checked |
-| Firmware | Move it to the XMC7200D, write the USB chip's relay, then screen, keypad, keyboard, commands, serial, and building certificates on the box |
-| Room for it | Storage is no longer tight, so RSA can stay. **Memory is now the limit**, as above |
+| Board | Version 5's vault circuit, plus the front desk chip, 32 MB flash, two more USB-C sockets, both serial paths, keypad and larger screen. About 100 × 80 mm, 4 layers |
+| Pins | The vault gives up USB and serial and gains the link, screen and keypad. The pin map still has to be drawn up and checked |
+| Vault firmware | Link to the front desk, flash check, screen and keypad |
+| Front desk firmware | All new: USB, keyboard, commands, serial and building certificates |
+| Room for it | The vault has about 195 KB free, and threshold signing would use about 170 KB of that. The vault must read a certificate to show it to you, and that may not fit unless RSA is left out (saves about 121 KB) |
 | Case | New |
 
 "Everything" today means PKCS#11 HSM, PIV card and OpenPGP card. **FIDO2 security-key login isn't in our firmware.** Say so if you want it.
 
 ## Cost for 8
 
-Estimates in Australian dollars, before shipping, GST and cases. The board isn't designed, so I assumed 100 × 80 mm, 4 layers, gold finish and about 90 parts of 40 kinds, plus about US$2 a board for the parts around the second chip.
+Estimates in Australian dollars, before shipping, GST and cases. The board isn't designed, so I assumed 100 × 80 mm, 4 layers, gold finish and about 90 parts of 40 kinds, plus about US$6 a board for the 32 MB flash and the parts around the front desk chip.
 
 | US$ | JLCPCB | PCBWay |
 | --- | --- | --- |
 | 10 bare boards | 32 | 87 |
 | Assembling 8 | 75 | 159 |
-| Main chips (9 at DigiKey's 26.06) | 235 | 235 |
-| USB chips, with spares | 198 (9 at 22.01) | 155 (10 at Mouser's 15.45) |
-| Parts around the USB chip (estimate) | 18 | 18 |
+| Vault chips, with spares | 198 (9 at 22.01) | 155 (10 at Mouser's 15.45) |
+| Front desk chips (9 at 8.39) | 75 | 75 |
+| 32 MB flash and parts around it (estimate) | 54 | 54 |
 | SE052F security chips (9) | 69 | 69 |
-| Keyboard chips (9) | 60 | 60 |
 | Other parts, sockets, keypad (estimate) | 131 | 131 |
 | Screens (9, estimate) | 90 | 90 |
-| **Total, US$** | **908** | **1,004** |
-| **Total, A$** | **about 1,400** | **about 1,545** |
-| **Each, A$** | **about 175** | **about 195** |
+| **Total, US$** | **724** | **820** |
+| **Total, A$** | **about 1,115** | **about 1,265** |
+| **Each, A$** | **about 140** | **about 160** |
 
 - Board prices and PCBWay's assembly price are from both makers' own calculators today. JLCPCB's assembly is worked out from its [published fees](https://jlcpcb.com/help/article/pcb-assembly-price) for its Economic service. If the board needs its Standard service, add about US$75.
 - PCBWay's parts prices are my estimate. It quotes parts only after files are uploaded.
-- JLCPCB has only 2 main chips, so the rest would have to be bought elsewhere and sent to it. That postage isn't included.
+- At JLCPCB both chips are pre-order: about 9 days for the vault chip and 10 for the front desk chip. The 32 MB flash is in stock (6,509 at US$3.74).
+- The front desk chip has very fine contacts underneath, so the factory has to fit it.
 - US$1 is taken as A$1.54, as in version 5.
 
 ## Suggested order of work
 
 **To get the end-to-end quote:**
 
-1. Agree on the main chip.
+1. Agree on the design.
 2. Draw the circuit, check the pin map and make the parts list.
 3. Lay out the board and make the factory files.
 4. Get prices for those files from both JLCPCB and PCBWay: boards, parts, assembly, shipping to Australia and GST.
 
-**Before paying for that order:** get the main chip's start-up and signing code running on Infineon's KIT_XMC72_EVK board (US$254.86, none in stock at DigiKey when I looked, 1 due 29 December). **Nothing in this project has run on real hardware yet.** Then order 10 boards, assemble 8, and prove one or two before locking any.
+**Before paying for that order:** get both firmwares talking on two ready-made boards, ST's NUCLEO-U5A5ZJ-Q and any ESP32-P4 board. **Nothing in this project has run on real hardware yet.** Then order 10 boards, assemble 8, and prove one or two before locking any.
 
 ## Not checked
 
-- DigiKey's stock, because its site blocks automatic checks. Mouser started refusing them too, so the MAX3421E figure is JLCPCB's only.
-- Live stock of the XMC7200D anywhere except JLCPCB. RS Australia also refused the check.
-- Whether the XMC7200D's encryption hardware resists power-measurement attacks. I found no claim that it does.
+- DigiKey's live stock, because its site blocks automatic checks. DigiKey figures here come from stored copies of its pages.
+- The vault reading the flash while the front desk is off. It may need a small switch chip between them.
+- Which chip versions JLCPCB would supply. The front desk needs ESP32-P4 revision 3 or later for the Rust drivers.
 - How much room the certificate code needs.
 - The low-profile jack's price and a seller for 8 pieces.
