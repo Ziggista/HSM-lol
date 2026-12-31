@@ -1,0 +1,88 @@
+#!/usr/bin/env python3
+"""The HSM: the release firmware in the RP2350 emulator, shown to pcscd as a card.
+
+The emulated chip's memories and fuses are files in /state/board, made on the
+first start.  They are written before each answer goes out, so stopping the
+container at any moment is only a power cut to the board.
+
+APPROVE: with HSM_APPROVE=auto every press is simulated.  With `ask`, one press
+is simulated for each `hsm-approve`, and the firmware refuses anything else.
+"""
+import importlib.util
+import os
+import signal
+import socket
+import subprocess
+import sys
+import time
+
+BOARD, HSM, ONCE = "/state/board", "/opt/hsm", "/run/hsm/approve-once"
+ATR = bytes.fromhex("3BFE1800008131FE458031815448534D31738021408107FA")
+
+
+def fuse(x):
+    """A fuse row with its error-correction bits, as the RP2350 stores 16 bits."""
+    par = lambda mask: bin(x & mask).count("1") & 1
+    p = [par(m) for m in (0xAD5B, 0x366D, 0xC78E, 0x07F0, 0xF800)]
+    p.append((par(0xFFFF) + sum(p)) & 1)
+    return x | sum(b << i for i, b in enumerate(p)) << 16
+
+
+def make_board():
+    new = BOARD + ".new"
+    subprocess.run(["rm", "-rf", new], check=True)
+    os.makedirs(new)
+    subprocess.run([sys.executable, "-I", f"{HSM}/mkflash.py", f"{HSM}/firmware/pt_2m_prod.json",
+                    f"{HSM}/firmware/pico2hsm-rp2354a_raid-unsigned.bin", f"{new}/flash",
+                    str(2 << 20)], check=True)
+    for chip in "ab":
+        with open(f"{new}/chip-{chip}", "wb") as f:
+            f.write(b"\xff" * (1 << 20))
+    # The storage secret that provisioning burns into a real chip.
+    secret = os.urandom(64)
+    with open(f"{new}/fuses", "w") as f:
+        for i in range(32):
+            row = fuse(int.from_bytes(secret[2 * i:2 * i + 2], "big"))
+            f.write(f"{0x100 + i:x} {row:x}\n{0x120 + i:x} {row ^ 0xFFFFFF:x}\n")
+    os.rename(new, BOARD)
+
+
+def main():
+    if not os.path.exists(BOARD):
+        make_board()
+    sim = subprocess.Popen(
+        [f"{HSM}/hsmsim", "-flash", f"{BOARD}/flash", "-chip-a", f"{BOARD}/chip-a",
+         "-chip-b", f"{BOARD}/chip-b", "-otp", f"{BOARD}/fuses", "-press-file", ONCE],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    signal.signal(signal.SIGTERM, lambda *_: (sim.kill(), sys.exit(0)))
+
+    def ask(line, good="ok"):
+        if line:
+            sim.stdin.write(line + "\n")
+            sim.stdin.flush()
+        words = sim.stdout.readline().split()
+        if words[:1] != [good]:
+            sys.exit(f"emulator: {' '.join(words) or 'stopped'}")
+        return words
+
+    print("board:", " ".join(ask("", "booted")[1:4]), flush=True)
+    ask("button " + ("on" if os.environ.get("HSM_APPROVE", "auto") == "auto" else "off"))
+    s = socket.create_connection(("127.0.0.1", 35963))
+    f = s.makefile("rb")
+    while head := f.read(2):
+        m = f.read(int.from_bytes(head, "big"))
+        if m == b"\4":
+            out = ATR
+        elif len(m) == 1:
+            continue  # power off, power on, reset: the emulated board stays on
+        else:
+            start = time.time()
+            out = bytes.fromhex(ask(f"apdu {m.hex()}")[2])
+            ask("save")
+            if (took := time.time() - start) > 1:  # never the data: it can hold a PIN
+                print(f"board: command {m[1]:02x} took {took:.0f} s", flush=True)
+        s.sendall(len(out).to_bytes(2, "big") + out)
+
+
+if __name__ == "__main__":
+    main()

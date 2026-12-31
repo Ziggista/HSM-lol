@@ -1,0 +1,16 @@
+# OpenSSL with keys in the HSM: "pkcs11:object=LABEL;type=private".
+# PKCS11_PROVIDER_MODULE picks another driver, such as OpenSC's.
+openssl_conf = init
+[init]
+providers = providers
+[providers]
+default = software
+pkcs11 = hsm
+[software]
+activate = 1
+[hsm]
+pkcs11-module-path = /opt/hsm/libpico2hsm_pkcs11.so
+activate = 1
+[req]
+distinguished_name = dn
+[dn]

@@ -1,0 +1,11 @@
+#!/bin/bash
+# pkcs11-tool, logged in to the HSM.  The PIN comes from $PIN, or from the
+# board's own files.  P11_DRIVER=opensc for RSA, P-256 and P-384 keys.
+set -eu
+export PIN=${PIN:-$(cat /state/pins/pin)}
+case ${P11_DRIVER:-mldsa} in
+    mldsa) module=/opt/hsm/libpico2hsm_pkcs11.so ;;
+    opensc) module=$(ls /usr/lib/*/opensc-pkcs11.so) ;;
+    *) echo "P11_DRIVER is mldsa or opensc" >&2; exit 2 ;;
+esac
+exec pkcs11-tool --module "$module" --login --pin env:PIN "$@"
