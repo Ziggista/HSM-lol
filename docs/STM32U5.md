@@ -11,8 +11,8 @@ The same firmware on ST's STM32U5A5RJT6Q (Cortex-M33 at 160 MHz, 2,496 KB of RAM
 | `firmware/src/port/` | What a chip must offer (`Chip`, page flash, SPI, I2C), start-up and command loop on one core, firmware update |
 | `u5boot/` | The loader's decisions: image format, install, rollback log. No hardware, tested on a PC |
 | `stm32u5/hw` | Registers that the loader and the firmware both use |
-| `stm32u5/loader` | The first-stage loader (37 KB of its 64 KB) |
-| `stm32u5/app` | The firmware for the board: pins, clocks, USB (644 KB of its 824 KB) |
+| `stm32u5/loader` | The first-stage loader (60 KB of its 64 KB, 22 KB of it the ML-DSA-87 check) |
+| `stm32u5/app` | The firmware for the board: pins, clocks, USB (655 KB of its 824 KB) |
 | `stm32u5/emu`, `stm32u5/tests` | The firmware in QEMU, and the tests that drive it |
 | `stm32u5/threshold` | Measures whether threshold signing fits; not part of the firmware |
 | `stm32u5/image.py` | Makes, signs and checks images |
@@ -25,7 +25,9 @@ cargo build --release -p loader-u5        # HSM_BOOT_KEYS=... for your own keys
 cargo build --release -p hsm-u5           # for the bench: runs on an open chip
 cargo build --release -p hsm-u5 --no-default-features --features all-modules    # for a locked chip
 B=target/thumbv8m.main-none-eabihf/release
-python3 image.py make $B/hsm-u5 hsm.bin --key KEY.pem --security 1 --release 2.3.0
+python3 image.py new-key owner            # owner.pem and owner.seed: back both up
+python3 image.py public owner             # for HSM_BOOT_KEYS
+python3 image.py make $B/hsm-u5 hsm.bin --key owner --security 1 --release 2.3.0
 python3 image.py bench $B/loader-u5 hsm.bin all.bin      # for 0x08000000, new chip
 ```
 
@@ -36,7 +38,7 @@ The chip's boot ROM checks no signatures. It can only be told to always start at
 1. With the option bytes below, every start goes to the loader at 0x0C000000, in pages that can't be written.
 2. The loader checks the option bytes. If the debug port is closed but another lock is missing, it stops.
 3. If a signed image is waiting, not older than the lowest accepted version, it is installed. A power cut at any point starts the copy again.
-4. The installed image's ECDSA P-256 signature, hash and version are checked twice, with a random pause between.
+4. The installed image's two signatures (ECDSA P-256 and ML-DSA-87), its SHA-384 hash and its version are checked twice, with a random pause between. Both signatures must be good and from the same owner, so breaking one algorithm isn't enough to make an image.
 5. The lowest accepted version goes up to this image's. There is no way down.
 6. The loader hides its own pages and the version log until the next reset, checks that they read as zero, and starts the image.
 
@@ -70,7 +72,7 @@ SAES encrypts two fixed blocks under the chip's hidden key (DHUK), and the stora
 
 ## Firmware update
 
-EXTRAS (`80 54 6E`), see `firmware/src/port/update.rs`. It needs the SO-PIN and one press of APPROVE. `image.py split` prints the commands. The firmware checks the hash and refuses an older version than its own; the loader decides on the signature.
+EXTRAS (`80 54 6E`), see `firmware/src/port/update.rs`. It needs the SO-PIN and one press of APPROVE. `image.py split` prints the commands. The firmware checks the hash and that the ML-DSA-87 signature is intact, and refuses an older version than its own; the loader decides whose signatures count.
 
 ST's USB loader in ROM (hold `BOOT`) works only on an open chip.
 
@@ -100,7 +102,7 @@ High speed (480 Mbit/s), smart-card reader and log port as on the other boards. 
 
 ## Size, and threshold signing
 
-The slot takes a program of up to 842,752 bytes. The firmware is 643,240, and with one threshold ML-DSA signer's code linked in 814,888, so about 27 KB is left. That build has no commands, share storage or prompts for threshold signing yet.
+The slot takes a program of up to 842,752 bytes. The firmware with every module is about 655,000, and both signatures take 7,232. With one threshold ML-DSA signer's code linked in, about 27 KB was left before ML-DSA-87 and ML-KEM came in; now it is about 9 KB (added up, not built). That build has no commands, share storage or prompts for threshold signing yet.
 
 ```sh
 export RUSTUP_TOOLCHAIN=stable       # unless 1.99.1 has the thumbv8m target too

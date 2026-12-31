@@ -6,7 +6,7 @@ A release is unsigned. Every board has its own two signing keys, so no signature
 |---|---|---|
 | Board key 0, the working key | The board's owner | Make that one board run a firmware |
 | Board key 1, the spare | The owner, kept elsewhere | The same, when key 0 is lost or leaked |
-| Release key (ML-DSA-65) | The project | Show that an image is the published one. It can't make any board run anything |
+| Release key (ML-DSA-87) | The project | Show that an image is the published one. It can't make any board run anything |
 
 **If an owner loses both board keys, the board keeps working, but it can never be updated again.** No key can be added or replaced, by anyone. Back up the HSM's own keys and plan to replace the board when an update matters.
 

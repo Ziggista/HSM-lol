@@ -62,6 +62,12 @@ via Cargo / crates.io, which this project does not alter.
 - `x25519-dalek` (BSD-3-Clause) — Isis Lovecruft, dalek-cryptography contributors
 - `zerocopy` (BSD-2-Clause OR Apache-2.0 OR MIT — we select MIT)
 
+## C code kept in this repository
+
+- `mldsa-native` and `mlkem-native` (`pqc/vendor/`), Apache-2.0 OR ISC OR MIT.
+  We select MIT. Copyright (c) The mldsa-native / mlkem-native project authors;
+  the notices are in the files.
+
 ## Unicode-3.0 dependencies
 
 - `unicode-ident` v1.x — `(MIT OR Apache-2.0) AND Unicode-3.0`.  The
