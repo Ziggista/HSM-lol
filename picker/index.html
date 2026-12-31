@@ -110,7 +110,7 @@ const optional = () => D.modules.filter(m => !m.always);
 const label = on => optional().filter(m => on.includes(m.id)).map(m => m.id).join('-') || 'base';
 const find = (on, kind = s.kind, board = s.board) => D.builds.find(b => b.board === board && b.kind === kind && label(b.modules) === label(on));
 const kb = n => `${Math.round(n / 1024)} KB`;
-const text = t => esc(t).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\bdocs\/[\w.]+\.md\b/g, p => `<a href="${REPO}/blob/${encodeURIComponent(D.commit)}/${p}" target="_blank" rel="noopener">${p}</a>`);
+const text = t => esc(t).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\bdocs\/[\w.]+\.md\b/g, p => `<a href="${REPO}/blob/${encodeURIComponent(D.docs || D.commit)}/${p}" target="_blank" rel="noopener">${p}</a>`);
 
 /* Put a module in or out, with what follows from that. Returns what else changed. */
 function toggle(on, id, want) {
@@ -224,7 +224,7 @@ addEventListener('hashchange', () => { const n = D && parse(location.hash); if (
   }
   let kept = '';
   try { kept = localStorage.getItem('hsm-picker') || ''; } catch {}
-  $('source').innerHTML = `Version ${esc(D.version)}, built from commit <a href="${REPO}/tree/${encodeURIComponent(D.commit)}" target="_blank" rel="noopener"><code>${esc(D.commit.slice(0, 10))}</code></a>. <a href="${REPO}/blob/${encodeURIComponent(D.commit)}/docs/MODULES.md" target="_blank" rel="noopener">How the modules work</a>.`;
+  $('source').innerHTML = `Version ${esc(D.version)}, built from commit <a href="${REPO}/tree/${encodeURIComponent(D.commit)}" target="_blank" rel="noopener"><code>${esc(D.commit.slice(0, 10))}</code></a>. <a href="${REPO}/blob/${encodeURIComponent(D.docs || D.commit)}/docs/MODULES.md" target="_blank" rel="noopener">How the modules work</a>.`;
   go(parse(location.hash) || parse(kept) || {});
 })();
 }
