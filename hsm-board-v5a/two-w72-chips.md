@@ -12,7 +12,7 @@
 | Power on | Shared switch signal, separate current limits | They can't be power-cycled one at a time |
 
 - **Fit:** the two 40 mm wide boards sit with a 4 mm gap between them.
-- **Power:** NXP's highest listed running figure is 40 mA typical at 25 °C and 56 mA hot, so about 112 mA for two. Each socket allows about 270 mA and the 3.3 V supply is rated for 600 mA in total.
+- **Power:** NXP's highest listed running figure is 40 mA typical at 25 °C and 56 mA hot, so about 112 mA for two. Each socket allows about 270 mA and the board's fuse allows 500 mA in total.
 
 ## Firmware changes
 
@@ -52,7 +52,7 @@ On the main chip, each socket needs its own pairing key and its own record of wh
 | Current order: one per box, 4 spare chips | 12 | 15 | none |
 | Two in all 8 boxes, 4 spare chips | 20 | 20 | **about A$130** |
 
-That takes the total to about **A$1,590 through JLCPCB** or **A$1,820 through PCBWay**. The extra is 8 chips at US$7.45, about US$13 of small parts, a few dollars of bare boards, and GST. The price for 20 bare boards is my estimate, not read from a calculator.
+That takes the total to about **A$1,630 through JLCPCB** or **A$1,870 through PCBWay**. The extra is 8 chips at US$7.45, about US$13 of small parts, a few dollars of bare boards, and GST. The price for 20 bare boards is my estimate, not read from a calculator.
 
 **The current order is enough to try it.** Eight chips go to the 8 boxes, and the 4 spares can double up some of them. I'd prove one box with two chips first, then buy more chips.
 
