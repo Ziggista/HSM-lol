@@ -1502,6 +1502,8 @@ authority as issuing; a device never revokes itself (`6A80`).  `6A88`
 unknown member, `6A89` already revoked, `6982` / `6985` / `6581` as above.
 
 **IMPORT_MEMBER_CERT (`0x49`) / IMPORT_REVOCATION (`0x4A`), no PIN.**
+Only in builds with `deprecated-algorithms`, because certificates are P-256;
+others answer `6D00`.
 The device checks the domain signature (authority comes from the domain
 key).  Certificates for one member rank sponsor-issued above self-issued,
 then by higher `issued_lamport`; of two revocations of one member, the

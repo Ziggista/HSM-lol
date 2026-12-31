@@ -12,7 +12,7 @@ The same firmware on ST's STM32U5A5RJT6Q (Cortex-M33 at 160 MHz, 2,496 KB of RAM
 | `u5boot/` | The loader's decisions: image format, install, rollback log. No hardware, tested on a PC |
 | `stm32u5/hw` | Registers that the loader and the firmware both use |
 | `stm32u5/loader` | The first-stage loader (60 KB of its 64 KB, 22 KB of it the ML-DSA-87 check) |
-| `stm32u5/app` | The firmware for the board, or for ["Large" rev C](#large-rev-c): pins, clocks, USB (655 KB of its 824 KB) |
+| `stm32u5/app` | The firmware for the board, or for ["Large" rev C](#large-rev-c): pins, clocks, USB (538 KB of its 824 KB) |
 | `stm32u5/emu`, `stm32u5/tests` | The firmware in QEMU, and the tests that drive it |
 | `stm32u5/threshold` | Measures whether threshold signing fits; not part of the firmware |
 | `stm32u5/image.py` | Makes, signs and checks images |
@@ -183,11 +183,21 @@ With the key board plugged in, PINs are typed on the box and never cross USB. Th
 
 ## Size, and threshold signing
 
-The slot takes a program of up to 842,752 bytes. The firmware with every module is about 655,000, and both signatures take 7,232. With one threshold ML-DSA signer's code linked in, about 27 KB was left before ML-DSA-87 and ML-KEM came in; now it is about 9 KB (added up, not built). That build has no commands, share storage or prompts for threshold signing yet.
+The slot takes a program of up to 842,752 bytes. The firmware for "Large" with every module is 551,116, and both signatures take 7,232. With one threshold ML-DSA signer's code linked in, 102,320 bytes are left (built and measured on 2026-12-31). That build has no commands, share storage or prompts for threshold signing yet.
+
+What made that room, measured on the build for "Large":
+
+| Change | Saved |
+| --- | --- |
+| P-256 and secp256k1 left out of builds without `deprecated-algorithms` | 51,976 bytes |
+| One version of the `sha2` crate instead of two | 29,208 bytes |
+| Its compact form (`sha2/force-soft-compact`) | 10,976 bytes |
+
+The compact form needs 62 instructions a byte for SHA-256 instead of 49, and 99 instead of 108 for SHA-512, counted in the emulator on 16 KB. It has not been timed on the chip.
 
 ```sh
 export RUSTUP_TOOLCHAIN=stable       # unless 1.99.1 has the thumbv8m target too
-stm32u5/threshold/run.sh size        # links the signer in and compares with the slot
+BOARD=large stm32u5/threshold/run.sh size   # links the signer in and compares with the slot
 OPT=z stm32u5/threshold/run.sh ram   # one signer on an emulated Cortex-M33, in the RAM left free
 ```
 
