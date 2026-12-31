@@ -1,0 +1,12 @@
+[package]
+name = "harness"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+vault = { path = "../vault" }
+# run.sh puts the threshold prototype there.
+rime = { path = "../target/threshold/threshold-mldsa/vendor/rime" }
+libc = "0.2"
