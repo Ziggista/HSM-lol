@@ -3,6 +3,7 @@
 //! machine's external RAM, which a reset leaves alone.
 
 use pico2hsm_core::error::StorageError;
+use pico2hsm_firmware::storage::flash_layout as fl;
 use pico2hsm_firmware::storage::mirror::SpiPort;
 use pico2hsm_u5boot::flash::{PageFlash, PAGE, QUAD};
 use pico2hsm_u5boot::map;
@@ -34,6 +35,8 @@ pub struct Hold {
     pub scratch: [u32; 4],
     /// The power goes in the middle of this many writes from now; 0: stays.
     pub fuel: u32,
+    /// Only the records of PIN tries count for `fuel`.
+    pub only_tries: u32,
     pub writes: u32,
     pub refused: u32,
     pub noise: u64,
@@ -79,11 +82,20 @@ fn bytes(at: usize, len: usize) -> &'static mut [u8] {
     unsafe { core::slice::from_raw_parts_mut(at as *mut u8, len) }
 }
 
+/// A record of a PIN's tries (`storage::retry_counter`), not one of the other
+/// values in the same log: the RSA stock writes those by itself.
+fn is_try(at: usize, quad: &[u8; QUAD]) -> bool {
+    // One sector of the store is one page here.
+    let first = fl::RETRY_COUNTER_OFFSET / fl::SECTOR;
+    let log = first..first + fl::RETRY_COUNTER_SECTORS;
+    log.contains(&(at as u32 / PAGE)) && quad[0] == b'R'
+}
+
 /// Count one write.  `true`: the power goes now, in the middle of it.
-fn cut() -> bool {
+fn cut(is_try: bool) -> bool {
     let h = hold();
     h.writes += 1;
-    if h.fuel == 0 {
+    if h.fuel == 0 || (h.only_tries != 0 && !is_try) {
         return false;
     }
     h.fuel -= 1;
@@ -121,7 +133,7 @@ impl PageFlash for RamFlash {
             hold().refused += 1;
             return false;
         }
-        if cut() {
+        if cut(is_try(at, quad)) {
             *state = TORN;
             power_off()
         }
@@ -132,7 +144,7 @@ impl PageFlash for RamFlash {
     fn erase(&self, page: u32) -> bool {
         let (at, len) = ((page * PAGE) as usize, PAGE as usize);
         let state = &mut bytes(STATE, FLASH_LEN / QUAD)[at / QUAD..(at + len) / QUAD];
-        if cut() {
+        if cut(false) {
             // Some cells erased, some not, some neither.
             for (i, s) in state.iter_mut().enumerate() {
                 match i % 3 {
@@ -246,7 +258,7 @@ impl Eeprom {
             0x02 | 0x20 if self.protected() => self.enabled = false,
             0x02 if self.enabled && self.len > 0 => {
                 let (page, start) = (self.at & !511, self.at % 512);
-                let half = cut().then_some(self.len / 2);
+                let half = cut(false).then_some(self.len / 2);
                 for i in 0..half.unwrap_or(self.len) {
                     self.mem()[page + (start + i) % 512] = self.page[i % 512];
                 }
@@ -257,7 +269,7 @@ impl Eeprom {
             }
             0x20 if self.enabled && self.n == 4 => {
                 let s = self.at & !4095;
-                let torn = cut();
+                let torn = cut(false);
                 self.mem()[s..s + if torn { 2048 } else { 4096 }].fill(0xFF);
                 if torn {
                     power_off()
