@@ -56,6 +56,14 @@ def test_pins_from_the_computer(monkeypatch):
     assert "keys for 0 to 9" in box(monkeypatch, "set-up", source=1, typed="secret!")[1]
 
 
+def test_a_box_that_takes_both_lets_the_person_choose(monkeypatch):
+    monkeypatch.setattr(ca.getpass, "getpass", lambda p: "")
+    sent = []
+    hsm = ca.Hsm(lambda apdu: (sent.append(bytes(apdu)), (b"\1\1", 0x9000))[1])
+    hsm.login()
+    assert sent[-1][7:-2] == bytes.fromhex("00200081")
+
+
 def test_where_pins_come_from(monkeypatch):
     sent, refused = box(monkeypatch, "pins-from", "pc", source=0)
     assert not refused and [s[1:4] for s in sent if s[1] == 0x5C and s[2] != 1] == [b"\x5C\0\0", b"\x5C\2\1"]
