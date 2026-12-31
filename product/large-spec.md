@@ -197,7 +197,7 @@ All of these are proposed.
 
 | # | Requirement | From | State |
 | --- | --- | --- | --- |
-| M1 | PC tools choose a box by serial number, and refuse to guess when more than one is plugged in | Proposed | Not built. `mldsa-ca.py` always takes the first one |
+| M1 | PC tools choose a box by serial number, and refuse to guess when more than one is plugged in | Proposed | **Built for the certificate tool, `mldsa-ca.py`** ([PR 17](https://github.com/ziggista/hsm-lol/pull/17)), and tested with simulated readers only. `--serial` picks a box, and with several plugged in it stops until told which. Windows doesn't show serial numbers, so there `--reader` picks by reader name. `hsm-tool.py` is unchanged |
 | M2 | The PKCS#11 driver asks the box for its serial number, so it is also right on Windows | Proposed | Not built. It reads the reader's name |
 | M3 | The screen can show the box's serial number, to match it to a label | Proposed | Not built |
 
@@ -208,7 +208,7 @@ The aim is 2 of 3 first, with up to 5 boxes. It stays out of the normal build un
 ## Suggested order
 
 1. PIN entry on the box (F5).
-2. Choosing a box by serial number (M1 to M3).
+2. The rest of choosing a box by serial number: the box reports its own, for Windows and the PKCS#11 driver (M2), and shows it on the screen (M3).
 3. Serial command line and certificate export (F7).
 4. Keys on the 64 MB flash (F8), then the W72 (F10).
 5. Threshold signing.
