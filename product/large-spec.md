@@ -33,7 +33,7 @@ This is what the finished box must do. The [product specification](product-spec.
 | F4 | Wiping keys takes a switch and a 10 second hold | Asked | Built, except for the W72 |
 | F5 | **PINs are typed on the box, never on the PC** | Asked | **Built** ([PR 22](https://github.com/ziggista/hsm-lol/pull/22)), tested on a PC and an emulator only. [Details below](#pin-entry-on-the-box) |
 | F6 | Fast signing through PKCS#11 | Asked | Driver built. Speed not measured |
-| F7 | Simple command line with two-letter commands over the serial port, also for issuing-CA certificate import and export | Asked | Not built |
+| F7 | Simple command line with two-letter commands over the serial port, also for issuing-CA certificate import and export | Asked | Not built. [Which commands are missing](large-commands.md) |
 | F8 | Keys kept on the 64 MB flash as well as the backups, split into blocks that can repair themselves | Asked | Not built |
 | F9 | The most important CA key can live inside the SE052F | Asked | Not built. That chip does classical keys only |
 | F10 | Signing with the W72 | Asked | Separate firmware exists, for ML-DSA-65 only. The main chip can't talk to it yet. [How it keeps keys](#keys-in-the-w72) |
