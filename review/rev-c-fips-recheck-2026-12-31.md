@@ -122,9 +122,38 @@ Print the window only as large as the switch, so a tool can't reach past it to t
 
 Keep the photos, logs and seal records in one evidence folder. That is what an assessor asks to see.
 
-## 5. What I didn't check
+## 5. Level 3
 
-- The ISO/IEC 19790 text behind section 4.
+**Level 3 as a whole isn't reachable on this build, but six of its features are, in firmware.** It needs permanent locks and a hard, sealed-for-good covering, and you've chosen neither for a first build. From my knowledge of the standard, as in section 4.
+
+| Level 3 asks for | Can we? | How |
+| --- | --- | --- |
+| Login per person, not per role | Yes, firmware | Named operators, each with their own PIN, and a log of who did what |
+| PINs and key parts never cross an open wire | Mostly there | The built-in keys and screen already keep the PIN off the PC. Shares leave encrypted with ML-KEM-1024 (A4) |
+| Wipe when a cover is opened | Yes, firmware | Case switch on the battery-backed tamper pin, already on the board |
+| Protection from odd voltage and temperature | Partly, firmware | The main chip's own voltage, temperature and clock alarms. A lab would still test the whole box |
+| Self-tests repeated while running | Yes, firmware | A timer, or every so many signatures |
+| The box does its own wipe and shows that it did | Yes | The ZEROISE ARM switch with APPROVE, plus a light or screen message. This one is already asked for at Level 2 |
+| Hard covering that can't be removed without damage | Not now | Potting in hard epoxy, about A$20 of resin. It ends debugging and repair, so only for a later, proven board |
+| No way in through debug or loaders | Not now | Needs the permanent locks on both chips |
+| Stricter build records and code-level tests | Paper | Automated build with every version tracked. Mostly done by using git |
+
+The SE052F is itself certified at Level 3, so whatever stays inside it has that protection whatever the rest of the box claims.
+
+### Level 3 tests you can run yourselves
+
+| Claim | Test | Needs |
+| --- | --- | --- |
+| Per-person login | One operator tries another's actions and PIN. The log names the right person each time | Emulator |
+| PIN never on the wire | Record the USB traffic while signing and search it for the PIN and for any share | Real board, Wireshark with USB capture |
+| Cover wipe | As in section 4, and repeat with USB plugged in and with a flat coin cell | Real board |
+| Voltage | Feed 3.3 V from a bench supply and sweep it down and up. The box must work correctly or stop. It must never give a wrong signature | Real board with the 3.3 V link opened (addition 9), bench supply |
+| Temperature | Run signing in a freezer bag in the freezer, then under a hair dryer with a thermometer. Same pass rule | Real board |
+| Repeated self-tests | Corrupt a known answer in memory with the debug probe while running. The next self-test must stop the box | Real board, unlocked, debug probe |
+
+## 6. What I didn't check
+
+- The ISO/IEC 19790 text behind sections 4 and 5.
 - The guidance PDF itself. I read NIST's change log for it and two third-party summaries of items 10.3.A and 10.2.A.
 - ASD's pages today. The notes from this morning stand.
 - Whether the firmware sets ST's certified random generator values, and whether an ML-DSA verifier fits in the loader.
