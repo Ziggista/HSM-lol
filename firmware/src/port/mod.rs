@@ -8,6 +8,8 @@
 //! - `flash`: the store regions on internal flash that is written in
 //!   16-byte units with an error-correcting code (host-tested);
 //! - `run`: start-up, the command loop and the USB side (`cfg(port)`);
+//! - `panel`, `screen`, `zeroise`: a front panel, and the wipe that is
+//!   started there (host-tested);
 //! - `update`: a new image over USB, for the loader to install (host-tested).
 //!
 //! One processor core instead of two.  What ran on the RP2350's core1 runs
@@ -16,9 +18,12 @@
 //! mailboxes, the stall detector) means "thread mode" here.
 
 pub mod flash;
+pub mod panel;
 #[cfg(port)]
 pub mod run;
+pub mod screen;
 pub mod update;
+pub mod zeroise;
 
 use core::cell::UnsafeCell;
 use core::sync::atomic::{AtomicBool, Ordering};

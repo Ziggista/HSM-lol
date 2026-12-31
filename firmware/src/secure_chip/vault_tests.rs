@@ -469,3 +469,27 @@ fn an_initialize_can_be_cut_anywhere() {
         }
     }
 }
+
+/// Zeroise: nothing is left behind either PIN, and it is never called done
+/// without the chip's word for it.
+#[test]
+fn a_wipe_leaves_nothing_in_the_chip() {
+    let c = Shared::fitted();
+    assert!(!vault::answered());
+    for (gate, pin) in [(Gate::User, USER), (Gate::SecurityOfficer, SO)] {
+        assert!(vault::seal(gate, pin, 3, &Secret::new([5; 32])).is_ok());
+    }
+    assert!(vault::answered());
+    // Two erases, two looks: the link fails at any of them.
+    for calls in 0..4 {
+        c.answers(calls);
+        assert_eq!(vault::wipe(), Err(ChipError::Link), "{calls}");
+    }
+    c.silent(false);
+    assert_eq!(vault::wipe(), Ok(()));
+    for gate in [Gate::User, Gate::SecurityOfficer] {
+        let left = c.clone().open(gate, &[0; PIN_KEY_LEN]);
+        assert_eq!(left.unwrap_err(), ChipError::Empty);
+    }
+    assert_eq!(vault::wipe(), Ok(()), "a blank chip is fine too");
+}

@@ -15,14 +15,16 @@
 mod memory;
 mod time;
 
-use core::sync::atomic::{AtomicU32, AtomicU8, Ordering::SeqCst};
+use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering::SeqCst};
 use cortex_m_rt::{entry, exception};
 use defmt_rtt as _;
 use embassy_executor::InterruptExecutor;
 use embassy_time::{Instant, Timer};
-use memory::{hold, Eeprom, RamFlash};
+use memory::{hold, switch, Big, Eeprom, RamFlash};
 use pico2hsm_firmware::port::flash::PageFlash;
+use pico2hsm_firmware::port::panel::{self, Panel, Switches};
 use pico2hsm_firmware::port::run::{self, ChipWires, Parts, Wires};
+use pico2hsm_firmware::port::screen::{Line, Lines};
 use pico2hsm_firmware::port::{Chip, Light, Locks};
 use pico2hsm_firmware::secure_chip::se05x::{Bus, NoAnswer};
 use pico2hsm_u5boot::{image, install};
@@ -99,8 +101,13 @@ impl Chip for Emulated {
         cortex_m::peripheral::SCB::sys_reset()
     }
     fn button_down(&self) -> bool {
-        // 1: someone who presses it again and again.
-        BUTTON.load(SeqCst) == 1 && Instant::now().as_millis() % 120 < 60
+        match BUTTON.load(SeqCst) {
+            // Someone who presses it again and again.
+            1 => Instant::now().as_millis() % 120 < 60,
+            // Held down.
+            2 => true,
+            _ => false,
+        }
     }
     fn light(&self, light: Light, on: bool) {
         let bit = 1 << light as u8;
@@ -122,6 +129,40 @@ impl Chip for Emulated {
     }
     fn staging(&self) -> Option<&'static dyn PageFlash> {
         Some(&RamFlash)
+    }
+}
+
+/// The front panel of "Large" rev C, as far as the firmware sees it.
+struct Front;
+static SCREEN: critical_section::Mutex<core::cell::RefCell<Lines>> =
+    critical_section::Mutex::new(core::cell::RefCell::new([const { Line::new() }; 4]));
+/// The APPROVE lights are bit 2 of the lights the host sees; bit 3 stays on
+/// once they have been.
+const APPROVE: u8 = 4;
+const APPROVE_SEEN: u8 = 8;
+
+impl Panel for Front {
+    fn armed(&mut self) -> bool {
+        hold().switches & switch::ARM != 0
+    }
+    fn switches(&mut self) -> Option<Switches> {
+        let s = hold().switches;
+        (s & switch::NO_EXPANDER == 0).then_some(Switches {
+            backup_lock: s & switch::LOCK != 0,
+            w72_on: s & switch::W72 != 0,
+        })
+    }
+    fn approve_light(&mut self, on: bool) -> bool {
+        if on {
+            LIGHTS.fetch_or(APPROVE | APPROVE_SEEN, SeqCst);
+        } else {
+            LIGHTS.fetch_and(!APPROVE, SeqCst);
+        }
+        true
+    }
+    fn show(&mut self, lines: &Lines) {
+        critical_section::with(|cs| *SCREEN.borrow(cs).borrow_mut() = lines.clone());
+        serve_during_wipe();
     }
 }
 
@@ -186,6 +227,114 @@ async fn get() -> u8 {
     }
 }
 
+/// What needs no running device.
+fn simple(kind: u8, data: &[u8]) {
+    match kind {
+        b'B' => {
+            BUTTON.store(data[0], SeqCst);
+            uart::frame(b'B', &[]);
+        }
+        // Cut the power in the middle of the n-th write from now.
+        b'C' => {
+            hold().fuel = u32::from_le_bytes([data[0], data[1], data[2], data[3]]);
+            uart::frame(b'C', &[]);
+        }
+        // Lose copy 0 or 1 (a memory chip) or 2 (internal flash).
+        b'D' => {
+            memory::damage(data[0]);
+            uart::frame(b'D', &[]);
+        }
+        // DIP switches.
+        b'P' => {
+            hold().switches = data[0].into();
+            uart::frame(b'P', &[]);
+        }
+        // The screen, 16 letters a line; also forgets that the APPROVE
+        // lights were on.
+        b'T' => {
+            let mut out = [b' '; 64];
+            critical_section::with(|cs| {
+                for (o, l) in out.chunks_mut(16).zip(SCREEN.borrow(cs).borrow().iter()) {
+                    o[..l.len()].copy_from_slice(l.as_bytes());
+                }
+            });
+            LIGHTS.fetch_and(!APPROVE_SEEN, SeqCst);
+            uart::frame(b'T', &out);
+        }
+        // What the memories still hold.
+        b'L' => {
+            let mut out = [0u8; 16];
+            for (o, w) in out.chunks_mut(4).zip(memory::left()) {
+                o.copy_from_slice(&w.to_le_bytes());
+            }
+            uart::frame(b'L', &out);
+        }
+        // Something in the big flash.
+        b'G' => {
+            memory::soil_big();
+            uart::frame(b'G', &[]);
+        }
+        b'R' => cortex_m::peripheral::SCB::sys_reset(),
+        // Broken flash rules, writes, deepest stack, lights.
+        b'I' => {
+            let mut out = [0u8; 16];
+            for (o, w) in out.chunks_mut(4).zip([
+                hold().refused,
+                hold().writes,
+                stack_used(),
+                LIGHTS.load(SeqCst).into(),
+            ]) {
+                o.copy_from_slice(&w.to_le_bytes());
+            }
+            uart::frame(b'I', &out);
+        }
+        _ => {}
+    }
+}
+
+/// `host` isn't running yet: a wipe is going on, before the start is over.
+static HOST_RUNS: AtomicBool = AtomicBool::new(false);
+static WIPE_TOLD: AtomicBool = AtomicBool::new(false);
+
+/// Then the host gets a `W`, and its simple requests are answered from here.
+fn serve_during_wipe() {
+    if HOST_RUNS.load(SeqCst) {
+        return;
+    }
+    if !WIPE_TOLD.swap(true, SeqCst) {
+        drain();
+        uart::frame(b'W', &[]);
+    }
+    simple_frame();
+}
+
+/// A restart in the middle of a command loses the rest of it, as on USB.
+fn drain() {
+    let mut quiet = Instant::now();
+    while quiet.elapsed().as_millis() < 20 {
+        if uart::try_get().is_some() {
+            quiet = Instant::now();
+        }
+    }
+}
+
+/// Take one simple request, if one has begun to come in.
+fn simple_frame() {
+    let get = || loop {
+        if let Some(b) = uart::try_get() {
+            return b;
+        }
+    };
+    if let Some(kind) = uart::try_get() {
+        let n = usize::from(u16::from_le_bytes([get(), get()]));
+        let mut data = [0; 8];
+        for b in &mut data[..n] {
+            *b = get();
+        }
+        simple(kind, &data[..n]);
+    }
+}
+
 /// The host's side of USB: one command, one answer.
 #[embassy_executor::task]
 async fn host() {
@@ -203,7 +352,14 @@ async fn host() {
             b'A' => {
                 APDU_EPOCH.store(SESSION_EPOCH.load(SeqCst), SeqCst);
                 run::post_apdu(data).await;
-                let r = run::response().await;
+                // A person may do something while the command waits.
+                let r = loop {
+                    let wait = embassy_time::Duration::from_millis(1);
+                    if let Ok(r) = embassy_time::with_timeout(wait, run::response()).await {
+                        break r;
+                    }
+                    simple_frame();
+                };
                 uart::frame(b'A', &r);
             }
             // Unplugged and plugged in again, power staying on.
@@ -214,35 +370,7 @@ async fn host() {
                 drop(run::response().await);
                 uart::frame(b'S', &[]);
             }
-            b'B' => {
-                BUTTON.store(data[0], SeqCst);
-                uart::frame(b'B', &[]);
-            }
-            // Cut the power in the middle of the n-th write from now.
-            b'C' => {
-                hold().fuel = u32::from_le_bytes([data[0], data[1], data[2], data[3]]);
-                uart::frame(b'C', &[]);
-            }
-            // Lose copy 0 or 1 (a memory chip) or 2 (internal flash).
-            b'D' => {
-                memory::damage(data[0]);
-                uart::frame(b'D', &[]);
-            }
-            b'R' => cortex_m::peripheral::SCB::sys_reset(),
-            // Broken flash rules, writes, deepest stack, lights.
-            b'I' => {
-                let mut out = [0u8; 16];
-                for (o, w) in out.chunks_mut(4).zip([
-                    hold().refused,
-                    hold().writes,
-                    stack_used(),
-                    LIGHTS.load(SeqCst).into(),
-                ]) {
-                    o.copy_from_slice(&w.to_le_bytes());
-                }
-                uart::frame(b'I', &out);
-            }
-            _ => {}
+            _ => simple(kind, data),
         }
     }
 }
@@ -306,6 +434,9 @@ fn main() -> ! {
     let version = loaded.map_or(0, |h| h.security_version());
 
     pico2hsm_firmware::port::install(&Emulated);
+    static F: StaticCell<Front> = StaticCell::new();
+    static G: StaticCell<Big> = StaticCell::new();
+    panel::install(F.init(Front));
     static A: StaticCell<Eeprom> = StaticCell::new();
     static B: StaticCell<Eeprom> = StaticCell::new();
     static S: StaticCell<NoSecureChip> = StaticCell::new();
@@ -316,16 +447,12 @@ fn main() -> ! {
         chip_a: Wires(A.init(Eeprom::new(0))),
         chip_b: Wires(B.init(Eeprom::new(1))),
         secure_chip: ChipWires(S.init(NoSecureChip)),
+        bulk: Some(G.init(Big(0))),
         hardware_key: Some(key),
     });
     hold().by_watchdog = 0;
-    // A restart in the middle of a command loses the rest of it, as on USB.
-    let mut quiet = embassy_time::Instant::now();
-    while quiet.elapsed().as_millis() < 20 {
-        if uart::try_get().is_some() {
-            quiet = embassy_time::Instant::now();
-        }
-    }
+    drain();
+    HOST_RUNS.store(true, SeqCst);
     uart::frame(b'U', &version.to_le_bytes());
     let above = ABOVE.start(ABOVE_IRQ);
     above.spawn(feeder().expect("task"));

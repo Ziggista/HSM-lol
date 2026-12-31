@@ -13,6 +13,9 @@ const STATE: usize = 0x8040_0000;
 const CHIPS: [usize; 2] = [0x8050_0000, 0x8060_0000];
 const CHIP_LEN: usize = 1 << 20;
 const HOLD: usize = 0x8070_0000;
+/// The big flash, a small one here.
+const BULK: usize = 0x8080_0000;
+const BULK_LEN: usize = 1 << 20;
 
 const ERASED: u8 = 1;
 const WRITTEN: u8 = 2;
@@ -33,6 +36,21 @@ pub struct Hold {
     pub writes: u32,
     pub refused: u32,
     pub noise: u64,
+    /// Status registers of the two memory chips.
+    pub chip_status: [u32; 2],
+    /// DIP switches ([`switch`]).
+    pub switches: u32,
+}
+
+/// Bits of [`Hold::switches`].
+pub mod switch {
+    pub const ARM: u32 = 1;
+    pub const LOCK: u32 = 2;
+    pub const W72: u32 = 4;
+    /// The light chip doesn't answer.
+    pub const NO_EXPANDER: u32 = 8;
+    /// Memory chip B doesn't answer.
+    pub const NO_CHIP_B: u32 = 16;
 }
 
 /// Emulated hardware: everything may touch it at any time, one word at a
@@ -48,6 +66,7 @@ pub fn hold() -> &'static mut Hold {
         for c in CHIPS {
             bytes(c, CHIP_LEN).fill(0xFF);
         }
+        bytes(BULK, BULK_LEN).fill(0xFF);
     }
     h
 }
@@ -155,7 +174,17 @@ impl Eeprom {
     fn mem(&self) -> &'static mut [u8] {
         bytes(CHIPS[self.chip], CHIP_LEN)
     }
+    fn status(&self) -> &'static mut u32 {
+        &mut hold().chip_status[self.chip]
+    }
+    fn protected(&self) -> bool {
+        *self.status() & 0x1C != 0
+    }
     fn byte(&mut self, b: u8) -> u8 {
+        if self.chip == 1 && hold().switches & switch::NO_CHIP_B != 0 {
+            self.op = 0;
+            return 0xFF;
+        }
         let n = self.n;
         self.n += 1;
         if n == 0 {
@@ -171,7 +200,7 @@ impl Eeprom {
             0x05 => {
                 let s = u8::from(self.busy > 0);
                 self.busy = self.busy.saturating_sub(1);
-                s | u8::from(self.enabled) << 1
+                s | u8::from(self.enabled) << 1 | *self.status() as u8
             }
             0x9F => [0x20, 0x00, 0x14].get(n - 1).copied().unwrap_or(0),
             0x03 | 0x02 | 0x20 if n < 4 => {
@@ -182,6 +211,10 @@ impl Eeprom {
                 let v = self.mem()[self.at];
                 self.at = (self.at + 1) % CHIP_LEN;
                 v
+            }
+            0x01 if n == 1 => {
+                self.page[0] = b;
+                0
             }
             0x02 => {
                 self.page[self.len % 512] = b;
@@ -195,6 +228,14 @@ impl Eeprom {
     fn execute(&mut self) {
         match self.op {
             0x06 if self.n == 1 => self.enabled = true,
+            // The W pin is low while the backup lock is on.
+            0x01 if self.enabled && self.n == 2 => {
+                if hold().switches & switch::LOCK == 0 || *self.status() & 0x80 == 0 {
+                    *self.status() = (self.page[0] & 0xDC).into();
+                }
+                self.enabled = false;
+            }
+            0x02 | 0x20 if self.protected() => self.enabled = false,
             0x02 if self.enabled && self.len > 0 => {
                 let (page, start) = (self.at & !511, self.at % 512);
                 let half = cut().then_some(self.len / 2);
@@ -235,6 +276,52 @@ impl SpiPort for Eeprom {
         Ok(())
     }
     fn delay_us(&mut self, _: u32) {}
+}
+
+/// The big flash: `erase` takes a few looks at it.
+pub struct Big(pub u32);
+
+impl pico2hsm_firmware::port::zeroise::Bulk for Big {
+    fn probe(&mut self) -> Option<u32> {
+        Some(BULK_LEN as u32)
+    }
+    fn read(&mut self, at: u32, buf: &mut [u8]) -> bool {
+        buf.copy_from_slice(&bytes(BULK, BULK_LEN)[at as usize..][..buf.len()]);
+        true
+    }
+    fn erase(&mut self) -> bool {
+        self.0 = 4;
+        true
+    }
+    fn busy(&mut self) -> bool {
+        self.0 -= 1;
+        if self.0 == 0 {
+            bytes(BULK, BULK_LEN).fill(0xFF);
+        }
+        self.0 > 0
+    }
+    fn sleep_ms(&mut self, ms: u32) {
+        embassy_time::block_for(embassy_time::Duration::from_millis(ms.into()));
+    }
+}
+
+/// For the host: how many bytes aren't blank in the main chip's store, in
+/// each memory chip, and in the big flash.
+pub fn left() -> [u32; 4] {
+    use pico2hsm_u5boot::map;
+    let count = |at, len| bytes(at, len).iter().filter(|&&b| b != 0xFF).count() as u32;
+    let page = PAGE as usize;
+    let (from, to) = (map::STORE as usize * page, map::END as usize * page);
+    [
+        count(FLASH + from, to - from),
+        count(CHIPS[0], CHIP_LEN),
+        count(CHIPS[1], CHIP_LEN),
+        count(BULK, BULK_LEN),
+    ]
+}
+
+pub fn soil_big() {
+    bytes(BULK, BULK_LEN)[12_345] = 1;
 }
 
 /// Garbage in one of the three copies of the key store.

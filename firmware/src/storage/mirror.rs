@@ -32,6 +32,12 @@
 //! was never acknowledged).  A cut later leaves the internal copy right and
 //! the chips are caught up at the next boot.
 //!
+//! # Locked chips ([`Mirrored::lock_copies`])
+//! A person can freeze the chips' content with a switch.  The store goes on
+//! without them, as with a chip that has failed: the first change leaves
+//! them behind ([`Health::chip_ok`] goes false, which is no error), and the
+//! scrub after unlocking catches them up.
+//!
 //! # Chip layout (the first 1 MiB of the chip)
 //! ```text
 //! sector 0..255   the keystore region, byte for byte
@@ -73,6 +79,12 @@ pub trait MirrorChip {
     fn write(&mut self, offset: u32, data: &[u8]) -> Result<(), StorageError>;
     /// Bring a 4 KiB sector back to 0xFF.
     fn erase_sector(&mut self, sector: u32) -> Result<(), StorageError>;
+    /// Refuse every write and erase from now on, or take them again.
+    /// `Err`: it is not as asked.
+    fn protect(&mut self, on: bool) -> Result<(), StorageError> {
+        let _ = on;
+        Ok(())
+    }
 }
 
 /// What the redundancy has seen since power-up (STORE HEALTH).
@@ -312,6 +324,8 @@ pub struct Mirrored<I, T, A, B> {
     /// The chip's tag area was not blank at the start of this scrub: a bad
     /// sector on it is damage, not a new chip being filled.
     used: [bool; CHIPS],
+    /// Write-protected ([`Self::lock_copies`]).
+    locked: [bool; CHIPS],
     health: Health,
     buf: [u8; SECTOR],
 }
@@ -328,6 +342,7 @@ impl<I: StoreFlash, T: CounterFlash, A: MirrorChip, B: MirrorChip> Mirrored<I, T
             b,
             up: [false; CHIPS],
             used: [false; CHIPS],
+            locked: [false; CHIPS],
             health: Health::default(),
             buf: [0; SECTOR],
         };
@@ -369,10 +384,24 @@ impl<I: StoreFlash, T: CounterFlash, A: MirrorChip, B: MirrorChip> Mirrored<I, T
         }
     }
 
+    /// Whether chip `c` takes the change that is due now.  A locked one is
+    /// behind from here on.
+    fn writable(&mut self, c: usize) -> bool {
+        self.up[c] &= !self.locked[c];
+        self.up[c]
+    }
+
+    /// Write-protect the chips, or let them be written again.  A chip that
+    /// won't be unlocked (its W pin is still low) counts as locked.
+    pub fn lock_copies(&mut self, on: bool) {
+        let r = [self.a.protect(on), self.b.protect(on)];
+        self.locked = r.map(|r| on || r.is_err());
+    }
+
     /// A write to chip `c`.  A failure takes the chip out of use until the
     /// next scrub; the store goes on without it.
     fn chip_write(&mut self, c: usize, offset: u32, data: &[u8]) {
-        if !self.up[c] {
+        if !self.writable(c) {
             return;
         }
         let r = match c {
@@ -383,7 +412,7 @@ impl<I: StoreFlash, T: CounterFlash, A: MirrorChip, B: MirrorChip> Mirrored<I, T
     }
 
     fn chip_erase(&mut self, c: usize, sector: u32) {
-        if !self.up[c] {
+        if !self.writable(c) {
             return;
         }
         let r = match c {
@@ -581,7 +610,7 @@ impl<I: StoreFlash, T: CounterFlash, A: MirrorChip, B: MirrorChip> Mirrored<I, T
                 let base = sector * SECTOR as u32;
                 self.inner.read(base, &mut self.buf)?;
                 for i in 0..SECTOR / PAGE {
-                    if !self.up[c] {
+                    if !self.writable(c) {
                         break;
                     }
                     let (at, p) = (base + (i * PAGE) as u32, &self.buf[i * PAGE..][..PAGE]);
@@ -675,6 +704,9 @@ impl<I: StoreFlash, T: CounterFlash, A: MirrorChip, B: MirrorChip> StoreFlash
         }
         Ok((end < self.inner.sectors()).then_some(end))
     }
+    fn lock_copies(&mut self, on: bool) {
+        Mirrored::lock_copies(self, on);
+    }
     fn health(&self) -> Option<Health> {
         Some(Health {
             chip_ok: self.up,
@@ -710,11 +742,57 @@ pub trait SpiPort {
 /// once-per-16-bytes limit of page program (0x0A) does not apply.
 pub struct M95p<S>(pub S);
 
+/// How [`M95p::wipe`] ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wiped {
+    /// Every byte read back as erased.
+    Yes,
+    /// Write-protected, and it won't be unlocked.
+    Locked,
+    NoAnswer,
+    Failed,
+}
+
 /// Longest wait for a write or sector erase, far above the data sheet's.
 const BUSY_US: u32 = 60_000;
 const BUSY_POLL_US: u32 = 50;
 
+/// Status register: SRWD, TB and BP2 to BP0.  All of BP set protects the
+/// whole chip.  With SRWD set, these bits can't change while the W pin is
+/// low; without it the pin does nothing (ST's M95P08 data sheet, tables 4 to 6).
+const PROTECTION: u8 = 0b1101_1100;
+const PROTECT_ALL: u8 = 0b1001_1100;
+
 impl<S: SpiPort> M95p<S> {
+    /// The protection bits.
+    pub fn protection(&mut self) -> Result<u8, StorageError> {
+        self.wait()?;
+        let mut s = [0x05, 0];
+        self.frame(&mut s, &mut [])?;
+        Ok(s[1] & PROTECTION)
+    }
+
+    /// Erase all the firmware ever writes to, and see that it is blank.
+    pub fn wipe(&mut self, mut each: impl FnMut()) -> Wiped {
+        if !self.probe() {
+            return Wiped::NoAnswer;
+        }
+        if self.protect(false).is_err() {
+            return Wiped::Locked;
+        }
+        for s in 0..CHIP_BYTES / SECTOR as u32 {
+            each();
+            if self.erase_sector(s).is_err() {
+                // The switch may have been turned on just now.
+                return match self.protection() {
+                    Ok(0) | Err(_) => Wiped::Failed,
+                    Ok(_) => Wiped::Locked,
+                };
+            }
+        }
+        Wiped::Yes
+    }
+
     fn frame(&mut self, head: &mut [u8], body: &mut [u8]) -> Result<(), StorageError> {
         self.0.select(true);
         let r = self.0.transfer(head).and_then(|()| match body.len() {
@@ -809,5 +887,18 @@ impl<S: SpiPort> MirrorChip for M95p<S> {
             }
         }
         Ok(())
+    }
+    fn protect(&mut self, on: bool) -> Result<(), StorageError> {
+        let want = if on { PROTECT_ALL } else { 0 };
+        if self.protection()? == want {
+            return Ok(());
+        }
+        self.enable()?;
+        self.frame(&mut [0x01, want], &mut [])?;
+        if self.protection()? == want {
+            Ok(())
+        } else {
+            Err(StorageError::WriteError)
+        }
     }
 }

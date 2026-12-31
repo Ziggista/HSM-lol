@@ -97,6 +97,11 @@ pub trait StoreFlash {
     fn health(&self) -> Option<super::mirror::Health> {
         None
     }
+    /// Redundant media: write-protect the external copies, or let them be
+    /// written again (`mirror::Mirrored::lock_copies`).
+    fn lock_copies(&mut self, on: bool) {
+        let _ = on;
+    }
     /// Redundant media: read copy `copy` of the small side record that
     /// [`Self::aux_write`] stored.  `false`: no such copy.
     fn aux_read(&mut self, copy: usize, buf: &mut [u8]) -> bool {
