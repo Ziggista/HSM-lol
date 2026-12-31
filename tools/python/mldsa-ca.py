@@ -66,9 +66,9 @@ approved-only firmware refuses to give out or take such shares.
 Several boards.  With more than one plugged in, the tool does nothing until
 told which: --serial, or HSM_SERIAL in the environment, with the number that
 `boards` shows.  It is the board's USB serial number, which Linux and macOS
-put in the reader's name.  Windows doesn't: there `boards` shows names only,
---reader NAME takes one, and since Windows numbers the readers in the order
-it met them, check with one board plugged in which is which.
+put in the reader's name.  Windows doesn't, so there the tool asks each board
+itself.  A board that shows none is in use by another program or has older
+firmware; --reader NAME takes that one.
 
 A board with an APPROVE button waits for one press for every signature,
 decapsulation, backup and split.
@@ -673,10 +673,12 @@ class Hsm:
 
     def login(self, security_officer=False):
         who = "SO-PIN" if security_officer else "User PIN"
-        if self.pin_entry() == "box":
+        entry, pin = self.pin_entry(), ""
+        if entry != "box":
+            pin = getpass.getpass(f"{who}: " if entry == "pc" else f"{who} (or only ENTER, to type it on the box): ")
+        if entry != "pc" and not pin:
             self.on_the_box(f"type the {who}", 0x00, 0x20, 0x00, 0x88 if security_officer else 0x81)
             return
-        pin = getpass.getpass(f"{who}: ")
         pin = so_pin(pin) if security_officer else pin.encode()
         self.command(0x00, 0x20, 0x00, 0x88 if security_officer else 0x81, pin)
 
@@ -825,8 +827,21 @@ def reader_serial(name):
     return m.group(1).upper() if m else None
 
 
-def describe(names):
-    return "\n".join(f"  {reader_serial(n) or 'no serial number shown':24}  {n}" for n in names)
+def ask_serial(transmit):
+    """The board's own answer, for systems whose reader names don't show it;
+    None from older firmware.  `transmit` gives data, SW1, SW2."""
+    question = [0x80, 0x54, 0x6C, 0x00, 0x00]
+    for select in (False, True):      # a SELECT would end another program's login
+        if select:
+            transmit([0x00, 0xA4, 0x04, 0x00, len(AID), *AID, 0x00])
+        data, *sw = transmit(question)
+        if sw == [0x90, 0x00] and data[:1] == [1] and re.fullmatch(rb"[0-9A-F]+", bytes(data[1:])):
+            return bytes(data[1:]).decode()
+    return None
+
+
+def describe(boards):
+    return "\n".join(f"  {serial or 'no serial number shown':24}  {n}" for n, serial in boards.items())
 
 
 def find_boards(names, answers=lambda name: False):
@@ -835,30 +850,50 @@ def find_boards(names, answers=lambda name: False):
     return [n for n in names if "pico2hsm" in n.lower()] or [n for n in names if answers(n)]
 
 
-def choose(boards, serial=None, reader=None):
+def choose(names, serial=None, reader=None, ask=lambda name: None):
     """The one board to talk to, never a guess: with several plugged in, a key
-    made, a signature or a setting would land on whichever came first."""
-    if not boards:
+    made, a signature or a setting would land on whichever came first.  `ask`
+    gets a board's serial number from itself, where its name shows none."""
+    if not names:
         raise SystemExit("no HSM found: is it plugged in, and is the smart-card service running?")
     if reader:
-        if reader not in boards:
-            raise SystemExit(f"no HSM at a reader named {reader!r}; found:\n{describe(boards)}")
+        if reader not in names:
+            raise SystemExit(f"no HSM at a reader named {reader!r}; found:\n{describe(serials(names, ask))}")
         return reader
-    if serial:
-        match = [n for n in boards if reader_serial(n) == serial.upper()]
-        if len(match) == 1:
-            return match[0]
-        if match:
-            raise SystemExit(f"{len(match)} boards show serial number {serial}: unplug all but one, "
-                             f"or give --reader NAME\n{describe(match)}")
-        if not any(reader_serial(n) for n in boards):
-            raise SystemExit("this system doesn't show serial numbers in reader names: give --reader NAME\n"
-                             + describe(boards))
-        raise SystemExit(f"no HSM with serial number {serial}; found:\n{describe(boards)}")
-    if len(boards) > 1:
+    if not serial and len(names) == 1:
+        return names[0]
+    boards = serials(names, ask)
+    if not serial:
         raise SystemExit(f"{len(boards)} HSMs are plugged in, and I won't guess which you mean.  "
                          f"Give --serial NUMBER (or --reader NAME):\n{describe(boards)}")
-    return boards[0]
+    match = [n for n in boards if boards[n] == serial.upper()]
+    if len(match) == 1:
+        return match[0]
+    if match:
+        raise SystemExit(f"{len(match)} boards show serial number {serial}: unplug all but one, "
+                         f"or give --reader NAME\n{describe({n: boards[n] for n in match})}")
+    if not all(boards.values()):
+        raise SystemExit(f"no HSM shows serial number {serial}.  One that shows none is in use by another "
+                         f"program or has older firmware: give --reader NAME\n{describe(boards)}")
+    raise SystemExit(f"no HSM with serial number {serial}; found:\n{describe(boards)}")
+
+
+def serials(names, ask):
+    return {n: reader_serial(n) or ask(n) for n in names}
+
+
+def at_reader(name, talk):
+    """What `talk` makes of a connection to one reader; None if there is none."""
+    from smartcard.System import readers as pcsc_readers
+    try:
+        c = next(r for r in pcsc_readers() if str(r) == name).createConnection()
+        c.connect()
+        try:
+            return talk(lambda apdu: c.transmit(list(apdu)))
+        finally:
+            c.disconnect()
+    except Exception:      # no card in it, or one in use
+        return None
 
 
 def readers():
@@ -866,17 +901,9 @@ def readers():
     from smartcard.System import readers as pcsc_readers
 
     def answers(name):
-        try:
-            c = next(r for r in found if str(r) == name).createConnection()
-            c.connect()
-            try:
-                return c.transmit([0x00, 0xA4, 0x04, 0x00, len(AID), *AID, 0x00])[1:] == [0x90, 0x00]
-            finally:
-                c.disconnect()
-        except Exception:      # no card in it, or one in use
-            return False
-    found = pcsc_readers()
-    return find_boards([str(r) for r in found], answers)
+        select = [0x00, 0xA4, 0x04, 0x00, len(AID), *AID, 0x00]
+        return at_reader(name, lambda transmit: list(transmit(select)[1:]) == [0x90, 0x00])
+    return find_boards([str(r) for r in pcsc_readers()], answers)
 
 
 AID = bytes.fromhex("E82B0601040181C31F0201")     # SC-HSM
@@ -886,9 +913,9 @@ def connect(serial=None, reader=None):
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from pico2hsm.device import Pico2HSM
     boards = readers()
-    name = choose(boards, serial, reader)
+    name = choose(boards, serial, reader, lambda n: at_reader(n, ask_serial))
     if len(boards) > 1:
-        print(f"board: {reader_serial(name) or name}", file=sys.stderr)
+        print(f"board: {reader_serial(name) or serial or name}", file=sys.stderr)
     dev = Pico2HSM(reader_name=name)
     dev.connect()
     dev.select_applet()
@@ -1023,7 +1050,7 @@ def main():
         chosen["serial"] = os.environ["HSM_SERIAL"]
     if a.cmd == "boards":
         found = readers()
-        print(describe(found) if found else "no HSM found")
+        print(describe(serials(found, lambda n: at_reader(n, ask_serial))) if found else "no HSM found")
         return
 
     pem = serialization.Encoding.PEM
