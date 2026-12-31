@@ -76,7 +76,7 @@ pub fn handle(cmd: &ApduCommand<'_>, store: &mut dyn crate::storage::KeyStore) -
         #[cfg(target_arch = "arm")]
         P1_IMAGE_INFO => return image_info(),
         P1_PT_INFO => return pt_info(),
-        #[cfg(target_arch = "arm")]
+        #[cfg(rp)]
         P1_REBOOT_BOOTSEL => {
             // Both USB interfaces (PICOBOOT for picotool, the UF2 drive).
             embassy_rp::rom_data::reset_to_usb_boot(0, 0);
@@ -100,7 +100,7 @@ pub fn handle(cmd: &ApduCommand<'_>, store: &mut dyn crate::storage::KeyStore) -
 /// the first is the mask of flags it filled).
 fn image_info() -> ApduResponse {
     let mut out = heapless::Vec::<u8, 32>::new();
-    #[cfg(target_arch = "arm")]
+    #[cfg(rp)]
     {
         let _ = out.extend_from_slice(&crate::image_def::IMAGE_MAJOR.to_be_bytes());
         let _ = out.extend_from_slice(&crate::image_def::IMAGE_MINOR.to_be_bytes());
@@ -123,7 +123,7 @@ fn image_info() -> ApduResponse {
 /// mask of flags it filled).
 fn pt_info() -> ApduResponse {
     let mut out = heapless::Vec::<u8, 160>::new();
-    #[cfg(target_arch = "arm")]
+    #[cfg(rp)]
     {
         /// `PT_INFO_PT_INFO | PT_INFO_PARTITION_LOCATION_AND_FLAGS`.
         const FLAGS: u32 = 0x0001 | 0x0010;

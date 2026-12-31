@@ -1,0 +1,11 @@
+[package]
+name = "hw-u5"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+pico2hsm-u5boot = { path = "../../u5boot" }
+stm32-metapac = { version = "21", features = ["stm32u5a5rj"] }
+cortex-m = "0.7"
+critical-section = "1"

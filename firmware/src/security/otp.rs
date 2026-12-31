@@ -343,7 +343,7 @@ pub fn write_row(row: u8, data: [u8; 3]) -> Result<(), StorageError> {
 /// Uses `embassy_rp::pac::OTP` which is a well-known RP2350 MMIO peripheral
 /// at address 0x4012_0000 (RP2350 datasheet §5.4 "OTP Control Registers").
 /// Single-caller assumption: this is called once at provisioning time.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 pub fn lock_read(row_start: u16, row_count: u16) -> Result<(), StorageError> {
     use embassy_rp::pac::otp::vals::{SwLockNsec, SwLockSec};
     use embassy_rp::pac::OTP;
@@ -393,7 +393,7 @@ pub fn lock_read(row_start: u16, row_count: u16) -> Result<(), StorageError> {
 }
 
 /// Stub for non-ARM targets (host tests).
-#[cfg(not(target_arch = "arm"))]
+#[cfg(not(rp))]
 pub fn lock_read(_row_start: u16, _row_count: u16) -> Result<(), StorageError> {
     Ok(())
 }
@@ -404,7 +404,7 @@ pub fn lock_read(_row_start: u16, _row_count: u16) -> Result<(), StorageError> {
 /// access, preventing any further writes to OTP rows in the specified range.
 ///
 /// See `lock_read()` for page mapping and register layout details.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 pub fn lock_write(row_start: u16, row_count: u16) -> Result<(), StorageError> {
     use embassy_rp::pac::otp::vals::{SwLockNsec, SwLockSec};
     use embassy_rp::pac::OTP;
@@ -448,7 +448,7 @@ pub fn lock_write(row_start: u16, row_count: u16) -> Result<(), StorageError> {
 }
 
 /// Stub for non-ARM targets (host tests).
-#[cfg(not(target_arch = "arm"))]
+#[cfg(not(rp))]
 pub fn lock_write(_row_start: u16, _row_count: u16) -> Result<(), StorageError> {
     Ok(())
 }
@@ -526,7 +526,7 @@ pub fn boot_storage_master_key() -> Option<zeroize::Zeroizing<[u8; 32]>> {
     // The store regions must be the partitions the firmware was built for,
     // closed to the bootloader (FLASH_LAYOUT_2_0.md).  Checked after the
     // OTP work above, so the key page is locked whatever happens here.
-    #[cfg(target_arch = "arm")]
+    #[cfg(rp)]
     {
         use crate::boot_slot::{read_layout, Layout};
         match read_layout() {

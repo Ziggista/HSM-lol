@@ -1,0 +1,36 @@
+[package]
+name = "hsm-u5"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = ["dev", "all-modules"]
+# The optional modules (firmware/modules.toml).
+all-modules = ["rsa", "applet-piv", "applet-openpgp-curve25519"]
+rsa = ["pico2hsm-firmware/rsa"]
+applet-piv = ["pico2hsm-firmware/applet-piv"]
+applet-openpgp = ["pico2hsm-firmware/applet-openpgp"]
+applet-openpgp-curve25519 = ["pico2hsm-firmware/applet-openpgp-curve25519"]
+approved-mode = ["pico2hsm-firmware/approved-mode"]
+# For the bench: runs on a chip that is not locked, with a key everyone
+# can work out.
+dev = ["pico2hsm-firmware/insecure-dev-keystore"]
+
+[dependencies]
+pico2hsm-firmware = { path = "../../firmware", default-features = false, features = ["stm32u5a5", "mldsa"] }
+pico2hsm-u5boot = { path = "../../u5boot" }
+hw-u5 = { path = "../hw" }
+pico2hsm-core = { path = "../../pico2hsm-core" }
+# Not its `trustzone-secure`: that only changes its flash driver, which this
+# firmware does not use and which does not build for this chip.
+embassy-stm32 = { version = "=0.6.0", default-features = false, features = ["rt", "defmt", "stm32u5a5rj", "time-driver-tim2", "unstable-pac"] }
+embassy-executor = { version = "0.10", features = ["platform-cortex-m", "executor-interrupt"] }
+embassy-time = "0.5"
+embassy-sync = "0.8"
+cortex-m = { version = "0.7", features = ["critical-section-single-core", "inline-asm"] }
+cortex-m-rt = "0.7"
+defmt = "1"
+defmt-rtt = "1"
+static_cell = "2"
+zeroize = { version = "1", default-features = false }

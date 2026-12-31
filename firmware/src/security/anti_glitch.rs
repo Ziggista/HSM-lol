@@ -49,7 +49,7 @@ use core::sync::atomic::{compiler_fence, AtomicU32, Ordering};
 /// `Mismatch` means the two evaluations disagreed, which may indicate
 /// a fault injection attack or a software bug.
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
-#[cfg_attr(target_arch = "arm", derive(defmt::Format))]
+#[cfg_attr(rp, derive(defmt::Format))]
 pub enum DoubleCheckResult {
     /// Both evaluations agreed — no fault detected.
     Ok,
@@ -161,7 +161,7 @@ pub fn reset_stack_canary() {
 /// 2. These writes configure security-critical hardware exactly once at boot.
 /// 3. The lock register prevents any further modification.
 /// 4. No other code accesses these registers (single-owner at boot time).
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 pub fn arm_glitch_detector() {
     use embassy_rp::pac::GLITCH_DETECTOR;
 
@@ -204,7 +204,7 @@ pub fn arm_glitch_detector() {
 ///
 /// Reads the ARM register and returns `true` if the value is not
 /// `Arm::NO` (0x5BAD), meaning the detector is armed.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 pub fn is_glitch_detector_armed() -> bool {
     use embassy_rp::pac::GLITCH_DETECTOR;
     unsafe {

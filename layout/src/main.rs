@@ -1,6 +1,7 @@
 //! `pico2hsm-layout`: query the flash map and generate or check the
 //! committed partition tables.  Used by build scripts and CI.
 
+use pico2hsm_layout::geometry::{max_sc_hsm_keys, AppletSet};
 use pico2hsm_layout::render::{partition_json, table_file_name, Table};
 use pico2hsm_layout::{board, Profile, BOARDS, PROFILES};
 use std::path::PathBuf;
@@ -16,6 +17,7 @@ fn usage(msg: &str) -> ExitCode {
     eprintln!("  profile <board>");
     eprintln!("  slot-size <board>");
     eprintln!("  regions <board>");
+    eprintln!("  keys <board> [piv] [openpgp]");
     eprintln!("  pt <profile> [--prod]");
     eprintln!("  write [--boards-dir <dir>]");
     eprintln!("  check [--boards-dir <dir>]");
@@ -81,6 +83,22 @@ fn main() -> ExitCode {
                     );
                 }
             }
+            ExitCode::SUCCESS
+        }
+        // How many SC-HSM keys fit beside these applets.
+        "keys" => {
+            let Some(b) = rest.first().and_then(|n| board(n)) else {
+                return usage("expected a board name");
+            };
+            let mut a = AppletSet::NONE;
+            for applet in &rest[1..] {
+                match applet.as_str() {
+                    "piv" => a.piv = true,
+                    "openpgp" => a.openpgp = true,
+                    other => return usage(&format!("unknown applet `{other}`")),
+                }
+            }
+            println!("{}", max_sc_hsm_keys(b, a));
             ExitCode::SUCCESS
         }
         "pt" => {

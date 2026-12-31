@@ -280,22 +280,27 @@ pub enum OpBufState {
 /// Capacity of the SC-HSM key/EF index (8 bytes per entry).  The store
 /// refuses a new SC-HSM object past it (`keystore_v2`, 6A84): with a
 /// smaller index than the store, an object was saved (9000) yet
-/// unreachable until a reset.  Room for [`MAX_SC_HSM_KEYS`] keys with a
+/// unreachable until a reset.  Room for the most keys that any build for
+/// this board holds (at least [`MAX_SC_HSM_KEYS`]) with a
 /// private key descriptor and a certificate each, the reserved objects and
 /// at least 11 free-standing files, rounded up to 8 entries, and never
 /// below the profile's 2.0.x index (boot skips objects past the index):
 /// `pico2hsm_layout::geometry::key_index_size`.
 pub const MAX_KEY_INDEX: usize = pico2hsm_layout::geometry::key_index_size(
     crate::storage::flash_layout::BOARD.profile,
-    MAX_SC_HSM_KEYS as u32,
+    pico2hsm_layout::geometry::max_sc_hsm_keys(
+        crate::storage::flash_layout::BOARD,
+        pico2hsm_layout::geometry::AppletSet::NONE,
+    ),
 ) as usize;
 
 /// SC-HSM user keys a device holds (key refs below
 /// [`RESERVED_KEY_REF_MIN`]); a key generation or import past it fails
-/// with 6A84.  Computed by `build.rs` from the board's keystore size
+/// with 6A84.  Computed by `build.rs` from the board's keystore size and
+/// this build's applets
 /// (`pico2hsm_layout::geometry::max_sc_hsm_keys`; every key ref, 251, on
 /// the 16 MB and SD boards), so that the keys with a descriptor and
-/// certificate each fit next to everything PIV, OpenPGP and the domain
+/// certificate each fit next to everything the applets and the domain
 /// records can store, with the store's reserves intact.
 /// `PICO2HSM_MAX_SC_HSM_KEYS` at build time may lower it.
 pub const MAX_SC_HSM_KEYS: usize =
@@ -620,6 +625,8 @@ pub struct ScHsmState {
     /// Session state, as is the next field.
     #[cfg(feature = "mldsa")]
     pub dkek_ceremony: Option<pqc::Ceremony>,
+    /// A firmware image on its way in (`port::update`).
+    pub update: Option<crate::port::update::Update>,
     /// Shares given to restore a T-of-N DKEK (EXTRAS 63).
     #[cfg(feature = "mldsa")]
     pub dkek_collector: pico2hsm_pqc::shamir::Collector,
@@ -693,6 +700,7 @@ impl ScHsmState {
             exchanged_peer: None,
             #[cfg(feature = "mldsa")]
             dkek_ceremony: None,
+            update: None,
             #[cfg(feature = "mldsa")]
             dkek_collector: pico2hsm_pqc::shamir::Collector::new(),
             #[cfg(feature = "mldsa")]
@@ -724,6 +732,7 @@ impl ScHsmState {
     #[cfg(feature = "mldsa")]
     pub fn clear_dkek_split(&mut self) {
         self.dkek_ceremony = None;
+        self.update = None;
         self.dkek_collector.reset();
         self.restore_key = None;
     }
@@ -782,6 +791,7 @@ impl ScHsmState {
             #[cfg(feature = "mldsa")]
             {
                 addr_of_mut!((*dest).dkek_ceremony).write(None);
+                addr_of_mut!((*dest).update).write(None);
                 addr_of_mut!((*dest).dkek_collector).write(pico2hsm_pqc::shamir::Collector::new());
                 addr_of_mut!((*dest).restore_key).write(None);
             }

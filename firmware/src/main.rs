@@ -28,36 +28,36 @@
 //! `cargo test`), the ARM-specific code is gated out and a no-op `main` is
 //! provided so that the binary target compiles without errors.
 
-#![cfg_attr(target_arch = "arm", no_std)]
-#![cfg_attr(target_arch = "arm", no_main)]
+#![cfg_attr(rp, no_std)]
+#![cfg_attr(rp, no_main)]
 #![allow(unused)]
 
 // ─── ARM-only imports ─────────────────────────────────────────────────────────
 
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 use defmt_rtt as _;
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 use embassy_executor::Spawner;
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 use embassy_time::Timer;
 #[allow(unused_imports)]
 use pico2hsm_firmware::{serial_fmt, serial_print, serial_println};
 
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 use core::ptr::addr_of_mut;
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 extern "C" {
     /// cortex-m-rt: lowest address the main stack may use — above .bss
     /// *and* .uninit (where defmt-rtt keeps its buffer).
     static _stack_end: u8;
 }
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 use embassy_rp::multicore::{spawn_core1, Stack};
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 use embassy_rp::spinlock_mutex::SpinlockRawMutex;
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 use embassy_sync::channel::Channel;
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 use static_cell::StaticCell;
 
 // ─── Core1 stack (ARM only) ──────────────────────────────────────────────────
@@ -74,20 +74,20 @@ use static_cell::StaticCell;
 ///
 /// Core1 runs a synchronous dispatch loop (no Embassy executor) — the
 /// whole stack is call-stack, with no async state machine overhead.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 const CORE1_STACK_SIZE: usize = 96 * 1024;
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 static mut CORE1_STACK: Stack<CORE1_STACK_SIZE> = Stack::new();
 
 /// Fill pattern for the unused part of the core1 stack.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 const CORE1_STACK_PAINT: u32 = 0xC1C1_C1C1;
 
 /// Paint the whole core1 stack, so `core1_stack_high_water` can measure the
 /// deepest use.  Called first thing in `main`, before the watchdog feeder
 /// (which reads the high water) runs: on SD-card boards the keystore mount
 /// takes long enough that the feeder used to read an unpainted stack.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 fn paint_core1_stack() {
     let base = addr_of_mut!(CORE1_STACK) as *mut u32;
     for i in 0..CORE1_STACK_SIZE / 4 {
@@ -98,7 +98,7 @@ fn paint_core1_stack() {
 
 /// Deepest core1 stack use so far, in bytes: the stack grows down from the
 /// top, so count from the base up to the first word that is not the paint.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 fn core1_stack_high_water() -> usize {
     let base = core::ptr::addr_of!(CORE1_STACK) as *const u32;
     let words = CORE1_STACK_SIZE / 4;
@@ -113,45 +113,45 @@ fn core1_stack_high_water() -> usize {
 /// Core0 → Core1: raw APDU bytes, filled and read in place (no copies on
 /// either core's stack; wiped when core1 is done).  Empty = reset-dispatcher
 /// signal.  Core0 `sev`s after filling it to wake core1.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 static APDU_BOX: pico2hsm_firmware::mailbox::Mailbox<4096> =
     pico2hsm_firmware::mailbox::Mailbox::new();
 /// Core1 → Core0: serialised response bytes (data + SW1 SW2), written in
 /// place by the dispatcher; wiped once core0 has sent them.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 static RESP_BOX: pico2hsm_firmware::mailbox::Mailbox<4098> =
     pico2hsm_firmware::mailbox::Mailbox::new();
 /// Core1 → Core0: "`RESP_BOX` is ready" (wakes core0's async receiver).
 /// Uses RP2350 hardware spinlock 30.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 static RESP_READY: Channel<SpinlockRawMutex<30>, (), 1> = Channel::new();
 
 /// A response taken from `RESP_BOX`; wiped and released when dropped.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 type Response = pico2hsm_firmware::mailbox::Taken<'static, 4098>;
 
 /// Core1 → Core0: flash operation requests.
 /// Uses RP2350 hardware spinlock 27.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 static FLASH_REQ: Channel<SpinlockRawMutex<27>, FlashOp, 1> = Channel::new();
 
 /// Objects erased per `FlashOp::WipeByOwnerStep` (~50 ms each on QMI flash).
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 const WIPE_STEP_KEYS: usize = 4;
 
 /// Sectors per `FlashOp::Scrub`.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 const SCRUB_STEP: u32 = 16;
 /// Set by core0 after a `Scrub`: the next sector, `u32::MAX` when done.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 static SCRUB_NEXT: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(u32::MAX);
 
 /// Set by core0 after a `WipeByOwnerStep`: more of the applet's objects remain.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 static WIPE_MORE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 /// Core0 → Core1: flash operation results.
 /// Uses RP2350 hardware spinlock 26.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 static FLASH_RESP: Channel<SpinlockRawMutex<26>, Result<(), pico2hsm_core::error::HsmError>, 1> =
     Channel::new();
 
@@ -160,7 +160,7 @@ static FLASH_RESP: Channel<SpinlockRawMutex<26>, Result<(), pico2hsm_core::error
 /// Core1 cannot call `embassy_rp::flash` directly (the `in_ram()` function
 /// asserts `core_id == 0`).  Instead, `Core1KeyStore` sends each op to core0
 /// via `FLASH_REQ` and blocks on `FLASH_RESP` until it completes.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 enum FlashOp {
     /// Encrypt and persist a key object to flash.
     ///
@@ -245,7 +245,7 @@ enum FlashOp {
 
 // SAFETY: the only non-Send field is `SaveKey`'s pointer, which core0
 // dereferences only while core1 is blocked waiting for `FLASH_RESP`.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 unsafe impl Send for FlashOp {}
 
 /// A `KeyStore` implementation used by the core1 dispatcher during APDU
@@ -264,13 +264,13 @@ unsafe impl Send for FlashOp {}
 /// synchronous means callers see real write errors, later reads in the same
 /// APDU see earlier writes, and a PIN retry counter is on flash before the
 /// PIN is compared.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 struct Core1KeyStore {
     /// Raw pointer to the BoardKeyStore.
     store_ptr: *mut pico2hsm_firmware::storage::BoardKeyStore,
 }
 
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 impl Core1KeyStore {
     fn new(store_ptr: *mut pico2hsm_firmware::storage::BoardKeyStore) -> Self {
         Core1KeyStore { store_ptr }
@@ -300,7 +300,7 @@ impl Core1KeyStore {
     }
 }
 
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 impl pico2hsm_firmware::storage::KeyStore for Core1KeyStore {
     fn save_key(
         &mut self,
@@ -376,6 +376,11 @@ impl pico2hsm_firmware::storage::KeyStore for Core1KeyStore {
         heapless::Vec::new()
     }
     fn for_each_key(&self, _f: &mut dyn FnMut(pico2hsm_core::key::KeyId)) {}
+    fn holds_any(&self, owner: pico2hsm_core::key::AppletId) -> bool {
+        // SAFETY: as in `direct`; the list of records is in RAM or flash
+        // that only changes while core1 waits in `on_core0`.
+        unsafe { &*self.store_ptr }.holds_any(owner)
+    }
 
     fn retry_counters(
         &mut self,
@@ -500,7 +505,7 @@ impl pico2hsm_firmware::storage::KeyStore for Core1KeyStore {
 
 /// The RSA key pool lives on internal flash on every board: reads are XIP
 /// (direct, from core1), every write / take / erase is a `FlashOp` on core0.
-#[cfg(all(target_arch = "arm", feature = "rsa"))]
+#[cfg(all(rp, feature = "rsa"))]
 impl pico2hsm_firmware::storage::rsa_pool::PoolBackend for Core1KeyStore {
     fn pool_slots(
         &mut self,
@@ -562,7 +567,7 @@ impl pico2hsm_firmware::storage::rsa_pool::PoolBackend for Core1KeyStore {
 /// while core1 is blocked in `on_core0`); every write is a
 /// `FlashOp::PutCounter` on core0 — on the SD boards too, since the log is
 /// on internal flash, which only core0 may program.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 impl pico2hsm_firmware::storage::retry_counter::RetryCounterBackend for Core1KeyStore {
     fn get(
         &mut self,
@@ -676,7 +681,7 @@ impl pico2hsm_firmware::storage::retry_counter::RetryCounterBackend for Core1Key
 /// counter log (moving a version-1 log into the version-2 region once) and
 /// the binding ring on internal flash, then mount — formatting only a
 /// first-boot device (STORAGE_V2 §8.3).
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 fn new_keystore(
     chip: pico2hsm_firmware::storage::BoardStoreChip,
     smk: Option<zeroize::Zeroizing<[u8; 32]>>,
@@ -756,7 +761,7 @@ fn new_keystore(
 
 /// `Hooks::put_anchor` for core1 (SD boards): the counter log is on
 /// internal flash, which only core0 can write.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 fn put_anchor_from_core1(
     a: pico2hsm_firmware::storage::retry_counter::Anchor,
 ) -> Result<(), pico2hsm_core::error::StorageError> {
@@ -768,7 +773,7 @@ fn put_anchor_from_core1(
 
 /// `RoutedBindingFlash`'s route for core1 (SD boards): the binding ring is
 /// on internal flash, which only core0 can write.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 fn binding_write_from_core1(
     w: pico2hsm_firmware::storage::flash_chip::BindingWrite<'_>,
 ) -> Result<(), pico2hsm_core::error::StorageError> {
@@ -795,7 +800,7 @@ fn binding_write_from_core1(
 
 /// Seed the counter log from the PIN records if it is new (one-time
 /// migration).  Boot only, on core0, before the first key load.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 fn init_retry_counters(store: &mut pico2hsm_firmware::storage::BoardKeyStore) {
     match pico2hsm_firmware::apdu::dispatcher::Dispatcher::migrate_retry_counters(store) {
         Ok(true) => defmt::info!("retry counters: migrated from the PIN records"),
@@ -807,7 +812,7 @@ fn init_retry_counters(store: &mut pico2hsm_firmware::storage::BoardKeyStore) {
 
 /// Attach the RSA key pool region on internal flash (boot, core0, every
 /// board).  The slot scan reads each pooled key's header and CRC.
-#[cfg(all(target_arch = "arm", feature = "rsa"))]
+#[cfg(all(rp, feature = "rsa"))]
 fn init_rsa_pool(store: &mut pico2hsm_firmware::storage::BoardKeyStore) {
     use pico2hsm_firmware::storage::{
         flash_chip::{QmiPoolFlash, QMI_FLASH_SIZE},
@@ -826,7 +831,7 @@ fn init_rsa_pool(store: &mut pico2hsm_firmware::storage::BoardKeyStore) {
 /// gets its own stable PC/SC reader name (with one shared serial, hosts
 /// can tell identical boards apart only by enumeration order, which
 /// changes whenever one re-enumerates).  `0001` if OTP cannot be read.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 fn usb_serial() -> &'static str {
     static SERIAL: StaticCell<[u8; 16]> = StaticCell::new();
     let Ok(id) = embassy_rp::otp::get_chipid() else {
@@ -841,11 +846,11 @@ fn usb_serial() -> &'static str {
 
 /// One-time initialised key store — lives for the duration of the firmware.
 /// Owned by core0 for flash writes; core1 accesses via FLASH_REQ/FLASH_RESP.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 static KEYSTORE_CELL: StaticCell<pico2hsm_firmware::storage::BoardKeyStore> = StaticCell::new();
 
 /// Health facts known at boot (`display_snapshot::health` bits).
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 fn boot_health(
     ks_ok: bool,
     smk_present: bool,
@@ -871,7 +876,7 @@ fn boot_health(
 
 /// Seed the display snapshot from core0 before core1 starts (core1 is its
 /// only writer afterwards).  Harmless on the LED-only boards.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 fn publish_boot_snapshot(d: &mut pico2hsm_firmware::apdu::dispatcher::Dispatcher, health: u8) {
     d.set_boot_health(health);
     d.note_session(pico2hsm_firmware::SESSION_EPOCH.load(core::sync::atomic::Ordering::SeqCst));
@@ -879,14 +884,14 @@ fn publish_boot_snapshot(d: &mut pico2hsm_firmware::apdu::dispatcher::Dispatcher
 }
 
 /// Re-export for convenient access in this binary crate.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 use pico2hsm_firmware::CORE1_PROGRESS;
 
 /// Dispatcher — stored in BSS outside the async task state machine so that
 /// the `dispatcher_task` pool does not need to hold the full 50 KB Dispatcher
 /// struct (which would overflow when combined with the 4 KB APDU/response
 /// buffers that are also live at each await point).
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 static DISPATCHER_CELL: StaticCell<pico2hsm_firmware::apdu::dispatcher::Dispatcher> =
     StaticCell::new();
 
@@ -896,12 +901,12 @@ static DISPATCHER_CELL: StaticCell<pico2hsm_firmware::apdu::dispatcher::Dispatch
 /// core1 (except during ReloadKeys, where core0 writes through the pointer
 /// while core1 is blocked awaiting FLASH_RESP). This exclusive access pattern
 /// makes cross-core transfer safe.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 struct DispatcherPtr(
     *mut pico2hsm_firmware::apdu::dispatcher::Dispatcher,
     *mut pico2hsm_firmware::storage::BoardKeyStore,
 );
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 unsafe impl Send for DispatcherPtr {}
 
 /// Block until a message can be sent on the channel.
@@ -912,7 +917,7 @@ unsafe impl Send for DispatcherPtr {}
 ///
 /// `try_send` calls `receiver_waker.wake()` on success, which wakes core0's
 /// async receiver — no changes needed on the core0 side.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 fn blocking_send<M: embassy_sync::blocking_mutex::raw::RawMutex, T, const N: usize>(
     channel: &Channel<M, T, N>,
     mut message: T,
@@ -937,7 +942,7 @@ fn blocking_send<M: embassy_sync::blocking_mutex::raw::RawMutex, T, const N: usi
 /// Uses `try_receive` (no async runtime required) and `wfe` to sleep between
 /// attempts.  Core0 issues `sev` after each `APDU_BOX` fill and
 /// `FLASH_RESP.send()` to wake core1.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 fn blocking_receive<M: embassy_sync::blocking_mutex::raw::RawMutex, T, const N: usize>(
     channel: &Channel<M, T, N>,
 ) -> T {
@@ -951,18 +956,18 @@ fn blocking_receive<M: embassy_sync::blocking_mutex::raw::RawMutex, T, const N: 
 
 /// Longest background slice of idle-time work (RSA key pool), µs.  A slice
 /// also ends as soon as an APDU is waiting; see `pool_slice`.
-#[cfg(all(target_arch = "arm", feature = "rsa"))]
+#[cfg(all(rp, feature = "rsa"))]
 const POOL_SLICE_US: u64 = 20_000;
 
 /// Budget of one background slice: stop when an APDU is waiting (checked
 /// before every unit of work, so an APDU waits at most one unit — about a
 /// millisecond) or after `POOL_SLICE_US`.
-#[cfg(all(target_arch = "arm", feature = "rsa"))]
+#[cfg(all(rp, feature = "rsa"))]
 struct SliceBudget {
     deadline: embassy_time::Instant,
 }
 
-#[cfg(all(target_arch = "arm", feature = "rsa"))]
+#[cfg(all(rp, feature = "rsa"))]
 impl pico2hsm_firmware::crypto::rsa_keygen::Budget for SliceBudget {
     fn should_yield(&mut self) -> bool {
         APDU_BOX.is_full() || embassy_time::Instant::now() >= self.deadline
@@ -971,7 +976,7 @@ impl pico2hsm_firmware::crypto::rsa_keygen::Budget for SliceBudget {
 
 /// One slice of idle-time RSA key pool work; `true` if there was any.
 /// Bumps the watchdog heartbeat (no stall suppression is ever used).
-#[cfg(all(target_arch = "arm", feature = "rsa"))]
+#[cfg(all(rp, feature = "rsa"))]
 fn pool_slice(store_ptr: *mut pico2hsm_firmware::storage::BoardKeyStore) -> bool {
     let mut ks = Core1KeyStore::new(store_ptr);
     let mut budget = SliceBudget {
@@ -985,7 +990,7 @@ fn pool_slice(store_ptr: *mut pico2hsm_firmware::storage::BoardKeyStore) -> bool
 /// Core1: write a response into `RESP_BOX` with `f`.  Core0 releases the
 /// previous one before it sends the next APDU, so the wait is only for the
 /// moment core0 takes to drop it.  Core0 isn't told until `post_response`.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 fn fill_response(f: impl FnOnce(&mut heapless::Vec<u8, 4098>)) {
     while RESP_BOX.is_full() {
         core::hint::spin_loop();
@@ -994,7 +999,7 @@ fn fill_response(f: impl FnOnce(&mut heapless::Vec<u8, 4098>)) {
 }
 
 /// Core1: tell core0 that `RESP_BOX` holds the response.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 fn post_response() {
     blocking_send(&RESP_READY, ());
 }
@@ -1007,7 +1012,7 @@ fn post_response() {
 /// an APDU is picked up within one unit.  With no work left core1 sleeps
 /// in `wfe` exactly as before; a `sev` that lands between the check and
 /// the `wfe` is latched in the event register, so the `wfe` returns at once.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 fn next_apdu(
     store_ptr: *mut pico2hsm_firmware::storage::BoardKeyStore,
 ) -> pico2hsm_firmware::mailbox::Taken<'static, 4096> {
@@ -1027,7 +1032,7 @@ fn next_apdu(
 /// Ask the secure chip for random bytes and mix them into the generator.
 /// On core1, because a chip that answers badly can take many seconds, and
 /// core0 has to keep USB alive meanwhile.
-#[cfg(all(target_arch = "arm", feature = "secure-chip"))]
+#[cfg(all(rp, feature = "secure-chip"))]
 #[inline(never)]
 fn meet_chip() {
     let mut seed = zeroize::Zeroizing::new([0u8; 32]);
@@ -1062,7 +1067,7 @@ fn meet_chip() {
 /// **SD card boards**: all storage I/O happens directly on core1 via SPI.
 /// No core0 round-trip needed — core0 stays free for USB servicing and
 /// CCID time extensions throughout the entire APDU dispatch.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 fn dispatcher_loop(ptr_wrapper: DispatcherPtr) -> ! {
     let dispatcher_ptr = ptr_wrapper.0;
     let store_ptr = ptr_wrapper.1;
@@ -1210,10 +1215,10 @@ fn dispatcher_loop(ptr_wrapper: DispatcherPtr) -> ! {
 // defmt requires _defmt_timestamp and _defmt_panic to be defined by the crate.
 // defmt-rtt provides the RTT transport; the application defines both the
 // #[panic_handler] (`panic`) and the #[defmt::panic_handler].
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 defmt::timestamp!("{=u64:us}", embassy_time::Instant::now().as_micros());
 
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 #[defmt::panic_handler]
 fn defmt_panic() -> ! {
     pico2hsm_firmware::watchdog::crumb(0xFA1D_0000);
@@ -1227,7 +1232,7 @@ fn defmt_panic() -> ! {
 /// recorded: it is formatted from runtime values (an `assert_eq!` on two
 /// buffers prints their bytes), and the breadcrumbs outlive the reset and
 /// are printed on the unauthenticated CDC serial port.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 #[panic_handler]
 fn panic(info: &core::panic::PanicInfo<'_>) -> ! {
     use core::sync::atomic::{AtomicBool, Ordering};
@@ -1253,7 +1258,7 @@ fn panic(info: &core::panic::PanicInfo<'_>) -> ! {
 
 // Bind the TRNG and USB interrupts so embassy-rp can use them.
 // This macro must appear at crate root (in main.rs) exactly once.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 embassy_rp::bind_interrupts!(struct Irqs {
     TRNG_IRQ => embassy_rp::trng::InterruptHandler<embassy_rp::peripherals::TRNG>;
     USBCTRL_IRQ => embassy_rp::usb::InterruptHandler<embassy_rp::peripherals::USB>;
@@ -1279,7 +1284,7 @@ const USB_PID: u16 = 0x27C0;
 
 // ─── ARM entry point ──────────────────────────────────────────────────────────
 
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 #[embassy_executor::main]
 async fn main(spawner: Spawner) {
     // Before any task can read it (see `paint_core1_stack`).
@@ -1309,7 +1314,7 @@ async fn main(spawner: Spawner) {
     // above both .bss and .uninit.  (Using __ebss left the 4 KB defmt-rtt
     // buffer in .uninit unprotected.)  Also enable UsageFault so STKOF
     // surfaces cleanly in probe-rs.
-    #[cfg(target_arch = "arm")]
+    #[cfg(rp)]
     unsafe {
         let stack_end = core::ptr::addr_of!(_stack_end) as u32;
         cortex_m::register::msplim::write(stack_end);
@@ -1469,7 +1474,7 @@ async fn main(spawner: Spawner) {
 /// For `ReloadKeys`, the dispatcher pointer is used to reload keys from the
 /// store into the freshly-reset dispatcher.  This is safe because core1 is
 /// blocked awaiting `FLASH_RESP` and not touching the dispatcher.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 fn handle_flash_op(
     op: FlashOp,
     store: &mut pico2hsm_firmware::storage::BoardKeyStore,
@@ -1663,7 +1668,7 @@ fn handle_flash_op(
 /// APDUs (the RSA key pool's background writes).  Joined with the USB and
 /// CCID futures in every board runner; the only core0 code that touches
 /// the keystore after boot.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 async fn flash_service(
     store: &'static mut pico2hsm_firmware::storage::BoardKeyStore,
     dispatcher_ptr: *mut pico2hsm_firmware::apdu::dispatcher::Dispatcher,
@@ -1680,7 +1685,7 @@ async fn flash_service(
 }
 
 /// Breadcrumb code of a flash op (diagnostics).
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 fn flash_op_code(op: &FlashOp) -> u32 {
     match op {
         FlashOp::SaveKey(_) => 1,
@@ -1714,7 +1719,7 @@ fn flash_op_code(op: &FlashOp) -> u32 {
 /// feeder, which stops feeding after 30 s without progress.  Any flash
 /// operation core1 needs first (key writes, `ReloadKeys` after a
 /// USB-reconnect reset) runs in `flash_service`, which is always polled.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 async fn recv_core1_response() -> Response {
     RESP_READY.receive().await;
     core1_responded();
@@ -1724,7 +1729,7 @@ async fn recv_core1_response() -> Response {
 /// Core0: core1 has answered an APDU.  Counts it for the watchdog feeder,
 /// and buys this image if it runs on trial (the first answer proves USB,
 /// CCID, core1 and the store work end to end; `boot_slot`).
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 fn core1_responded() {
     pico2hsm_firmware::watchdog::note_core1_response();
     if pico2hsm_firmware::boot_slot::buy_pending() {
@@ -1737,7 +1742,7 @@ fn core1_responded() {
 }
 
 /// The response core1 announced on `RESP_READY` (always filled first).
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 fn take_response() -> Response {
     RESP_BOX.try_take().expect("RESP_READY without a response")
 }
@@ -1758,7 +1763,7 @@ fn take_response() -> Response {
 /// drains in the board loops) has no stall detector of its own: if core1 is
 /// wedged, the watchdog feeder stops feeding and the hardware watchdog
 /// resets the chip.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 async fn await_core1_response<'d, D: embassy_usb::driver::Driver<'d>>(
     ccid: &mut pico2hsm_firmware::transport::CcidTransport<'d, D>,
 ) -> Option<Response> {
@@ -1810,7 +1815,7 @@ async fn await_core1_response<'d, D: embassy_usb::driver::Driver<'d>>(
 /// Send a response to the host, then wipe its data: responses can carry
 /// secrets (decrypted plaintext, ECDH output, wrapped keys).  Dropped
 /// unsent if the host session changed while the command ran.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 async fn send_and_wipe<'d, D: embassy_usb::driver::Driver<'d>>(
     ccid: &mut pico2hsm_firmware::transport::CcidTransport<'d, D>,
     response: Response,
@@ -1839,14 +1844,14 @@ async fn send_and_wipe<'d, D: embassy_usb::driver::Driver<'d>>(
 /// Ends the host session on USB bus reset or deconfiguration (see
 /// `SESSION_EPOCH`).  embassy-rp endpoints never report `Disabled`, so this
 /// is the only reliable signal that the host went away.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 struct UsbSessionHandler;
 
 /// The board's USB session handler (one board runner runs per boot).
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 static USB_SESSION_HANDLER: StaticCell<UsbSessionHandler> = StaticCell::new();
 
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 impl embassy_usb::Handler for UsbSessionHandler {
     fn reset(&mut self) {
         pico2hsm_firmware::bump_session_epoch();
@@ -1862,7 +1867,7 @@ impl embassy_usb::Handler for UsbSessionHandler {
 }
 
 /// Tell the display whether a host has configured USB.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 fn note_usb_configured(configured: bool) {
     pico2hsm_firmware::display_snapshot::USB_CONFIGURED
         .store(configured, core::sync::atomic::Ordering::Release);
@@ -1878,7 +1883,7 @@ fn note_usb_configured(configured: bool) {
 /// Feeding stops first, so if the 6F00 can't be sent (host gone, endpoint
 /// stuck) the hardware watchdog still fires within its timeout.  The reset
 /// itself is a watchdog trigger: both cores, USB and all peripherals.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 async fn watchdog_reset<'d, D: embassy_usb::driver::Driver<'d>>(
     ccid: &mut pico2hsm_firmware::transport::CcidTransport<'d, D>,
 ) -> ! {
@@ -1893,7 +1898,7 @@ async fn watchdog_reset<'d, D: embassy_usb::driver::Driver<'d>>(
 /// Hand core1 a request (an APDU, or an empty Vec = reset signal) and wake
 /// it.  Counted for the watchdog feeder before the send, so a core1 that
 /// never takes the request is caught as well.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 async fn send_to_core1(apdu: &mut heapless::Vec<u8, 4096>) {
     post_apdu(|b| {
         let _ = b.extend_from_slice(apdu);
@@ -1905,14 +1910,14 @@ async fn send_to_core1(apdu: &mut heapless::Vec<u8, 4096>) {
 }
 
 /// Tell core1 to reset the dispatcher (USB disconnect): an empty APDU.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 async fn send_reset_to_core1() {
     post_apdu(|_| {}).await;
 }
 
 /// Fill `APDU_BOX` with `f` and wake core1.  Counted for the watchdog
 /// feeder first, so a core1 that never takes the request is caught too.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 async fn post_apdu(f: impl FnOnce(&mut heapless::Vec<u8, 4096>)) {
     pico2hsm_firmware::watchdog::note_core1_request();
     // Core1 releases the previous APDU before it answers it, so the
@@ -1929,7 +1934,7 @@ async fn post_apdu(f: impl FnOnce(&mut heapless::Vec<u8, 4096>)) {
 /// is alive; it stops feeding once core1 has been stuck on a request for
 /// 30 s — on any path, including the USB-disconnect drain, which has no
 /// stall detector of its own.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 #[embassy_executor::task]
 async fn watchdog_feeder() {
     use embassy_time::Instant;
@@ -1974,7 +1979,7 @@ async fn watchdog_feeder() {
 }
 
 /// Log why the previous run ended (defmt and the CDC log).
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 fn log_boot_report(r: &pico2hsm_firmware::watchdog::BootReport) {
     use pico2hsm_firmware::watchdog::{describe, LastReset};
     let what = describe(r.last);
@@ -2002,7 +2007,7 @@ fn log_boot_report(r: &pico2hsm_firmware::watchdog::BootReport) {
 /// builds only: the CDC serial port needs no authentication, and the
 /// crumbs show recent APDU instruction bytes and code addresses.  Release
 /// builds still record them (a debugger can read them) but never print.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 fn log_crumbs(r: &pico2hsm_firmware::watchdog::BootReport) {
     let history = pico2hsm_firmware::watchdog::take_crumb_history();
     if !cfg!(debug_assertions) {
@@ -2040,7 +2045,7 @@ fn log_crumbs(r: &pico2hsm_firmware::watchdog::BootReport) {
 
 /// HardFault (diagnostics): record the faulting PC as breadcrumbs (marker
 /// `0xFA17_0000`, then the PC, then LR), so the next boot shows it.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 #[cortex_m_rt::exception]
 unsafe fn HardFault(ef: &cortex_m_rt::ExceptionFrame) -> ! {
     pico2hsm_firmware::watchdog::crumb(0xFA17_0000);
@@ -2053,7 +2058,7 @@ unsafe fn HardFault(ef: &cortex_m_rt::ExceptionFrame) -> ! {
 
 /// Any other unhandled exception or interrupt (UsageFault, BusFault, …):
 /// record its number (marker `0xFA18_xxxx`).
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 #[cortex_m_rt::exception]
 unsafe fn DefaultHandler(irqn: i16) {
     pico2hsm_firmware::watchdog::crumb(0xFA18_0000 | (irqn as u16 as u32));
@@ -2064,7 +2069,7 @@ unsafe fn DefaultHandler(irqn: i16) {
 
 // ─── RP2350-One main function ─────────────────────────────────────────────────
 
-#[cfg(all(target_arch = "arm", feature = "rp2350_one_4m"))]
+#[cfg(all(rp, feature = "rp2350_one_4m"))]
 async fn run_one_board(p: embassy_rp::Peripherals) {
     use embassy_rp::spi::{Config as SpiConfig, Phase, Polarity, Spi};
     use embassy_rp::usb::Driver as UsbDriver;
@@ -2185,7 +2190,7 @@ async fn run_one_board(p: embassy_rp::Peripherals) {
             // MSPLIM — hardware stack overflow detection for Core1.
             // MSPLIM at stack base — hardware UsageFault fires at exact boundary.
             // No defmt here — Core1 defmt contends on Spinlock31 with Core0 USB.
-            #[cfg(target_arch = "arm")]
+            #[cfg(rp)]
             unsafe {
                 let stack_bottom = core::ptr::addr_of!(CORE1_STACK) as u32;
                 cortex_m::register::msplim::write(stack_bottom);
@@ -2261,10 +2266,7 @@ async fn run_one_board(p: embassy_rp::Peripherals) {
 // ─── Display boards: shared pieces ────────────────────────────────────────────
 
 /// Band buffer for the display (16 full-width rows; no framebuffer).
-#[cfg(all(
-    target_arch = "arm",
-    any(feature = "rp2350_geek_16m", feature = "rp2350_geek_sdcard")
-))]
+#[cfg(all(rp, any(feature = "rp2350_geek_16m", feature = "rp2350_geek_sdcard")))]
 static DISPLAY_BAND: static_cell::ConstStaticCell<
     [u8; pico2hsm_firmware::display::band::band_bytes(
         240,
@@ -2279,7 +2281,7 @@ static DISPLAY_BAND: static_cell::ConstStaticCell<
 
 /// Band buffer for the display (16 full-width rows; no framebuffer).
 #[cfg(all(
-    target_arch = "arm",
+    rp,
     any(
         feature = "waveshare_rp2350_lcd_16m",
         feature = "waveshare_rp2350_lcd_sdcard"
@@ -2300,7 +2302,7 @@ static DISPLAY_BAND: static_cell::ConstStaticCell<
 /// Show E10 (no SD card) and wait for the hardware watchdog: nothing feeds
 /// it while this spins, so the chip restarts within ~8 s and retries.
 #[cfg(all(
-    target_arch = "arm",
+    rp,
     any(
         feature = "rp2350_geek_sdcard",
         feature = "waveshare_rp2350_lcd_sdcard"
@@ -2332,7 +2334,7 @@ async fn halt_no_sd_card<P: pico2hsm_firmware::display::Panel>(
 /// each APDU to core1 first, then records the start time and kicks the
 /// display task, which shows WORKING only after 300 ms.
 #[cfg(all(
-    target_arch = "arm",
+    rp,
     any(
         feature = "rp2350_geek_16m",
         feature = "rp2350_geek_sdcard",
@@ -2407,10 +2409,7 @@ async fn display_board_ccid_loop<'d, D: embassy_usb::driver::Driver<'d>>(
 
 // ─── RP2350-Geek main function ────────────────────────────────────────────────
 
-#[cfg(all(
-    target_arch = "arm",
-    any(feature = "rp2350_geek_16m", feature = "rp2350_geek_sdcard",)
-))]
+#[cfg(all(rp, any(feature = "rp2350_geek_16m", feature = "rp2350_geek_sdcard",)))]
 async fn run_geek_board(
     p: embassy_rp::Peripherals,
     boot_report: pico2hsm_firmware::watchdog::BootReport,
@@ -2603,7 +2602,7 @@ async fn run_geek_board(
         move || {
             // MSPLIM at stack base — hardware UsageFault fires at exact boundary.
             // No defmt here — Core1 defmt contends on Spinlock31 with Core0 USB.
-            #[cfg(target_arch = "arm")]
+            #[cfg(rp)]
             unsafe {
                 let stack_bottom = core::ptr::addr_of!(CORE1_STACK) as u32;
                 cortex_m::register::msplim::write(stack_bottom);
@@ -2671,7 +2670,7 @@ async fn run_geek_board(
 
 // ─── Pico 2 main function ─────────────────────────────────────────────────────
 
-#[cfg(all(target_arch = "arm", feature = "pico2_4m"))]
+#[cfg(all(rp, feature = "pico2_4m"))]
 async fn run_pico2_board(p: embassy_rp::Peripherals) {
     use embassy_rp::spi::{Config as SpiConfig, Phase, Polarity, Spi};
     use embassy_rp::usb::Driver as UsbDriver;
@@ -2870,7 +2869,7 @@ async fn run_pico2_board(p: embassy_rp::Peripherals) {
             // MSPLIM — hardware stack overflow detection for Core1.
             // MSPLIM at stack base — hardware UsageFault fires at exact boundary.
             // No defmt here — Core1 defmt contends on Spinlock31 with Core0 USB.
-            #[cfg(target_arch = "arm")]
+            #[cfg(rp)]
             unsafe {
                 let stack_bottom = core::ptr::addr_of!(CORE1_STACK) as u32;
                 cortex_m::register::msplim::write(stack_bottom);
@@ -2958,7 +2957,7 @@ async fn run_pico2_board(p: embassy_rp::Peripherals) {
 ///
 /// `None` if no card answers (the caller shows E10 and waits for the
 /// watchdog); otherwise the store and whether it initialised.
-#[cfg(all(target_arch = "arm", feature = "waveshare_rp2350_lcd_sdcard"))]
+#[cfg(all(rp, feature = "waveshare_rp2350_lcd_sdcard"))]
 fn init_sd_keystore(
     spi1: embassy_rp::Peri<'static, embassy_rp::peripherals::SPI1>,
     sck: embassy_rp::Peri<'static, embassy_rp::peripherals::PIN_10>,
@@ -3056,7 +3055,7 @@ fn init_sd_keystore(
 }
 
 #[cfg(all(
-    target_arch = "arm",
+    rp,
     any(
         feature = "waveshare_rp2350_lcd_16m",
         feature = "waveshare_rp2350_lcd_sdcard"
@@ -3205,7 +3204,7 @@ async fn run_waveshare_lcd_board(
         move || {
             // MSPLIM at stack base — hardware UsageFault fires at exact boundary.
             // No defmt here — Core1 defmt contends on Spinlock31 with Core0 USB.
-            #[cfg(target_arch = "arm")]
+            #[cfg(rp)]
             unsafe {
                 let stack_bottom = core::ptr::addr_of!(CORE1_STACK) as u32;
                 cortex_m::register::msplim::write(stack_bottom);
@@ -3279,7 +3278,7 @@ async fn run_waveshare_lcd_board(
 /// so defmt is safe here.
 ///
 /// This is a debug diagnostic; it never logs raw key material.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 fn debug_dump_storage(ks: &pico2hsm_firmware::storage::BoardKeyStore) {
     use pico2hsm_firmware::storage::KeyStore;
     let keys = ks.enumerate_keys();
@@ -3304,5 +3303,5 @@ fn debug_dump_storage(ks: &pico2hsm_firmware::storage::BoardKeyStore) {
 /// No-op entry point for non-ARM builds (e.g., `cargo test --target x86_64`).
 /// The firmware is only meaningful on ARM; this stub allows the binary target
 /// to compile without errors during host-side testing.
-#[cfg(not(target_arch = "arm"))]
+#[cfg(not(rp))]
 fn main() {}

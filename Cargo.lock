@@ -1871,6 +1871,7 @@ dependencies = [
  "pico2hsm-core",
  "pico2hsm-layout",
  "pico2hsm-pqc",
+ "pico2hsm-u5boot",
  "png",
  "rand_core 0.10.1",
  "rand_core 0.6.4",
@@ -1905,6 +1906,15 @@ dependencies = [
  "sha2 0.10.9",
  "subtle",
  "zeroize",
+]
+
+[[package]]
+name = "pico2hsm-u5boot"
+version = "2.3.0"
+dependencies = [
+ "p256",
+ "pico2hsm-u5boot",
+ "sha2 0.10.9",
 ]
 
 [[package]]

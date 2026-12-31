@@ -5,7 +5,7 @@
 //! (`SdCardFlash`).  No board has external SPI flash (STORAGE_V2 §2).
 
 #[cfg(all(
-    target_arch = "arm",
+    rp,
     any(
         feature = "waveshare_rp2350_lcd_sdcard",
         feature = "rp2350_geek_sdcard"
@@ -13,11 +13,11 @@
 ))]
 use embassy_rp::gpio::Output;
 
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 use crate::storage::flash_chip::QmiFlash;
 
 #[cfg(all(
-    target_arch = "arm",
+    rp,
     any(
         feature = "waveshare_rp2350_lcd_sdcard",
         feature = "rp2350_geek_sdcard",
@@ -28,27 +28,27 @@ use crate::storage::sdcard::SdCardFlash;
 // ── pico2_4m ─────────────────────────────────────────────────────────────────
 
 /// Internal QMI flash — no external chips on the stock Pico 2.
-#[cfg(all(target_arch = "arm", feature = "pico2_4m"))]
+#[cfg(all(rp, feature = "pico2_4m"))]
 pub type BoardChip = QmiFlash;
 
 // ── rp2350_one_* ─────────────────────────────────────────────────────────────
 
 /// Internal QMI flash (the RAID-1 SPI chips of the 1.x design were never
 /// fitted).
-#[cfg(all(target_arch = "arm", feature = "rp2350_one_4m"))]
+#[cfg(all(rp, feature = "rp2350_one_4m"))]
 pub type BoardChip = QmiFlash;
 
 // ── rp2350_geek_16m ──────────────────────────────────────────────────────────
 
 /// QMI flash — upper 2 MB of the 16 MB on-board QSPI chip.
 /// No external SPI flash chips on this board; SPI0 is unused.
-#[cfg(all(target_arch = "arm", feature = "rp2350_geek_16m"))]
+#[cfg(all(rp, feature = "rp2350_geek_16m"))]
 pub type BoardChip = QmiFlash;
 
 // ── rp2350_geek_sdcard ──────────────────────────────────────────────────────
 
 /// SD card on SPI0 (SCK=GPIO18, MOSI=GPIO19, MISO=GPIO20, CS=GPIO23).
-#[cfg(all(target_arch = "arm", feature = "rp2350_geek_sdcard"))]
+#[cfg(all(rp, feature = "rp2350_geek_sdcard"))]
 pub type BoardChip = SdCardFlash<
     embassy_embedded_hal::shared_bus::blocking::spi::SpiDevice<
         'static,
@@ -65,7 +65,7 @@ pub type BoardChip = SdCardFlash<
 /// drives the LCD (write-only, no keystore flash chips wired) and SPI1 drives
 /// the SD card.  QmiFlash is initialised from p.FLASH in run_waveshare_lcd_board
 /// (upper 2 MB keystore partition, same layout as pico2_4m).
-#[cfg(all(target_arch = "arm", feature = "waveshare_rp2350_lcd_16m"))]
+#[cfg(all(rp, feature = "waveshare_rp2350_lcd_16m"))]
 pub type BoardChip = QmiFlash;
 
 // ── waveshare_rp2350_lcd_sdcard ──────────────────────────────────────────────
@@ -74,7 +74,7 @@ pub type BoardChip = QmiFlash;
 /// SPI1 is consumed entirely by the SD card; the LCD uses SPI0.
 /// Uses `SimpleSpiDevice` (no mutex/critical section) since the SD card is the
 /// sole SPI1 consumer on this board.
-#[cfg(all(target_arch = "arm", feature = "waveshare_rp2350_lcd_sdcard"))]
+#[cfg(all(rp, feature = "waveshare_rp2350_lcd_sdcard"))]
 pub type BoardChip = SdCardFlash<
     embassy_embedded_hal::shared_bus::blocking::spi::SpiDevice<
         'static,
@@ -91,7 +91,7 @@ pub type BoardChip = SdCardFlash<
 /// board without an SD card (the RP2350-One included: its RAID `BoardChip`
 /// was never populated), the card on the SD boards.
 #[cfg(all(
-    target_arch = "arm",
+    rp,
     not(feature = "mirror"),
     not(any(
         feature = "rp2350_geek_sdcard",
@@ -101,7 +101,7 @@ pub type BoardChip = SdCardFlash<
 pub type BoardStoreChip = QmiFlash;
 /// Internal flash mirrored on two SPI memory chips (`mirror.rs`); the tag
 /// log is in the region of the version-1 counter log.
-#[cfg(all(target_arch = "arm", feature = "mirror"))]
+#[cfg(all(rp, feature = "mirror"))]
 pub type BoardStoreChip = crate::storage::mirror::Mirrored<
     QmiFlash,
     crate::storage::flash_chip::QmiLegacyCounterFlash,
@@ -110,13 +110,13 @@ pub type BoardStoreChip = crate::storage::mirror::Mirrored<
 >;
 
 /// An SPI bus with one memory chip on it.
-#[cfg(all(target_arch = "arm", feature = "mirror"))]
+#[cfg(all(rp, feature = "mirror"))]
 pub struct MirrorPort<T: embassy_rp::spi::Instance + 'static> {
     pub spi: embassy_rp::spi::Spi<'static, T, embassy_rp::spi::Blocking>,
     pub cs: embassy_rp::gpio::Output<'static>,
 }
 
-#[cfg(all(target_arch = "arm", feature = "mirror"))]
+#[cfg(all(rp, feature = "mirror"))]
 impl<T: embassy_rp::spi::Instance + 'static> crate::storage::mirror::SpiPort for MirrorPort<T> {
     fn select(&mut self, on: bool) {
         self.cs.set_level(if on {
@@ -135,7 +135,7 @@ impl<T: embassy_rp::spi::Instance + 'static> crate::storage::mirror::SpiPort for
     }
 }
 #[cfg(all(
-    target_arch = "arm",
+    rp,
     any(
         feature = "rp2350_geek_sdcard",
         feature = "waveshare_rp2350_lcd_sdcard"
@@ -145,7 +145,7 @@ pub type BoardStoreChip = BoardChip;
 
 /// `BoardKeyStore`: the Storage V2 key store over `BoardStoreChip`, with
 /// the binding ring and the counter log on internal flash.
-#[cfg(target_arch = "arm")]
+#[cfg(rp)]
 pub type BoardKeyStore = crate::storage::keystore_v2::FlashKeyStoreV2<
     BoardStoreChip,
     crate::storage::flash_chip::RoutedBindingFlash,

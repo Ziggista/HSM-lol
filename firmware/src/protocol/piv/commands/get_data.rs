@@ -85,10 +85,7 @@ pub fn handle(state: &PivState, cmd: &ApduCommand<'_>) -> ApduResponse {
 /// stored PIV PINs keep verifying.)
 fn chuid_guid() -> [u8; 16] {
     use sha2::{Digest, Sha256};
-    #[cfg(target_arch = "arm")]
-    let chip_id = embassy_rp::otp::get_chipid().unwrap_or(0);
-    #[cfg(not(target_arch = "arm"))]
-    let chip_id = 0u64;
+    let chip_id = crate::security::device::chip_id();
     let mut h = Sha256::new();
     h.update(b"pico2hsm-piv-guid");
     h.update(chip_id.to_be_bytes());

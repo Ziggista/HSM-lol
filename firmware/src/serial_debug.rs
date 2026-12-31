@@ -33,7 +33,7 @@
 ///
 /// - Waveshare RP2350-LCD boards use **UART0** (GPIO0=TX, GPIO1=RX).
 /// - All other boards (Geek, One) use **UART1** (GPIO4=TX, GPIO5=RX).
-#[cfg(all(target_arch = "arm", feature = "uart-debug"))]
+#[cfg(all(rp, feature = "uart-debug"))]
 #[inline(never)]
 pub fn uart1_write_bytes(msg: &[u8]) {
     unsafe {
@@ -83,7 +83,7 @@ pub const BOARD_TAG: &[u8] = {
 /// Usage: `serial_println!("message here")`
 ///
 /// When `uart-debug` is not active, this is a no-op.
-#[cfg(all(target_arch = "arm", feature = "uart-debug"))]
+#[cfg(all(rp, feature = "uart-debug"))]
 #[macro_export]
 macro_rules! serial_println {
     ($msg:literal) => {{
@@ -98,7 +98,7 @@ macro_rules! serial_println {
 /// Usage: `serial_print!("partial message")`
 ///
 /// When `uart-debug` is not active, this is a no-op.
-#[cfg(all(target_arch = "arm", feature = "uart-debug"))]
+#[cfg(all(rp, feature = "uart-debug"))]
 #[macro_export]
 macro_rules! serial_print {
     ($msg:literal) => {{
@@ -115,7 +115,7 @@ macro_rules! serial_print {
 /// truncated if the formatted string exceeds 256 bytes.
 ///
 /// When `uart-debug` is not active, this is a no-op.
-#[cfg(all(target_arch = "arm", feature = "uart-debug"))]
+#[cfg(all(rp, feature = "uart-debug"))]
 #[macro_export]
 macro_rules! serial_fmt {
     ($($arg:tt)*) => {{
@@ -130,19 +130,19 @@ macro_rules! serial_fmt {
 
 // ── No-op stubs when uart-debug is disabled or not on ARM ────────────────────
 
-#[cfg(not(all(target_arch = "arm", feature = "uart-debug")))]
+#[cfg(not(all(rp, feature = "uart-debug")))]
 #[macro_export]
 macro_rules! serial_println {
     ($($arg:tt)*) => {{}};
 }
 
-#[cfg(not(all(target_arch = "arm", feature = "uart-debug")))]
+#[cfg(not(all(rp, feature = "uart-debug")))]
 #[macro_export]
 macro_rules! serial_print {
     ($($arg:tt)*) => {{}};
 }
 
-#[cfg(not(all(target_arch = "arm", feature = "uart-debug")))]
+#[cfg(not(all(rp, feature = "uart-debug")))]
 #[macro_export]
 macro_rules! serial_fmt {
     ($($arg:tt)*) => {{}};

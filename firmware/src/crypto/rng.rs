@@ -1,7 +1,7 @@
 //! Random numbers: an HMAC_DRBG (SP 800-90A, `drbg`) seeded from the
-//! RP2350's noise source.
+//! chip's noise source.
 //!
-//! The noise source is the TRNG block (datasheet 12.12) with its own three
+//! On the RP2350 that is the TRNG block (datasheet 12.12) with its own three
 //! hardware checks on, read a whole 192-bit block at a time.  Every byte
 //! also passes the SP 800-90B health tests before it is used, and the first
 //! [`STARTUP_BYTES`] only feed those tests.  No SP 800-90B assessment of
@@ -13,6 +13,7 @@
 
 use core::cell::UnsafeCell;
 use core::sync::atomic::{AtomicBool, Ordering};
+#[cfg(rp)]
 use embassy_time::{Duration, Instant};
 use pico2hsm_core::error::CryptoError;
 use zeroize::{Zeroize, Zeroizing};
@@ -21,8 +22,6 @@ use super::drbg::{HealthTests, HmacDrbg, SEED_LEN, STARTUP_BYTES};
 
 /// Requests served between reseeds.
 const RESEED_INTERVAL: u32 = 1_000;
-/// Longest wait for one TRNG block, which takes about 2 ms on average.
-const BLOCK_TIMEOUT: Duration = Duration::from_millis(1_000);
 const BLOCK_LEN: usize = 24;
 
 struct State {
@@ -67,61 +66,90 @@ fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> R {
     r
 }
 
-/// Datasheet 12.12.2: chain length 1 and a sample count of 20 to 25 give
-/// acceptable results at about 2 ms a block.  All hardware checks stay on.
-fn configure() {
-    let t = embassy_rp::pac::TRNG;
-    t.trng_config().write(|w| w.set_rnd_src_sel(1));
-    t.sample_cnt1().write(|w| *w = 25);
-    t.trng_debug_control().write(|_| {});
-}
+#[cfg(rp)]
+mod source {
+    //! The RP2350's TRNG.
+    use super::*;
 
-fn stop() {
-    let t = embassy_rp::pac::TRNG;
-    t.rnd_source_enable().write(|w| w.set_rnd_src_en(false));
-    t.rst_bits_counter().write(|w| w.set_rst_bits_counter(true));
-}
+    /// Longest wait for one TRNG block, which takes about 2 ms on average.
+    const BLOCK_TIMEOUT: Duration = Duration::from_millis(1_000);
 
-/// Fill `out` from the noise source, through the health tests.
-fn noise(health: &mut HealthTests, out: &mut [u8]) -> Result<(), CryptoError> {
-    let t = embassy_rp::pac::TRNG;
-    configure();
-    t.rnd_source_enable().write(|w| w.set_rnd_src_en(true));
-    let mut r = Ok(());
-    for chunk in out.chunks_mut(BLOCK_LEN) {
-        let deadline = Instant::now() + BLOCK_TIMEOUT;
-        while t.trng_busy().read().trng_busy() || !t.trng_valid().read().ehr_valid() {
-            if t.rng_isr().read().autocorr_err() {
-                t.trng_sw_reset().write(|w| w.set_trng_sw_reset(true));
-                // The read is the delay the reset needs (12.12.5).
-                let _ = t.trng_sw_reset().read();
-                configure();
-                t.rnd_source_enable().write(|w| w.set_rnd_src_en(true));
+    /// Datasheet 12.12.2: chain length 1 and a sample count of 20 to 25 give
+    /// acceptable results at about 2 ms a block.  All hardware checks stay on.
+    fn configure() {
+        let t = embassy_rp::pac::TRNG;
+        t.trng_config().write(|w| w.set_rnd_src_sel(1));
+        t.sample_cnt1().write(|w| *w = 25);
+        t.trng_debug_control().write(|_| {});
+    }
+
+    fn stop() {
+        let t = embassy_rp::pac::TRNG;
+        t.rnd_source_enable().write(|w| w.set_rnd_src_en(false));
+        t.rst_bits_counter().write(|w| w.set_rst_bits_counter(true));
+    }
+
+    /// Fill `out` from the noise source, through the health tests.
+    pub fn noise(health: &mut HealthTests, out: &mut [u8]) -> Result<(), CryptoError> {
+        let t = embassy_rp::pac::TRNG;
+        configure();
+        t.rnd_source_enable().write(|w| w.set_rnd_src_en(true));
+        let mut r = Ok(());
+        for chunk in out.chunks_mut(BLOCK_LEN) {
+            let deadline = Instant::now() + BLOCK_TIMEOUT;
+            while t.trng_busy().read().trng_busy() || !t.trng_valid().read().ehr_valid() {
+                if t.rng_isr().read().autocorr_err() {
+                    t.trng_sw_reset().write(|w| w.set_trng_sw_reset(true));
+                    // The read is the delay the reset needs (12.12.5).
+                    let _ = t.trng_sw_reset().read();
+                    configure();
+                    t.rnd_source_enable().write(|w| w.set_rnd_src_en(true));
+                }
+                if Instant::now() > deadline {
+                    stop();
+                    return Err(CryptoError::RngFailure);
+                }
             }
-            if Instant::now() > deadline {
-                stop();
+            let mut block = Zeroizing::new([0u8; BLOCK_LEN]);
+            // Reading word 5 frees the block for the next one.
+            for (b, w) in block.chunks_mut(4).zip([
+                t.ehr_data0(),
+                t.ehr_data1(),
+                t.ehr_data2(),
+                t.ehr_data3(),
+                t.ehr_data4(),
+                t.ehr_data5(),
+            ]) {
+                b.copy_from_slice(&w.read().to_le_bytes());
+            }
+            r = r.and(health.check(&block[..]));
+            chunk.copy_from_slice(&block[..chunk.len()]);
+            crate::WATCHDOG_HEARTBEAT.fetch_add(1, Ordering::Relaxed);
+        }
+        stop();
+        r
+    }
+}
+
+#[cfg(port)]
+mod source {
+    //! The noise source behind [`crate::port::Chip::noise`].
+    use super::*;
+
+    pub fn noise(health: &mut HealthTests, out: &mut [u8]) -> Result<(), CryptoError> {
+        for chunk in out.chunks_mut(BLOCK_LEN) {
+            let mut block = Zeroizing::new([0u8; BLOCK_LEN]);
+            if !crate::port::chip().noise(&mut block[..]) {
                 return Err(CryptoError::RngFailure);
             }
+            health.check(&block[..])?;
+            chunk.copy_from_slice(&block[..chunk.len()]);
+            crate::WATCHDOG_HEARTBEAT.fetch_add(1, Ordering::Relaxed);
         }
-        let mut block = Zeroizing::new([0u8; BLOCK_LEN]);
-        // Reading word 5 frees the block for the next one.
-        for (b, w) in block.chunks_mut(4).zip([
-            t.ehr_data0(),
-            t.ehr_data1(),
-            t.ehr_data2(),
-            t.ehr_data3(),
-            t.ehr_data4(),
-            t.ehr_data5(),
-        ]) {
-            b.copy_from_slice(&w.read().to_le_bytes());
-        }
-        r = r.and(health.check(&block[..]));
-        chunk.copy_from_slice(&block[..chunk.len()]);
-        crate::WATCHDOG_HEARTBEAT.fetch_add(1, Ordering::Relaxed);
+        Ok(())
     }
-    stop();
-    r
 }
+use source::noise;
 
 impl State {
     fn reseed(&mut self, extra: &[u8]) -> Result<(), CryptoError> {
@@ -147,9 +175,7 @@ impl State {
             Some(d) => d.reseed(&[&seed[..], extra]),
             None => {
                 // The chip ID as personalization string.
-                let id = embassy_rp::otp::get_chipid()
-                    .unwrap_or_default()
-                    .to_le_bytes();
+                let id = crate::security::device::chip_id().to_le_bytes();
                 self.drbg = Some(HmacDrbg::new(&[&seed[..], b"pico2hsm", &id, extra]));
             }
         }

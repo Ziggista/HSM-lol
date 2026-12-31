@@ -285,7 +285,7 @@ const fn b(
 }
 
 /// Every board.
-pub const BOARDS: [Board; 8] = [
+pub const BOARDS: [Board; 9] = [
     b("pico2_4m", &PROFILE_4M, Media::Nor, 0),
     b("rp2350_one_4m", &PROFILE_4M, Media::Nor, 0),
     // The firmware feature `rp2350_one_16m` turns on `rp2350_one_4m`.
@@ -296,6 +296,9 @@ pub const BOARDS: [Board; 8] = [
     b("waveshare_rp2350_lcd_sdcard", &PROFILE_16M, Media::Sd, 0),
     // The firmware feature `rp2354a_2m` turns on `pico2_4m`.
     b("rp2354a_2m", &PROFILE_2M, Media::Nor, 1),
+    // Not a QMI board: each 4 KiB sector of this map is one 8 KiB page of
+    // the STM32U5A5's internal flash (firmware/src/port/flash.rs).
+    b("stm32u5a5", &PROFILE_2M, Media::Nor, 0),
 ];
 
 /// `(board, implied)` indexes into [`BOARDS`]: the first board's feature
@@ -338,7 +341,7 @@ pub enum BoardError {
     None,
     /// Several unrelated board features are active (the names, in
     /// `BOARDS` order).
-    Several([Option<&'static str>; 8]),
+    Several([Option<&'static str>; BOARDS.len()]),
 }
 
 impl fmt::Display for BoardError {
@@ -366,7 +369,7 @@ impl fmt::Display for BoardError {
 /// ignored).  `rp2350_one_16m` outranks `rp2350_one_4m` and `rp2354a_2m`
 /// outranks `pico2_4m`; any other pair is an error.
 pub fn resolve_board(active: &[&str]) -> Result<&'static Board, BoardError> {
-    let mut found = [None::<&'static Board>; 8];
+    let mut found = [None::<&'static Board>; BOARDS.len()];
     let mut n = 0;
     for (i, bd) in BOARDS.iter().enumerate() {
         if active.contains(&bd.feature) {
@@ -387,7 +390,7 @@ pub fn resolve_board(active: &[&str]) -> Result<&'static Board, BoardError> {
     if n == 1 {
         return Ok(found.iter().flatten().next().unwrap());
     }
-    let mut names = [None; 8];
+    let mut names = [None; BOARDS.len()];
     for (i, f) in found.iter().enumerate() {
         names[i] = f.map(|b| b.feature);
     }
@@ -469,6 +472,7 @@ mod tests {
             ("rp2350_geek_sdcard", "16m", Media::Sd),
             ("waveshare_rp2350_lcd_sdcard", "16m", Media::Sd),
             ("rp2354a_2m", "2m", Media::Nor),
+            ("stm32u5a5", "2m", Media::Nor),
         ];
         assert_eq!(BOARDS.len(), want.len());
         for (f, prof, media) in want {

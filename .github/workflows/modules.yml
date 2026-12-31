@@ -1,0 +1,33 @@
+name: Firmware modules
+# By hand only, as the other workflows: every combination takes hours on one runner.
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: One combination, such as rsa+piv (empty for all)
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable, 2026-10-16
+        with:
+          toolchain: stable
+          targets: thumbv8m.main-none-eabihf
+      - name: Install tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y gcc-arm-none-eabi libnewlib-arm-none-eabi qemu-system-arm
+          python3 -m pip install "cryptography>=47" pytest
+      - run: python3 tools/modules.py check
+      - run: python3 -m pytest -q tools/python/tests/test_modules.py
+      - name: Test the combinations
+        env:
+          ONLY: ${{ inputs.only }}
+        run: python3 tools/modules.py test "$RUNNER_TEMP/tests.json" ${ONLY:+--only "$ONLY"} --jobs 3

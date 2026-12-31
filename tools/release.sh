@@ -33,7 +33,12 @@ if [[ -n $(git status --porcelain) ]]; then
 fi
 CARGO_HOME=${CARGO_HOME:-$HOME/.cargo}
 SYSROOT=$(rustc --print sysroot)
-WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
+# BUILD_DIR keeps the compiled crates for the next release (tools/modules.py).
+if [[ -n ${BUILD_DIR:-} ]]; then
+    mkdir -p "$BUILD_DIR"; WORK=$(realpath "$BUILD_DIR")
+else
+    WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
+fi
 
 # Folder names must not reach the image, from Rust or from C.
 remap=()

@@ -976,6 +976,127 @@ impl HsmProtocol for Piv {
     }
 }
 
+/// Small display algorithm id for a PIV algorithm reference (P1).
+#[cfg(feature = "applet-piv")]
+fn display_algo_of_piv(p1: u8) -> u8 {
+    use crate::display_snapshot::algo;
+    match p1 {
+        0x05 | 0x06 | 0x07 | 0x16 => algo::RSA,
+        0x11 => algo::P256,
+        0x14 => algo::P384,
+        0xE0 => algo::ED25519,
+        0xE1 => algo::X25519,
+        _ => algo::NONE,
+    }
+}
+
+/// Build the Application Property Template returned on SELECT PIV AID.
+///
+/// Structure per NIST SP 800-73-4:
+/// ```text
+/// 61 11
+///   4F 0B <PIV AID>       — Application Identifier
+///   50 03 50 49 56         — Application Label "PIV"
+/// ```
+#[cfg(feature = "applet-piv")]
+fn build_piv_fci() -> ApduResponse {
+    let label = b"PIV";
+    let aid_tlv_len = 2 + PIV_AID.len();
+    let label_tlv_len = 2 + label.len();
+    let inner_len = aid_tlv_len + label_tlv_len;
+
+    let mut fci: Vec<u8, 32> = Vec::new();
+    let _ = fci.push(0x61);
+    let _ = fci.push(inner_len as u8);
+
+    let _ = fci.push(0x4F);
+    let _ = fci.push(PIV_AID.len() as u8);
+    let _ = fci.extend_from_slice(PIV_AID);
+
+    let _ = fci.push(0x50);
+    let _ = fci.push(label.len() as u8);
+    let _ = fci.extend_from_slice(label);
+
+    ApduResponse::ok(&fci)
+}
+
+#[cfg(feature = "applet-piv")]
+impl super::applets::Applet for Piv {
+    fn kind(&self) -> pico2hsm_core::op::Applet {
+        pico2hsm_core::op::Applet::Piv
+    }
+    fn is_aid(&self, aid: &[u8]) -> bool {
+        self.handles_aid(aid)
+    }
+    /// SELECT resets the security state (NIST SP 800-73-4).
+    fn select(&mut self) -> ApduResponse {
+        self.state.pin_verified = false;
+        self.state.pin_always_ok = false;
+        self.state.mgmt_key_authenticated = false;
+        self.state.mgmt_challenge = None;
+        build_piv_fci()
+    }
+    fn apdu(&mut self, raw: &[u8]) -> Vec<u8, 4098> {
+        self.process_apdu(raw)
+    }
+    fn apdu_with_store(
+        &mut self,
+        raw: &[u8],
+        store: &mut dyn crate::storage::KeyStore,
+    ) -> Vec<u8, 4098> {
+        self.process_apdu_with_store(raw, store)
+    }
+    fn load(&mut self, store: &mut dyn crate::storage::KeyStore) {
+        self.load_from_store(store);
+    }
+    fn end_session(&mut self) {
+        let piv = &mut self.state;
+        piv.pin_verified = false;
+        piv.pin_always_ok = false;
+        piv.pin_state.session_authenticated = false;
+        piv.mgmt_key_authenticated = false;
+        piv.mgmt_challenge = None;
+    }
+    fn op_subject(&self, op: pico2hsm_core::op::OpCode, cmd: &ApduCommand<'_>) -> (u8, u8) {
+        use pico2hsm_core::op::OpCode;
+        match op {
+            OpCode::Sign | OpCode::Decrypt | OpCode::Derive | OpCode::KeyGen => {
+                (display_algo_of_piv(cmd.p1), cmd.p2)
+            }
+            _ => (crate::display_snapshot::algo::NONE, 0),
+        }
+    }
+    fn oneshot(&self) -> u8 {
+        if self.state.pin_always_ok {
+            crate::display_snapshot::oneshot::PIV_9C_ARMED
+        } else {
+            0
+        }
+    }
+    fn shown(&self) -> super::applets::Shown {
+        use crate::display_snapshot::{auth, blocked};
+        let (piv, ps) = (&self.state, &self.state.pin_state);
+        let mut a = 0;
+        if piv.pin_verified {
+            a |= auth::PIV_PIN;
+        }
+        if piv.mgmt_key_authenticated {
+            a |= auth::PIV_MGMT;
+        }
+        let left = ps.pin_retries_remaining;
+        super::applets::Shown {
+            auth: a,
+            blocked: if ps.pin_blocked || left == 0 {
+                blocked::PIV
+            } else {
+                0
+            },
+            tries: (left, ps.pin_max_retries.max(left)),
+            keys: piv.key_index.len(),
+        }
+    }
+}
+
 #[cfg(all(test, feature = "applet-piv"))]
 mod retry_persistence_tests {
     use super::*;

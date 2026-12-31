@@ -6,10 +6,8 @@
 //! `handles_aid()`. Subsequent commands are forwarded to the active protocol
 //! until the next SELECT AID.
 //!
-//! # Protocol priority
-//! 1. SC-HSM (primary — always registered)
-//! 2. PIV (`applet-piv`)
-//! 3. OpenPGP (`applet-openpgp`)
+//! SC-HSM is always there.  The other applets are optional modules, listed in
+//! [`crate::protocol::applets`]; nothing here names one.
 //!
 //! # AID routing
 //! - SC-HSM AID `E8 2B 06 01 04 01 81 C3 1F 02 01` → ScHsm, returns FCI
@@ -36,10 +34,8 @@ pub const MAX_RESPONSE_DATA: usize = 4096 - 10 - 2;
 /// INS byte for GET RESPONSE (ISO 7816-4 §7.6.1).
 const INS_GET_RESPONSE: u8 = 0xC0;
 
-#[cfg(feature = "applet-openpgp")]
-use crate::protocol::openpgp::{OpenPgp, OPENPGP_AID_PREFIX};
 use crate::protocol::{
-    piv::{Piv, PIV_AID},
+    applets::Applets,
     sc_hsm::{ScHsm, SC_HSM_AID},
 };
 
@@ -55,11 +51,8 @@ enum ActiveProtocol {
     None,
     /// SC-HSM is the active protocol.
     ScHsm,
-    /// PIV stub is the active protocol.
-    Piv,
-    /// OpenPGP is the active protocol.
-    #[cfg(feature = "applet-openpgp")]
-    OpenPgp,
+    /// One of [`Applets`].
+    Applet(pico2hsm_core::op::Applet),
 }
 
 /// APDU dispatcher.
@@ -70,9 +63,7 @@ enum ActiveProtocol {
 pub struct Dispatcher {
     active: ActiveProtocol,
     pub(crate) sc_hsm: ScHsm,
-    piv: Piv,
-    #[cfg(feature = "applet-openpgp")]
-    openpgp: OpenPgp,
+    pub(crate) applets: Applets,
     /// Shared GET RESPONSE chaining buffer — replaces per-protocol buffers.
     shared_buf: SharedResponseBuffer,
     /// What the status display is told (see [`DisplayBook`]).
@@ -142,9 +133,7 @@ impl Dispatcher {
         Dispatcher {
             active: ActiveProtocol::None,
             sc_hsm: ScHsm::new(),
-            piv: Piv::new(),
-            #[cfg(feature = "applet-openpgp")]
-            openpgp: OpenPgp::new(),
+            applets: Applets::new(),
             shared_buf: SharedResponseBuffer::new(),
             display: DisplayBook::new(),
         }
@@ -175,9 +164,7 @@ impl Dispatcher {
         unsafe {
             core::ptr::addr_of_mut!((*ptr).active).write(ActiveProtocol::None);
             ScHsm::init_in_place(core::ptr::addr_of_mut!((*ptr).sc_hsm));
-            Piv::init_in_place(core::ptr::addr_of_mut!((*ptr).piv));
-            #[cfg(feature = "applet-openpgp")]
-            Self::init_openpgp_in_place(core::ptr::addr_of_mut!((*ptr).openpgp));
+            Applets::init_in_place(core::ptr::addr_of_mut!((*ptr).applets));
             // SharedResponseBuffer has a 4 KB inline [u8; 4096].
             // Write fields individually to keep it off the stack.
             {
@@ -190,17 +177,6 @@ impl Dispatcher {
             }
             core::ptr::addr_of_mut!((*ptr).display).write(DisplayBook::new());
             &mut *ptr
-        }
-    }
-
-    /// Initialise `OpenPgp` in its own stack frame to avoid inflating
-    /// `init_in_place`.  `OpenPgpState` is ~2 KB; `#[inline(never)]` keeps
-    /// that temporary out of the caller's frame.
-    #[cfg(feature = "applet-openpgp")]
-    #[inline(never)]
-    fn init_openpgp_in_place(dest: *mut OpenPgp) {
-        unsafe {
-            dest.write(OpenPgp::new());
         }
     }
 
@@ -318,10 +294,9 @@ impl Dispatcher {
             );
         }
 
-        #[cfg(feature = "applet-piv")]
-        self.piv.load_from_store(store);
-        #[cfg(feature = "applet-openpgp")]
-        self.openpgp.load_from_store(store);
+        for applet in self.applets.all_mut() {
+            applet.load(store);
+        }
         ScHsm::load_pin_state_from_store(&mut self.sc_hsm.state, store);
         ScHsm::load_dkek_from_store(&mut self.sc_hsm.state, store);
         ScHsm::load_domain_from_store(&mut self.sc_hsm.state, store);
@@ -363,19 +338,13 @@ impl Dispatcher {
         }
         let mut seeds: Vec<(Credential, CounterState), 8> = Vec::new();
         ScHsm::legacy_retry_seeds(store, &mut seeds)?;
-        #[cfg(feature = "applet-piv")]
-        Piv::legacy_retry_seeds(store, &mut seeds)?;
-        #[cfg(feature = "applet-openpgp")]
-        OpenPgp::legacy_retry_seeds(store, &mut seeds)?;
+        Applets::legacy_retry_seeds(store, &mut seeds)?;
         store
             .retry_counters()
             .ok_or(HsmError::Storage(StorageError::NotFormatted))?
             .format(&seeds)?;
         ScHsm::clear_legacy_retry_counts(store)?;
-        #[cfg(feature = "applet-piv")]
-        Piv::clear_legacy_retry_counts(store)?;
-        #[cfg(feature = "applet-openpgp")]
-        OpenPgp::clear_legacy_retry_counts(store)?;
+        Applets::clear_legacy_retry_counts(store)?;
         Ok(true)
     }
 
@@ -433,9 +402,10 @@ impl Dispatcher {
         crate::CORE1_PROGRESS.store(20, core::sync::atomic::Ordering::Relaxed);
         let mut resp = match self.active {
             ActiveProtocol::ScHsm => self.sc_hsm.process_apdu_with_store(raw_apdu, store),
-            ActiveProtocol::Piv => self.piv.process_apdu_with_store(raw_apdu, store),
-            #[cfg(feature = "applet-openpgp")]
-            ActiveProtocol::OpenPgp => self.openpgp.process_apdu_with_store(raw_apdu, store),
+            ActiveProtocol::Applet(kind) => match self.applets.get_mut(kind) {
+                Some(applet) => applet.apdu_with_store(raw_apdu, store),
+                None => ApduResponse::err(SW_INS_NOT_SUPPORTED).serialize(),
+            },
             ActiveProtocol::None => {
                 return ApduResponse::err(SW_INS_NOT_SUPPORTED).serialize_into(out)
             }
@@ -492,9 +462,10 @@ impl Dispatcher {
         // Forward to the active protocol.
         let raw_resp: Vec<u8, 4098> = match self.active {
             ActiveProtocol::ScHsm => self.sc_hsm.process_apdu(raw_apdu),
-            ActiveProtocol::Piv => self.piv.process_apdu(raw_apdu),
-            #[cfg(feature = "applet-openpgp")]
-            ActiveProtocol::OpenPgp => self.openpgp.process_apdu(raw_apdu),
+            ActiveProtocol::Applet(kind) => match self.applets.get_mut(kind) {
+                Some(applet) => applet.apdu(raw_apdu),
+                None => ApduResponse::err(SW_INS_NOT_SUPPORTED).serialize(),
+            },
             ActiveProtocol::None => {
                 // No AID selected yet — return INS not supported
                 return ApduResponse::err(SW_INS_NOT_SUPPORTED).serialize();
@@ -613,21 +584,8 @@ impl Dispatcher {
         #[cfg(feature = "mldsa")]
         sc.clear_dkek_split();
         sc.op_buf.invalidate();
-        #[cfg(feature = "applet-piv")]
-        {
-            let piv = &mut self.piv.state;
-            piv.pin_verified = false;
-            piv.pin_always_ok = false;
-            piv.pin_state.session_authenticated = false;
-            piv.mgmt_key_authenticated = false;
-            piv.mgmt_challenge = None;
-        }
-        #[cfg(feature = "applet-openpgp")]
-        {
-            let pgp = &mut self.openpgp.state;
-            pgp.pw1_verified_sign = false;
-            pgp.pw1_verified_other = false;
-            pgp.pw3_verified = false;
+        for applet in self.applets.all_mut() {
+            applet.end_session();
         }
         self.display.tracker.reset();
         self.display.awaiting_get_response = false;
@@ -662,30 +620,14 @@ impl Dispatcher {
             return build_sc_hsm_fci();
         }
 
-        // PIV AID.  Without `applet-piv` there is no PIV applet: 6A82 like
-        // any other unknown AID.
-        #[cfg(feature = "applet-piv")]
-        if aid == PIV_AID {
-            self.active = ActiveProtocol::Piv;
-            // Reset security state on each SELECT (per NIST SP 800-73-4).
-            self.piv.state.pin_verified = false;
-            self.piv.state.pin_always_ok = false;
-            self.piv.state.mgmt_key_authenticated = false;
-            self.piv.state.mgmt_challenge = None;
-            return build_piv_fci();
+        for applet in self.applets.all_mut() {
+            if applet.is_aid(aid) {
+                self.active = ActiveProtocol::Applet(applet.kind());
+                return applet.select();
+            }
         }
 
-        // OpenPGP AID (prefix match).  Without `applet-openpgp` the applet is
-        // compiled out: 6A82 like any other unknown AID.
-        #[cfg(feature = "applet-openpgp")]
-        if aid.len() >= OPENPGP_AID_PREFIX.len()
-            && &aid[..OPENPGP_AID_PREFIX.len()] == OPENPGP_AID_PREFIX
-        {
-            self.active = ActiveProtocol::OpenPgp;
-            return build_openpgp_fci(&mut self.openpgp);
-        }
-
-        // Unknown AID
+        // Unknown AID, or an applet that this build leaves out.
         ApduResponse::err(SW_FILE_NOT_FOUND)
     }
 }
@@ -697,7 +639,7 @@ const SW_MEMORY_FAILURE: u16 = 0x6581;
 
 /// Small display algorithm id for a `pico2hsm_core::key::KeyType`
 /// discriminant (as stored in `KeyMeta::key_type`).
-fn display_algo_of_key_type(key_type: u8) -> u8 {
+pub(crate) fn display_algo_of_key_type(key_type: u8) -> u8 {
     use crate::display_snapshot::algo;
     match key_type {
         0 | 1 | 15 => algo::RSA,
@@ -714,28 +656,13 @@ fn display_algo_of_key_type(key_type: u8) -> u8 {
     }
 }
 
-/// Small display algorithm id for a PIV algorithm reference (P1).
-fn display_algo_of_piv(p1: u8) -> u8 {
-    use crate::display_snapshot::algo;
-    match p1 {
-        0x05 | 0x06 | 0x07 | 0x16 => algo::RSA,
-        0x11 => algo::P256,
-        0x14 => algo::P384,
-        0xE0 => algo::ED25519,
-        0xE1 => algo::X25519,
-        _ => algo::NONE,
-    }
-}
-
 impl Dispatcher {
     fn display_applet(&self) -> pico2hsm_core::op::Applet {
         use pico2hsm_core::op::Applet;
         match self.active {
             ActiveProtocol::None => Applet::None,
             ActiveProtocol::ScHsm => Applet::Hsm,
-            ActiveProtocol::Piv => Applet::Piv,
-            #[cfg(feature = "applet-openpgp")]
-            ActiveProtocol::OpenPgp => Applet::Pgp,
+            ActiveProtocol::Applet(kind) => kind,
         }
     }
 
@@ -794,29 +721,10 @@ impl Dispatcher {
                     .map_or(algo::NONE, |m| display_algo_of_key_type(m.key_type));
                 (algo, key_ref)
             }
-            Applet::Piv => match op {
-                OpCode::Sign | OpCode::Decrypt | OpCode::Derive | OpCode::KeyGen => {
-                    (display_algo_of_piv(cmd.p1), cmd.p2)
-                }
-                _ => (algo::NONE, 0),
-            },
-            #[cfg(feature = "applet-openpgp")]
-            Applet::Pgp => {
-                let st = &self.openpgp.state;
-                let (slot, kt) = match op {
-                    OpCode::Sign => (0x90, st.sig_key_type),
-                    OpCode::Decipher => (0x91, st.dec_key_type),
-                    OpCode::Auth => (0x92, st.auth_key_type),
-                    _ => return (algo::NONE, 0),
-                };
-                (
-                    kt.map_or(algo::NONE, |k| display_algo_of_key_type(k as u8)),
-                    slot,
-                )
-            }
-            // Never active without `applet-openpgp`.
-            #[cfg(not(feature = "applet-openpgp"))]
-            Applet::Pgp => (algo::NONE, 0),
+            Applet::Piv | Applet::Pgp => self
+                .applets
+                .get(applet)
+                .map_or((algo::NONE, 0), |a| a.op_subject(op, cmd)),
             Applet::None => (algo::NONE, 0),
         }
     }
@@ -854,20 +762,7 @@ impl Dispatcher {
 
     /// The live one-shot authorisations (`display_snapshot::oneshot`).
     fn display_oneshot(&self) -> u8 {
-        use crate::display_snapshot::oneshot;
-        let mut one = 0;
-        #[cfg(feature = "applet-piv")]
-        if self.piv.state.pin_always_ok {
-            one |= oneshot::PIV_9C_ARMED;
-        }
-        #[cfg(feature = "applet-openpgp")]
-        {
-            let pgp = &self.openpgp.state;
-            if pgp.pw1_verified_sign && pgp.pw1_status == 0 {
-                one |= oneshot::PGP_SIG_SINGLE;
-            }
-        }
-        one
+        self.applets.all().iter().fold(0, |m, a| m | a.oneshot())
     }
 
     /// After dispatch (core1): record the outcome of the command that
@@ -950,7 +845,7 @@ impl Dispatcher {
             // Provisioning may have changed the OTP state.
             #[cfg(target_arch = "arm")]
             0xF0..=0xF2 => {
-                if crate::security::otp::Otp::new().is_provisioned() {
+                if crate::security::device::provisioned() {
                     self.display.health |= health::PROVISIONED;
                 } else {
                     self.display.health &= !health::PROVISIONED;
@@ -1023,53 +918,16 @@ impl Dispatcher {
         if sc.initialized && sc.user_pin_hash.is_some() && sc.pin_retry_count == 0 {
             blk |= blocked::HSM;
         }
-        #[cfg(feature = "applet-piv")]
-        let (piv_left, piv_max, piv_keys) = {
-            let piv = &self.piv.state;
-            if piv.pin_verified {
-                a |= auth::PIV_PIN;
-            }
-            if piv.mgmt_key_authenticated {
-                a |= auth::PIV_MGMT;
-            }
-            let ps = &piv.pin_state;
-            if ps.pin_blocked || ps.pin_retries_remaining == 0 {
-                blk |= blocked::PIV;
-            }
-            (
-                ps.pin_retries_remaining,
-                ps.pin_max_retries,
-                piv.key_index.len(),
-            )
+        for applet in self.applets.all() {
+            let s = applet.shown();
+            a |= s.auth;
+            blk |= s.blocked;
+        }
+        let shown = |kind| {
+            self.applets
+                .get(kind)
+                .map_or(Default::default(), |x| x.shown())
         };
-        #[cfg(not(feature = "applet-piv"))]
-        let (piv_left, piv_max, piv_keys) = (0u8, 0u8, 0usize);
-        #[cfg(feature = "applet-openpgp")]
-        let (pgp_left, pgp_max, keys_pgp) = {
-            let pgp = &self.openpgp.state;
-            if pgp.pw1_verified_sign {
-                a |= auth::PGP_PW1_81;
-            }
-            if pgp.pw1_verified_other {
-                a |= auth::PGP_PW1_82;
-            }
-            if pgp.pw3_verified {
-                a |= auth::PGP_PW3;
-            }
-            if pgp.pw1_retries == 0 {
-                blk |= blocked::PGP;
-            }
-            (
-                pgp.pw1_retries,
-                crate::protocol::openpgp::PW1_MAX_RETRIES.max(pgp.pw1_retries),
-                [pgp.sig_key_type, pgp.dec_key_type, pgp.auth_key_type]
-                    .iter()
-                    .filter(|k| k.is_some())
-                    .count(),
-            )
-        };
-        #[cfg(not(feature = "applet-openpgp"))]
-        let (pgp_left, pgp_max, keys_pgp) = (0u8, 0u8, 0usize);
 
         let applet = self.display_applet();
         let (left, max) = match applet {
@@ -1077,8 +935,7 @@ impl Dispatcher {
                 sc.pin_retry_count,
                 self.display.hsm_pin_max.max(sc.pin_retry_count),
             ),
-            Applet::Piv => (piv_left, piv_max.max(piv_left)),
-            Applet::Pgp => (pgp_left, pgp_max),
+            Applet::Piv | Applet::Pgp => shown(applet).tries,
             Applet::None => (0, 0),
         };
 
@@ -1106,8 +963,8 @@ impl Dispatcher {
             activity: self.display.activity,
             inventory: Inventory {
                 keys_hsm: keys_hsm.min(255) as u8,
-                keys_piv: piv_keys.min(15) as u8,
-                keys_pgp: keys_pgp as u8,
+                keys_piv: shown(Applet::Piv).keys.min(15) as u8,
+                keys_pgp: shown(Applet::Pgp).keys.min(15) as u8,
                 domain: self.display.domain,
                 members: self.display.members.min(63),
             },
@@ -1283,74 +1140,6 @@ fn build_sc_hsm_fci() -> ApduResponse {
     ApduResponse::ok(&fci)
 }
 
-/// Build the Application Property Template returned on SELECT PIV AID.
-///
-/// Structure per NIST SP 800-73-4:
-/// ```text
-/// 61 11
-///   4F 0B <PIV AID>       — Application Identifier
-///   50 03 50 49 56         — Application Label "PIV"
-/// ```
-fn build_piv_fci() -> ApduResponse {
-    let label = b"PIV";
-    let aid_tlv_len = 2 + PIV_AID.len();
-    let label_tlv_len = 2 + label.len();
-    let inner_len = aid_tlv_len + label_tlv_len;
-
-    let mut fci: Vec<u8, 32> = Vec::new();
-    let _ = fci.push(0x61);
-    let _ = fci.push(inner_len as u8);
-
-    let _ = fci.push(0x4F);
-    let _ = fci.push(PIV_AID.len() as u8);
-    let _ = fci.extend_from_slice(PIV_AID);
-
-    let _ = fci.push(0x50);
-    let _ = fci.push(label.len() as u8);
-    let _ = fci.extend_from_slice(label);
-
-    ApduResponse::ok(&fci)
-}
-
-/// Build the FCI returned on SELECT OpenPGP AID and reset security state.
-///
-/// Structure per OpenPGP Card 3.4:
-/// ```text
-/// 6F xx
-///   84 10 <full 16-byte AID>
-///   A5 xx
-///     9F6E 04 03 04 00 00   — version 3.4
-/// ```
-#[cfg(feature = "applet-openpgp")]
-fn build_openpgp_fci(openpgp: &mut OpenPgp) -> ApduResponse {
-    use crate::protocol::openpgp::openpgp_aid;
-
-    openpgp.state.reset_security_state();
-
-    let aid = &openpgp_aid();
-    let version: &[u8] = &[0x03, 0x04, 0x00, 0x00];
-
-    let a5_inner_len: u8 = 2 + 1 + version.len() as u8;
-    let outer_len: u8 = (2 + aid.len() as u8) + (2 + a5_inner_len);
-
-    let mut fci: Vec<u8, 48> = Vec::new();
-    let _ = fci.push(0x6F);
-    let _ = fci.push(outer_len);
-
-    let _ = fci.push(0x84);
-    let _ = fci.push(aid.len() as u8);
-    let _ = fci.extend_from_slice(aid);
-
-    let _ = fci.push(0xA5);
-    let _ = fci.push(a5_inner_len);
-    let _ = fci.push(0x9F);
-    let _ = fci.push(0x6E);
-    let _ = fci.push(version.len() as u8);
-    let _ = fci.extend_from_slice(version);
-
-    ApduResponse::ok(&fci)
-}
-
 /// The only answer in the error state: the self-test status (EXTRAS P1 = 64,
 /// whatever applet is selected) or `6F5F`.
 fn error_state_response(cmd: &ApduCommand<'_>) -> ApduResponse {
@@ -1370,6 +1159,8 @@ fn error_state_response(cmd: &ApduCommand<'_>) -> ApduResponse {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::protocol::piv::PIV_AID;
+    use pico2hsm_core::op::Applet as Kind;
 
     #[test]
     fn reset_in_place_zeroizes_dkek() {
@@ -1517,13 +1308,13 @@ mod tests {
         d.sc_hsm.state.session_pin = Some([1; 8]);
         #[cfg(feature = "applet-piv")]
         {
-            d.piv.state.pin_verified = true;
-            d.piv.state.mgmt_key_authenticated = true;
+            d.applets.piv.state.pin_verified = true;
+            d.applets.piv.state.mgmt_key_authenticated = true;
         }
         #[cfg(feature = "applet-openpgp")]
         {
-            d.openpgp.state.pw1_verified_sign = true;
-            d.openpgp.state.pw3_verified = true;
+            d.applets.openpgp.state.pw1_verified_sign = true;
+            d.applets.openpgp.state.pw3_verified = true;
         }
         d.sc_hsm.state.exchanged_peer = Some([4; 65]);
 
@@ -1534,9 +1325,11 @@ mod tests {
         assert!(!d.sc_hsm.state.pin_verified && !d.sc_hsm.state.so_pin_verified);
         assert!(d.sc_hsm.state.session_pin.is_none());
         #[cfg(feature = "applet-piv")]
-        assert!(!d.piv.state.pin_verified && !d.piv.state.mgmt_key_authenticated);
+        assert!(!d.applets.piv.state.pin_verified && !d.applets.piv.state.mgmt_key_authenticated);
         #[cfg(feature = "applet-openpgp")]
-        assert!(!d.openpgp.state.pw1_verified_sign && !d.openpgp.state.pw3_verified);
+        assert!(
+            !d.applets.openpgp.state.pw1_verified_sign && !d.applets.openpgp.state.pw3_verified
+        );
     }
 
     /// Run one APDU through the display hooks and the dispatcher, as
@@ -1594,11 +1387,11 @@ mod tests {
 
         // Verify again, then end the session.
         assert_eq!(run(d, &mut store, &verify), 0x9000);
-        d.piv.state.mgmt_key_authenticated = true;
+        d.applets.piv.state.mgmt_key_authenticated = true;
         d.sc_hsm.state.so_pin_verified = true;
         #[cfg(feature = "applet-openpgp")]
         {
-            d.openpgp.state.pw3_verified = true;
+            d.applets.openpgp.state.pw3_verified = true;
         }
         assert_ne!(d.display_snapshot().session.auth, 0);
         d.clear_session();
@@ -1743,13 +1536,19 @@ mod tests {
         let pgp_prefix = d.select_aid(&OPENPGP_AID_FULL[..6]).sw;
 
         #[cfg(feature = "applet-piv")]
-        assert_eq!((piv, piv_active), (SW_OK, ActiveProtocol::Piv));
+        assert_eq!(
+            (piv, piv_active),
+            (SW_OK, ActiveProtocol::Applet(Kind::Piv))
+        );
         #[cfg(not(feature = "applet-piv"))]
         assert_eq!((piv, piv_active), (SW_FILE_NOT_FOUND, ActiveProtocol::None));
 
         #[cfg(feature = "applet-openpgp")]
         {
-            assert_eq!((pgp, pgp_active), (SW_OK, ActiveProtocol::OpenPgp));
+            assert_eq!(
+                (pgp, pgp_active),
+                (SW_OK, ActiveProtocol::Applet(Kind::Pgp))
+            );
             assert_eq!(pgp_prefix, SW_OK);
         }
         #[cfg(not(feature = "applet-openpgp"))]
