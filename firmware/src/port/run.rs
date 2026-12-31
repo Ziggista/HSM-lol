@@ -447,6 +447,17 @@ impl Front {
         let up = store.status() == StoreStatus::Up;
         let health = store.health().unwrap_or_default();
         chip().light(Light::Red, !up || !health.whole() || broken);
+        let [a, b] = health.chip_ok;
+        panel::errors(
+            [
+                (broken, panel::SELF_TEST),
+                (!up, panel::KEY_STORE),
+                (!a, panel::BACKUP_A),
+                (!b, panel::BACKUP_B),
+            ]
+            .into_iter()
+            .fold(0, |all, (on, bit)| if on { all | bit } else { all }),
+        );
         let locked = self.lock == Some(true);
         let copies = match (health.chip_ok, locked) {
             ([true, true], _) => "",
