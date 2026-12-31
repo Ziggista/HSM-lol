@@ -10,6 +10,7 @@ Version 0.2, 30 December 2026 (evening). This is the target the board, firmware 
 | Board version 4 | Drawn: version 3 plus an NXP MCX W72 that signs ML-DSA inside its enclave, in place of the empty TPM position. An optional screen and second button are being added. Not ready to order. Adding it was the coordinator's proposal; Ziggista hasn't decided between versions 3 and 4 | [Version 4 README](../hsm-board-v4/README.md) |
 | Firmware milestone 1 | Release built. Passes its tests on a PC and in an emulator. [Reviewed](../review/change-review-2026-12-30.md) and accepted for the first five boards | [Firmware package](../mldsa-firmware/README.md) |
 | Secure chip (SE052F) support and encrypted shares | In the release. Passes on a PC and in the emulator against a software model of the chip. [Reviewed](../review/change-review-2026-12-30.md) and accepted for bench testing. Never run on a real SE052F | `docs/SECURE_CHIP.md` on the `firmware` branch |
+| Modular firmware and web picker | Built for board versions 3 and 5. Not run on a real board | `docs/MODULES.md` beside the firmware source, and [the goal below](#goal-modular-firmware-with-a-web-picker) |
 | W72 firmware | Written and tested on a PC against a stand-in for the enclave. Never run on a real W72 | [W72 firmware README](../w72-firmware/README.md) |
 | Bitcoin multisig with PSBT | Step 1 of 5 done, on a PC only. A separate firmware build, for separate boards | [Bitcoin multisig plan](../bitcoin-multisig/README.md) |
 | Threshold ML-DSA | Experimental PC prototype, throwaway keys only. **Not a feature of the board:** it needs more memory than the main chip has | [Threshold ML-DSA prototype](../threshold-mldsa/README.md) |
@@ -102,6 +103,25 @@ Version 3 plus an NXP MCX W72 on its own link to the main chip, with the TPM pos
 | **M3: optional** | ML-DSA keys held inside a chip: the MCX W72 on version 4, or a QVault TPM 185 on version 3. Classical CA keys held inside the SE052F. | W72 side written, never run on a chip. The rest not started |
 
 M1 is what "usable" means. A board can be updated from M1 to M2 later, because the secure element is already on it. Setting the secure chip up re-initialises the board, so keys must be backed up first and restored afterwards.
+
+## Goal: modular firmware with a web picker
+
+**Goal, set by Ziggista on 31 December 2026:** people choose the features they need, depending on how much they want to store, on a web page like the ones for ESP32 and LoRa boards. Ready-made images, tested ahead of time, are fine, as long as the firmware is built so that features can be added and left out.
+
+It is met when:
+
+| Condition | Status |
+| --- | --- |
+| Every optional feature is a module that can be left out, behind one interface | Done: RSA, PIV, OpenPGP, Curve25519, approved mode. ML-DSA always stays in |
+| Leaving features out gives more room for keys | Done: 53 CA keys with certificates without the two cards, 24 with both |
+| Every allowed combination is built and tested ahead of time | Done for versions 3 and 5, in emulators and on a PC |
+| A web page offers them, with the key room, the warnings and the loading steps | Done. Each file is downloaded and loaded by hand |
+| Changing modules never loses a key, and the board says what it has | Done |
+| The images run on real boards | Open: no boards yet |
+| The page writes the firmware to the board itself, over USB | Open: needs a real board to test with. Chrome and Edge only |
+| Version 4 | Open: its firmware is on another branch |
+
+Threshold signing becomes a module when its commands and share storage are written. Bitcoin multisig is shelved and is not offered.
 
 ## Firmware signing key
 
