@@ -63,7 +63,7 @@ flowchart LR
 
 | Mode | Works? | Safe for |
 | --- | --- | --- |
-| Block | **No.** Two independent teams report the chip locking up until reset. One can repeat it 12 times out of 12, on the first access, with both ciphers including AES | Anything, if ST fixes it |
+| Block | **No.** Two independent teams report the chip locking up until reset. One can repeat it 12 times out of 12, on the first access, with both ciphers including AES | Hiding any data, if ST fixes it. It can't notice an old copy put back |
 | Stream | Yes, in the same tests | **Only data written once.** Writing twice to one place leaks both versions. ST says to lock the area against writing after filling it |
 
 - The [forum thread][freeze] started in March 2026. ST staff replied and asked for a sample project. A sample was described on 5 October. When read on 31 December, the last post was a user asking for news on 3 December.
@@ -78,7 +78,9 @@ flowchart LR
 | Threshold-signing data | **Sealed by our software** in small pages, with AES-256-GCM and a new number each time. A page is opened only inside the chip |
 | Keys and everyday signing data | Never leave the chip |
 
-The software seal is new work, and its speed is unknown. If ST fixes block mode, the seal can go. **Until one of the two works, threshold signing stays off.** The rest of the board doesn't need it.
+The [software seal](sealed-pages.md) has been tried on a PC, and works there. I estimate it adds about 0.6 seconds to a 3-of-5 signature. **Keep it even if ST fixes block mode,** because that mode can't tell an old copy of a page from the current one, and for a signer's one-time values that could expose the key share.
+
+**Threshold signing stays off until three more things are solved:** the signer's code has to ask for each page itself, loading and making keys need far more [stack](sealed-pages.md#stack) than the chip has, and the [memory map](#memory-map) is about 20 KB short. The rest of the board doesn't need any of it.
 
 **Remaining weakness:** stream mode hides the program but doesn't stop someone changing single bits. ST says so itself. An attacker with probes on the memory wires of a running board could alter code after the check. Family 5a has no such wires. For this reason, code that decides about PINs, approvals and keys goes inside the chip, as far as it fits. Hiding the wires in inner layers and a sealed case help, but don't remove the risk.
 
@@ -119,7 +121,9 @@ The chip has 620 KB in several blocks, and an option setting decides how much is
 - These were built for family 5a's processor and sorted by function name, so expect a few KB either way.
 - The Rust parts were built for smallest size. **A build tuned for speed will be larger and hasn't been measured.** If it is too big, RSA key making moves out first.
 - The ML-DSA and ML-KEM code, built for the new processor type, came to 38,692 bytes with everything in, including parts the firmware drops.
-- **The stack isn't proven.** The older RP2350 firmware's notes give 60 to 89 KB at worst, so 128 KB should do.
+- **The stack isn't proven for everyday work.** The older RP2350 firmware's notes give 60 to 89 KB at worst, so 128 KB should do.
+- **128 KB of stack is too small for threshold keys.** On an emulated chip, loading a key share took 810 KB and making a key up to 548 KB. The signing steps took 48 KB or less, with a small change to the signer.
+- **Main memory is about 20 KB short for threshold signing.** It is planned full, without the sealed pages' write numbers (4 KB) and the signer's small blocks (up to 15 KB). The fast data memory could hold them once the stack problem is solved.
 
 **How slow is the outside memory?** My sums for fetching one 32-byte block, not measurements:
 
@@ -296,18 +300,19 @@ The DK's chip has two fast ports and a faster, 16-line memory. **So its speeds w
 | 2 | ML-DSA-87 signing speed with code inside, and with all code outside | Normal split at least 2 times faster than family 5a's 160 MHz chip would be | Move more code inside |
 | 3 | Fast code, built for speed | Fits 192 KB | Build RSA for size, or move key making out |
 | 4 | Deepest stack in all commands | Under 112 KB | Give DTCM 192 KB |
-| 5 | Block mode, with ST's newest software | No freeze in 24 hours | Use the software seal |
-| 6 | Threshold 3 of 5 with sealed pages | Right answers, each step under 30 s | Offer 2 of 3 only, or wait for ST |
+| 5 | Block mode, with ST's newest software | No freeze in 24 hours | Nothing changes. The software seal stays either way |
+| 6 | Threshold 3 of 5 with sealed pages | Right answers, each step under 30 s | Offer 2 of 3 only |
 | 7 | New loader | Under 48 KB, starts in under 2 s | Shrink it |
 | 8 | Closed and back to Open with the password, on a spare chip | Works twice | Stay in Open, test keys only |
 
-**Test 1 decides whether family 6 works at all.** Tests 5 and 6 decide only threshold signing. Do test 8 last, because a mistake can lock the board's chip for good.
+**Test 1 decides whether family 6 works at all.** Test 6 decides only threshold signing, and test 5 no longer decides anything. Do test 8 last, because a mistake can lock the board's chip for good.
 
 ## Risks
 
 | Risk | Size | Answer |
 | --- | --- | --- |
-| Block encryption freezes the chip | **Certain today** | Split by use, software seal, tests 1, 5 and 6 |
+| Threshold signing doesn't fit the chip | High today: stack, and about 20 KB of memory | Cut the stack first, on a PC. The board works without it |
+| Block encryption freezes the chip | **Certain today** | Split by use, software seal, tests 1 and 6 |
 | Program changed over the memory wires | Needs probes and a running board | Critical code inside, wires inside the board, sealed case |
 | Old copies of the flash put back | High without a fix | Counters in the SE052F |
 | Firmware port is large | Certain | New loader, storage, clocks, USB and memory code. The Rust chip library already covers this chip family |
@@ -322,7 +327,7 @@ The DK's chip has two fast ports and a faster, 16-line memory. **So its speeds w
 | Draw the board and get real quotes | **Now.** Ordering still needs Ziggista's go-ahead |
 | Run tests 1 to 8 | On our first boards, or sooner on ST's board if one is bought |
 | Design the storage and counters in the SE052F | Now. Family 5a gains from it too |
-| Software-sealed pages for threshold signing, on a PC first | Now |
+| Software-sealed pages for threshold signing, on a PC first | **Done,** see [sealed pages](sealed-pages.md). Next: cut the stack of loading and making threshold keys |
 | Port the loader and chip drivers | Now, but it can't be proven until a board exists |
 
 ## Sources
