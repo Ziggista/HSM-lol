@@ -1,0 +1,193 @@
+diff --git a/firmware/src/secure_chip/mod.rs b/firmware/src/secure_chip/mod.rs
+index b52b575..1df009c 100644
+--- a/firmware/src/secure_chip/mod.rs
++++ b/firmware/src/secure_chip/mod.rs
+@@ -41,9 +41,24 @@ pub enum ChipError {
+ pub enum Gate {
+     User = 0,
+     SecurityOfficer = 1,
++    PivPin = 2,
++    PivPuk = 3,
++    OpenPgpUser = 4,
++    OpenPgpAdmin = 5,
+ }
+ 
+-pub const GATES: usize = 2;
++impl Gate {
++    pub const ALL: [Gate; GATES] = [
++        Gate::User,
++        Gate::SecurityOfficer,
++        Gate::PivPin,
++        Gate::PivPuk,
++        Gate::OpenPgpUser,
++        Gate::OpenPgpAdmin,
++    ];
++}
++
++pub const GATES: usize = 6;
+ /// What the chip compares: derived from the PIN, never the PIN itself.
+ pub const PIN_KEY_LEN: usize = 16;
+ pub type PinKey = Zeroizing<[u8; PIN_KEY_LEN]>;
+diff --git a/firmware/src/secure_chip/se05x/mod.rs b/firmware/src/secure_chip/se05x/mod.rs
+index f1d8f92..7b91025 100644
+--- a/firmware/src/secure_chip/se05x/mod.rs
++++ b/firmware/src/secure_chip/se05x/mod.rs
+@@ -30,6 +30,8 @@ mod t1;
+ 
+ #[cfg(test)]
+ mod model;
++#[cfg(test)]
++mod state;
+ 
+ pub use scp03::Keys;
+ 
+@@ -526,7 +528,7 @@ impl<B: Bus> SecureChip for Se05x<B> {
+ 
+     fn room(&mut self) -> Result<Option<Room>, ChipError> {
+         let mut used = 0;
+-        for gate in [Gate::User, Gate::SecurityOfficer] {
++        for gate in Gate::ALL {
+             // Numbers are never used twice, so the highest tells how many.
+             used += self.numbers(gate)?.user.map_or(0, |n| n + 1) as u16;
+         }
+diff --git a/firmware/src/secure_chip/se05x/model.rs b/firmware/src/secure_chip/se05x/model.rs
+index 0f36c1b..1b2a405 100644
+--- a/firmware/src/secure_chip/se05x/model.rs
++++ b/firmware/src/secure_chip/se05x/model.rs
+@@ -57,7 +57,7 @@ pub(crate) enum Fault {
+ pub(crate) struct Model {
+     pub keys: Keys,
+     objects: BTreeMap<u32, Object>,
+-    /// Bytes left; what an object takes is a guess.
++    /// Bytes left.
+     pub free: u32,
+     // From here on lost at reset.
+     scp: Option<Scp>,
+@@ -75,6 +75,8 @@ pub(crate) struct Model {
+     /// EXTERNAL AUTHENTICATEs that failed: 60 would lock a real chip.
+     pub failed_auth: u32,
+     pub commands: u32,
++    /// Commands that write to the chip's flash, a PIN's count included.
++    pub writes: u32,
+     random: u64,
+ }
+ 
+@@ -100,7 +102,14 @@ fn tlv(tag: u8, v: &[u8]) -> Vec<u8> {
+ }
+ 
+ type Sw = u16;
+-const OBJECT: u32 = 60;
++/// Bytes an object takes (AN12543 rev 4.2, section 10.1).
++fn size(v: &Value) -> u32 {
++    match v {
++        Value::User { .. } => 112,
++        Value::File(v) => 96 + v.len() as u32,
++        Value::Counter(_, len) => 96 + *len as u32,
++    }
++}
+ const NOT_MET: Sw = 0x6985;
+ const DENIED: Sw = 0x6986;
+ 
+@@ -124,6 +133,7 @@ impl Model {
+             absent: false,
+             failed_auth: 0,
+             commands: 0,
++            writes: 0,
+             random: 1,
+         }
+     }
+@@ -144,6 +154,14 @@ impl Model {
+         self.objects.keys().copied().collect()
+     }
+ 
++    /// Whether these 32 bytes are anywhere in the chip.
++    pub fn holds(&self, what: &[u8; 32]) -> bool {
++        self.objects.values().any(|o| match &o.value {
++            Value::File(v) => v.windows(32).any(|w| w == what),
++            _ => false,
++        })
++    }
++
+     fn rand(&mut self, n: usize) -> Vec<u8> {
+         (0..n)
+             .map(|_| {
+@@ -479,8 +497,9 @@ impl Model {
+             }
+             [0x04, 0, 0x28] => {
+                 found(self, MAY_DELETE)?;
+-                self.objects.remove(&id);
+-                self.free += OBJECT;
++                self.writes += 1;
++                let o = self.objects.remove(&id).unwrap();
++                self.free += size(&o.value);
+                 Ok(Vec::new())
+             }
+             [0x01 | 0x41, kind, 0] => self.create(head[0], kind, id, d, who),
+@@ -529,10 +548,12 @@ impl Model {
+                     return Err(NOT_MET);
+                 }
+                 *failed += 1;
++                self.writes += 1;
+                 if find(d, TAG_1) != Some(&pin[..]) {
+                     return Err(NOT_MET);
+                 }
+                 *failed = 0;
++                self.writes += 1;
+                 self.sessions[i].2 = true;
+                 Ok(Vec::new())
+             }
+@@ -566,6 +587,7 @@ impl Model {
+                 .collect::<Vec<_>>()
+         });
+         assert!(ins == 0x01 || kind == P1_USER_ID);
++        self.writes += 1;
+         if self.objects.contains_key(&id) {
+             if !self.may(id, who, MAY_WRITE) || rules.is_some() {
+                 return Err(DENIED);
+@@ -609,7 +631,7 @@ impl Model {
+             P1_COUNTER => Value::Counter(0, num(TAG_2).unwrap() as usize),
+             _ => return Err(0x6A80),
+         };
+-        self.free = self.free.checked_sub(OBJECT).ok_or(0x6A84u16)?;
++        self.free = self.free.checked_sub(size(&value)).ok_or(0x6A84u16)?;
+         self.objects.insert(id, Object { value, rules });
+         Ok(Vec::new())
+     }
+@@ -782,7 +804,7 @@ fn a_full_chip_refuses_a_new_pin_and_keeps_the_old_one() {
+     let mut c = chip();
+     c.seal(USER, &P, 3, &[7; 32]).unwrap();
+     assert_eq!(c.room().unwrap().unwrap().used, 1);
+-    for free in [0, OBJECT] {
++    for free in [0, 112] {
+         c.bus.free = free;
+         assert_eq!(c.seal(USER, &Q, 3, &[8; 32]), Err(ChipError::Refused));
+         restart(&mut c);
+@@ -898,7 +920,7 @@ fn a_device_lives_with_it() {
+     // The PINs that `life` has set: 4 of the user's, 3 of the officer's.
+     assert_eq!(s[3..5], [0, 7]);
+     // The current two secrets are there as well.
+-    assert_eq!(s[5..], (100_000 - 9 * OBJECT).to_be_bytes());
++    assert_eq!(s[5..], (100_000u32 - 7 * 112 - 2 * 128).to_be_bytes());
+ }
+ 
+ /// Zeroise, down to the frames on the bus.
+@@ -917,3 +939,6 @@ fn a_wipe_deletes_the_sealed_secrets() {
+     let r = vault::check_pin(Gate::User, b"648219", &vault::new_salt(true), &[0; 32]);
+     assert!(matches!(r, vault::Check::NoAnswer), "nothing to open");
+ }
++
++#[path = "state_tests.rs"]
++mod state_tests;
+diff --git a/firmware/src/secure_chip/vault.rs b/firmware/src/secure_chip/vault.rs
+index c6ce0d9..a405e04 100644
+--- a/firmware/src/secure_chip/vault.rs
++++ b/firmware/src/secure_chip/vault.rs
+@@ -263,7 +263,7 @@ pub fn answered() -> bool {
+ /// gone.
+ pub fn wipe() -> Result<(), ChipError> {
+     with(|f| {
+-        for gate in [Gate::User, Gate::SecurityOfficer] {
++        for gate in Gate::ALL {
+             f.chip.erase(gate)?;
+             match f.chip.open(gate, &[0; PIN_KEY_LEN]) {
+                 Err(ChipError::Empty) => {}

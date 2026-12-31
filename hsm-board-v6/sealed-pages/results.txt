@@ -1,0 +1,84 @@
+# Output of run.sh, 31 December 2026, x86-64 Linux, Rust 1.99.1, QEMU 8.2.2
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+3 of 5, suite 131, 35 attempts, window 64 KiB
+keygen start     |    45 KiB sealed room |  1784 B small |      0 seals      0 opens     14 empty | trace c1a0e688c17d4e5b
+keygen 2         |    56 KiB sealed room |  5372 B small |      0 seals      0 opens     10 empty | trace 6fca0f84c7537c1d
+keygen 3         |   245 KiB sealed room |  5128 B small |    150 seals    174 opens    151 empty | trace 0a0b245f6ed72ea8
+keygen 4         |   337 KiB sealed room |  5820 B small |     54 seals     61 opens     63 empty | trace 0092b27e5138bc4f
+keygen last      |   573 KiB sealed room | 14600 B small |    213 seals    512 opens    270 empty | trace 2fd5c75efebe731d
+load             |   507 KiB sealed room | 12536 B small |    199 seals    448 opens    240 empty | trace 760bfc2f444a629b
+commit           |  1703 KiB sealed room |  5522 B small |   1505 seals   2689 opens    951 empty | trace e8d8c9140d370990
+reveal           |  1259 KiB sealed room |  5675 B small |    106 seals    136 opens     89 empty | trace 2a63751ab667e4e2
+sign             |  1743 KiB sealed room |  8336 B small |    527 seals   1486 opens   2369 empty | trace 4a7aeaeabe1b6979
+every answer is the one given with ordinary memory
+pages sealed + opened, by window:
+  32 KiB, keygen start 6, keygen 2 6, keygen 3 456, keygen 4 155, keygen last 1089, load 892, commit 12699, reveal 258, sign 6570
+  64 KiB, keygen start 0, keygen 2 0, keygen 3 324, keygen 4 115, keygen last 725, load 647, commit 4194, reveal 242, sign 2013
+  96 KiB, keygen start 0, keygen 2 0, keygen 3 96, keygen 4 93, keygen last 495, load 526, commit 1736, reveal 130, sign 1548
+  128 KiB, keygen start 0, keygen 2 0, keygen 3 39, keygen 4 51, keygen last 247, load 298, commit 1474, reveal 106, sign 1056
+2 of 3, suite 131, 10 attempts, window 64 KiB
+keygen start     |    27 KiB sealed room |  1368 B small |      0 seals      0 opens      9 empty | trace 812fc6c0004f8b96
+keygen 2         |    42 KiB sealed room |  4060 B small |      0 seals      0 opens      9 empty | trace 3acf5e70dda0c43d
+keygen 3         |   172 KiB sealed room |  3552 B small |     53 seals     52 opens     73 empty | trace 529d022fb62e6b3d
+keygen 4         |   129 KiB sealed room |  3708 B small |      6 seals      1 opens     20 empty | trace 14e3e8b2a6835505
+keygen last      |   291 KiB sealed room | 12648 B small |     72 seals     91 opens    132 empty | trace 65d94dd5c028dece
+load             |   286 KiB sealed room | 10872 B small |     85 seals    103 opens    132 empty | trace 30db1e4059092cbd
+commit           |   578 KiB sealed room |  2810 B small |    394 seals    756 opens    272 empty | trace 0ea8267fe60b4b47
+reveal           |   458 KiB sealed room |  2899 B small |      5 seals      0 opens     28 empty | trace a43a3a08585356e1
+sign             |   610 KiB sealed room |  3840 B small |    157 seals    412 opens    662 empty | trace f97ba6b926be5aff
+every answer is the one given with ordinary memory
+pages sealed + opened, by window:
+  32 KiB, keygen start 0, keygen 2 3, keygen 3 161, keygen 4 30, keygen last 306, load 315, commit 3595, reveal 58, sign 1977
+  64 KiB, keygen start 0, keygen 2 0, keygen 3 105, keygen 4 7, keygen last 163, load 188, commit 1150, reveal 5, sign 569
+  96 KiB, keygen start 0, keygen 2 0, keygen 3 25, keygen 4 0, keygen last 108, load 127, commit 409, reveal 4, sign 422
+  128 KiB, keygen start 0, keygen 2 0, keygen 3 14, keygen 4 0, keygen last 88, load 103, commit 281, reveal 0, sign 297
+3 of 5, suite 129, 75 attempts, window 64 KiB
+keygen start     |    45 KiB sealed room |  1784 B small |      0 seals      0 opens     14 empty | trace c1a0e688c17d4e5b
+keygen 2         |    56 KiB sealed room |  5372 B small |      0 seals      0 opens     10 empty | trace 6fca0f84c7537c1d
+keygen 3         |   237 KiB sealed room |  5128 B small |    115 seals    121 opens    141 empty | trace 65394aff6dc319a0
+keygen 4         |   285 KiB sealed room |  5820 B small |     43 seals     33 opens     51 empty | trace ca359408329a0967
+keygen last      |   535 KiB sealed room | 15168 B small |    170 seals    424 opens    247 empty | trace ecf849b8d89a9a68
+load             |   469 KiB sealed room | 13104 B small |    186 seals    405 opens    229 empty | trace 8637eb8596cde67c
+commit           |  2933 KiB sealed room |  7442 B small |   2940 seals   4530 opens   1938 empty | trace bce181b2a54ec3b2
+reveal           |  2189 KiB sealed room |  7595 B small |    188 seals    218 opens    144 empty | trace 207a586e4a6fca1b
+sign             |  3112 KiB sealed room | 11808 B small |   1068 seals   2955 opens   3917 empty | trace 4ad30843ebd2439d
+every answer is the one given with ordinary memory
+pages sealed + opened, by window:
+  32 KiB, keygen start 6, keygen 2 6, keygen 3 372, keygen 4 108, keygen last 931, load 829, commit 19355, reveal 422, sign 13892
+  64 KiB, keygen start 0, keygen 2 0, keygen 3 236, keygen 4 76, keygen last 594, load 591, commit 7470, reveal 406, sign 4023
+  96 KiB, keygen start 0, keygen 2 0, keygen 3 74, keygen 4 41, keygen last 439, load 483, commit 3160, reveal 390, sign 3750
+  128 KiB, keygen start 0, keygen 2 0, keygen 3 35, keygen 4 22, keygen last 214, load 247, commit 2532, reveal 374, sign 2310
+pages touched with other keys, against the first run above:
+  keygen start     the same pages in the same order
+  keygen 2         the same pages in the same order
+  keygen 3         the same pages in the same order
+  keygen 4         the same pages in the same order
+  keygen last      the same pages in the same order
+  load             the same pages in the same order
+  commit           the same pages in the same order
+  reveal           the same pages in the same order
+  sign             differ
+attacks from outside, each at the first chance in a step:
+  flip in keygen last: refused, and the step gave nothing
+  replay in keygen last: refused, and the step gave nothing
+  swap in keygen last: refused, and the step gave nothing
+  flip in load: refused, and the step gave nothing
+  replay in load: refused, and the step gave nothing
+  swap in load: refused, and the step gave nothing
+  flip in commit: refused, and the step gave nothing
+  replay in commit: refused, and the step gave nothing
+  swap in commit: refused, and the step gave nothing
+  flip in reveal: refused, and the step gave nothing
+  replay in reveal: refused, and the step gave nothing
+  swap in reveal: refused, and the step gave nothing
+  flip in sign: refused, and the step gave nothing
+  replay in sign: refused, and the step gave nothing
+  swap in sign: refused, and the step gave nothing
+on an emulated Cortex-M7, with software AES:
+  1024 byte page: seal 241260 instructions, open 241510
+  2048 byte page: seal 476555 instructions, open 476805
+  4096 byte page: seal 947145 instructions, open 947430
+  560 KiB of nonces went out and back through 16 KiB inside
+  a changed byte was refused, and the window was wiped
+  done
+all passed
