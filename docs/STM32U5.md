@@ -12,7 +12,7 @@ The same firmware on ST's STM32U5A5RJT6Q (Cortex-M33 at 160 MHz, 2,496 KB of RAM
 | `u5boot/` | The loader's decisions: image format, install, rollback log. No hardware, tested on a PC |
 | `stm32u5/hw` | Registers that the loader and the firmware both use |
 | `stm32u5/loader` | The first-stage loader (60 KB of its 64 KB, 22 KB of it the ML-DSA-87 check) |
-| `stm32u5/app` | The firmware for the board, or for ["Large" rev C](#large-rev-c): pins, clocks, USB (655 KB of its 824 KB) |
+| `stm32u5/app` | The firmware for the board, or for ["Large" rev C](#large-rev-c): pins, clocks, USB (538 KB of its 824 KB) |
 | `stm32u5/emu`, `stm32u5/tests` | The firmware in QEMU, and the tests that drive it |
 | `stm32u5/threshold` | Measures whether threshold signing fits; not part of the firmware |
 | `stm32u5/image.py` | Makes, signs and checks images |

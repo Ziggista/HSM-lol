@@ -46,7 +46,8 @@ rp2354a_2m = ["pico2_4m"]
 rp2354a_raid = ["rp2354a_2m", "mirror", "approve-button", "secure-chip"]
 # Board version 5 (STM32U5A5): this library only, with the chip behind the
 # interfaces in src/port.  The binaries are in stm32u5/ (docs/STM32U5.md).
-stm32u5a5 = ["mirror", "approve-button", "secure-chip"]
+# Its SHA-2 is the compact one: slower, and 11 KB smaller (docs/STM32U5.md).
+stm32u5a5 = ["mirror", "approve-button", "secure-chip", "sha2/force-soft-compact"]
 # Every key use waits for a press of a button on GPIO 16 (src/presence.rs).
 approve-button = []
 # A place for a secure chip (SE052F on I2C0) that guards the PINs and part of
@@ -66,8 +67,7 @@ retire-boot-key = []
 # Leave out or refuse what is not NIST-approved (docs/APPROVED_MODE.md).
 approved-mode = []
 # Bring back what NIST lists as deprecated or disallowed, which is switched off
-# otherwise: new keys and signatures on curves under 384 bits (P-256,
-# secp256k1), SHA-1 and SHA-224 signatures, 3DES in PIV, key backups in the
+# otherwise: every use of curves under 384 bits (P-256, secp256k1), SHA-1 and SHA-224 signatures, 3DES in PIV, key backups in the
 # SmartCard-HSM form, and the board-to-board key exchange (docs/APPROVED_MODE.md).
 deprecated-algorithms = ["dep:des"]
 mirror = []        # turned on by rp2354a_raid; never on its own

@@ -1781,9 +1781,7 @@ impl ScHsm {
     /// A stored peer record's key, if it is a valid P-256 point.
     fn peer_from_record(b: &[u8]) -> Option<[u8; 65]> {
         let pubkey: [u8; 65] = b.get(..65)?.try_into().ok()?;
-        p256::ecdsa::VerifyingKey::from_sec1_bytes(&pubkey)
-            .is_ok()
-            .then_some(pubkey)
+        crate::domain::key::is_p256_point(&pubkey).then_some(pubkey)
     }
 
     /// Load the pinned peer into `state` (read only).  A peer enrolled in

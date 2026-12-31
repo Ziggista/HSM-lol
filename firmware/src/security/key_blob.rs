@@ -223,6 +223,9 @@ impl Curve {
         if d.len() != self.scalar_len() {
             return Err(BlobError::Malformed);
         }
+        if !crate::crypto::DEPRECATED && matches!(self, Curve::P256 | Curve::K256) {
+            return Err(BlobError::Unsupported);
+        }
         match self {
             Curve::P256 => public_of!(p256::NistP256),
             Curve::P384 => public_of!(p384::NistP384),
@@ -622,6 +625,10 @@ mod tests {
             d[len - 1] = 7;
             let obj = ec_obj(algo, &d[..len]);
             let mut body: Vec<u8, 1024> = Vec::new();
+            if len == 32 && !crate::crypto::DEPRECATED {
+                assert_eq!(encode_key(&obj, &mut body), Err(BlobError::Unsupported));
+                continue;
+            }
             encode_key(&obj, &mut body).unwrap();
             let mut back = KeyObject::new(KmType::Generic, 1, AppletId::ScHsm, algo);
             let dec = decode_key(KEY_TYPE_EC, &body, &mut back).unwrap();
@@ -651,12 +658,8 @@ mod tests {
     #[test]
     fn ec_scalar_out_of_range_refused() {
         // d = 0 and d = order are not keys.
-        for d in [[0u8; 32], {
-            let mut o = [0u8; 32];
-            o.copy_from_slice(crate::crypto::ec_params::P256_ORDER);
-            o
-        }] {
-            assert_eq!(Curve::P256.public(&d), Err(BlobError::Malformed));
+        for d in [&[0u8; 48][..], crate::crypto::ec_params::P384_ORDER] {
+            assert_eq!(Curve::P384.public(d), Err(BlobError::Malformed));
         }
     }
 

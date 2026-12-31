@@ -117,7 +117,9 @@ pub type EcdsaSignature = Vec<u8, 139>;
 
 /// Whether this build makes and uses private keys of this type: of the
 /// curves only P-384 and P-521, because NIST has deprecated the smaller ones
-/// (docs/APPROVED_MODE.md).  Verifying old signatures needs no permission.
+/// (docs/APPROVED_MODE.md).  Everything on the others asks this first, so
+/// that their code isn't in the image; the arms below repeat it for the
+/// compiler, which wouldn't see it otherwise.
 pub fn curve_in_use(key_type: KeyType) -> bool {
     super::DEPRECATED
         || !matches!(
@@ -236,7 +238,7 @@ fn new_ec_keypair(
 ) -> Result<EcKeyPair, CryptoError> {
     approved_curve(key_type)?;
     match key_type {
-        KeyType::EcPrivateP256 => {
+        KeyType::EcPrivateP256 if super::DEPRECATED => {
             ec_keygen_for_curve!(p256::NistP256, key_type, rng, 32, 65)
         }
         KeyType::EcPrivateP384 => {
@@ -245,7 +247,7 @@ fn new_ec_keypair(
         KeyType::EcPrivateP521 => {
             ec_keygen_for_curve!(p521::NistP521, key_type, rng, 66, 133)
         }
-        KeyType::EcPrivateK256 => {
+        KeyType::EcPrivateK256 if super::DEPRECATED => {
             ec_keygen_for_curve!(k256::Secp256k1, key_type, rng, 32, 65)
         }
         KeyType::EcPrivateBrainpoolP256
@@ -560,13 +562,17 @@ pub fn ecdsa_sign(
     };
 
     match key_type {
-        KeyType::EcPrivateP256 => ecdsa_sign_curve::<p256::NistP256>(private_key_raw, hash),
-        KeyType::EcPrivateP384 => ecdsa_sign_curve::<p384::NistP384>(private_key_raw, hash),
+        KeyType::EcPrivateP256 if super::DEPRECATED => {
+            ecdsa_sign_curve::<p256::NistP256>(private_key_raw, hash)
+        }
+        KeyType::EcPrivateP384 => ecdsa_sign_p384(private_key_raw, hash),
         KeyType::EcPrivateP521 => {
             // RFC 6979 over SHA-512, hedged with hardware TRNG bytes.
             ecdsa_sign_p521(private_key_raw, hash, rng)
         }
-        KeyType::EcPrivateK256 => ecdsa_sign_curve::<k256::Secp256k1>(private_key_raw, hash),
+        KeyType::EcPrivateK256 if super::DEPRECATED => {
+            ecdsa_sign_curve::<k256::Secp256k1>(private_key_raw, hash)
+        }
         KeyType::EcPrivateBrainpoolP256
         | KeyType::EcPrivateBrainpoolP384
         | KeyType::EcPrivateBrainpoolP512 => {
@@ -603,6 +609,44 @@ where
     let sig_bytes = der_sig.as_bytes();
     let mut out: EcdsaSignature = Vec::new();
     out.extend_from_slice(sig_bytes)
+        .map_err(|_| CryptoError::BufferTooSmall)?;
+    Ok(out)
+}
+
+/// P-384 ECDSA with the RFC 6979 nonce over SHA-384, as `ecdsa_sign_curve`
+/// gives it, but with this firmware's own SHA-2: the curve crates bring a
+/// second version of that library, which is in the image only with
+/// `deprecated-algorithms`.
+fn ecdsa_sign_p384(
+    private_key_raw: &[u8],
+    hash_data: &[u8],
+) -> Result<EcdsaSignature, CryptoError> {
+    use elliptic_curve::ops::Reduce;
+    use elliptic_curve::{NonZeroScalar, PrimeField};
+
+    let secret = SecretKey::<p384::NistP384>::from_slice(private_key_raw)
+        .map_err(|_| CryptoError::WrongKeyLength)?;
+    // `d` and `k` are secret scalars (Copy, not ZeroizeOnDrop): wipe on drop.
+    let d = zeroize::Zeroizing::new(secret.to_nonzero_scalar());
+    let x = zeroize::Zeroizing::new(d.to_repr());
+    // The leftmost 48 bytes; `ecdsa_sign` has filled up a shorter hash.
+    let mut z = p384::FieldBytes::default();
+    z.copy_from_slice(hash_data.get(..48).ok_or(CryptoError::SignFailure)?);
+    let h1 = <p384::Scalar as Reduce<p384::FieldBytes>>::reduce(&z).to_repr();
+    let mut drbg = rfc6979::HmacDrbg::<sha2::Sha384>::new(x.as_slice(), h1.as_slice(), &[]);
+    let k = zeroize::Zeroizing::new(loop {
+        let mut t = zeroize::Zeroizing::new(p384::FieldBytes::default());
+        drbg.fill_bytes(t.as_mut_slice());
+        let candidate: Option<NonZeroScalar<p384::NistP384>> = NonZeroScalar::from_repr(*t).into();
+        // k ≥ n or k = 0: fill_bytes already did the §3.2(h) K/V update.
+        if let Some(k) = candidate {
+            break k;
+        }
+    });
+    let (sig, _recid) = ecdsa::hazmat::sign_prehashed(&*d, &*k, h1.as_slice())
+        .map_err(|_| CryptoError::SignFailure)?;
+    let mut out: EcdsaSignature = Vec::new();
+    out.extend_from_slice(sig.to_der().as_bytes())
         .map_err(|_| CryptoError::BufferTooSmall)?;
     Ok(out)
 }
@@ -754,6 +798,7 @@ pub fn ecdsa_verify(
     hash_data: &[u8],
     signature_der: &[u8],
 ) -> Result<bool, CryptoError> {
+    approved_curve(key_type)?;
     let field_size: usize = match key_type {
         KeyType::EcPrivateP256 | KeyType::EcPrivateK256 => 32,
         KeyType::EcPrivateP384 => 48,
@@ -770,14 +815,14 @@ pub fn ecdsa_verify(
     };
 
     match key_type {
-        KeyType::EcPrivateP256 => {
+        KeyType::EcPrivateP256 if super::DEPRECATED => {
             ecdsa_verify_curve::<p256::NistP256>(public_key_raw, hash, signature_der)
         }
         KeyType::EcPrivateP384 => {
             ecdsa_verify_curve::<p384::NistP384>(public_key_raw, hash, signature_der)
         }
         KeyType::EcPrivateP521 => ecdsa_verify_p521(public_key_raw, hash, signature_der),
-        KeyType::EcPrivateK256 => {
+        KeyType::EcPrivateK256 if super::DEPRECATED => {
             ecdsa_verify_curve::<k256::Secp256k1>(public_key_raw, hash, signature_der)
         }
         KeyType::EcPrivateBrainpoolP256
@@ -837,7 +882,7 @@ pub fn ecdh_agree(
 ) -> Result<Vec<u8, 66>, CryptoError> {
     approved_curve(key_type)?;
     match key_type {
-        KeyType::EcPrivateP256 => {
+        KeyType::EcPrivateP256 if super::DEPRECATED => {
             ecdh_agree_curve::<p256::NistP256>(private_key_raw, peer_public_key_raw)
         }
         KeyType::EcPrivateP384 => {
@@ -846,7 +891,7 @@ pub fn ecdh_agree(
         KeyType::EcPrivateP521 => {
             ecdh_agree_curve::<p521::NistP521>(private_key_raw, peer_public_key_raw)
         }
-        KeyType::EcPrivateK256 => {
+        KeyType::EcPrivateK256 if super::DEPRECATED => {
             ecdh_agree_curve::<k256::Secp256k1>(private_key_raw, peer_public_key_raw)
         }
         KeyType::EcPrivateBrainpoolP256
@@ -1392,7 +1437,7 @@ mod tests {
     /// while old signatures can still be checked.
     #[cfg(not(feature = "deprecated-algorithms"))]
     #[test]
-    fn deprecated_algorithms_only_verify() {
+    fn deprecated_algorithms_are_refused() {
         use ecdsa::signature::hazmat::PrehashSigner;
         let mut rng = CounterRng(1);
         let refused = Err(CryptoError::UnsupportedAlgorithm);
@@ -1421,7 +1466,7 @@ mod tests {
             &[2; 32],
             sig.as_bytes(),
         );
-        assert_eq!(ok, Ok(true));
+        assert_eq!(ok, Err(CryptoError::UnsupportedAlgorithm));
     }
 
     #[test]

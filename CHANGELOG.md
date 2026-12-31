@@ -40,10 +40,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The code of P-256 and secp256k1 is out of every build** without
+  `deprecated-algorithms`, not only switched off. IMPORT_MEMBER_CERT and
+  IMPORT_REVOCATION (`80 54 49`, `4A`) answer `6D00` there.
+- **One SHA-2 implementation instead of two**, and the compact form of it on the
+  STM32U5. With the curves, "Large" is 92 KB smaller (`docs/STM32U5.md`).
 - **What NIST lists as deprecated is switched off**: every curve but P-384 and
   P-521, SHA-1 and SHA-224 signatures, 3DES in PIV and SmartCard-HSM backups. New
-  backups of EC, RSA and AES keys use AES key wrap. Old signatures still verify and
-  old backups still restore. `docs/APPROVED_MODE.md` lists what stops working;
+  backups of EC, RSA and AES keys use AES key wrap. Old backups
+  still restore. `docs/APPROVED_MODE.md` lists what stops working;
   the Cargo feature `deprecated-algorithms` brings it all back.
 - OpenPGP keys start as P-384, and the PIV management key is AES-192 with the
   same default.
