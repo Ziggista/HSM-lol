@@ -118,11 +118,14 @@ cargo run -q -p pico2hsm-layout --features std --target $HOST -- write   # regen
 cargo run -q -p pico2hsm-layout --features std --target $HOST -- check   # CI: committed tables match
 ```
 
-The SC-HSM key cap is computed from the keystore size: 109 on 4 MB boards,
-251 on 16 MB boards, pinned 251 on the SD-card boards. To lower it, set
+The SC-HSM key cap is computed from the keystore size and the applets in the
+build: with PIV and OpenPGP 109 on 4 MB boards (138 with neither), 251 on
+16 MB boards, pinned 251 on the SD-card boards
+([MODULES.md](MODULES.md) has the 2 MB boards). To lower it, set
 `PICO2HSM_MAX_SC_HSM_KEYS=<n>` at build time (1 up to the board's cap;
 anything else fails the build and names the bound). The key index never
-shrinks below its 2.0.x size (400 on 4 MB, 768 on 16 MB).
+shrinks below its 2.0.x size (400 on 4 MB, 768 on 16 MB), and is the same in
+every build for a board, so that keys stay in reach when the applets change.
 
 ### Waveshare RP2350-Geek
 
