@@ -28,6 +28,7 @@ pub mod crypto;
 pub mod display_snapshot;
 pub mod domain;
 pub mod mailbox;
+pub mod modules;
 
 /// Set by a command that replaced the store under the applets (FORMAT
 /// STORE): after its response the dispatcher drops every applet's RAM

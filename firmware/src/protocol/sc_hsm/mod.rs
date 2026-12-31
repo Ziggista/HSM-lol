@@ -280,22 +280,27 @@ pub enum OpBufState {
 /// Capacity of the SC-HSM key/EF index (8 bytes per entry).  The store
 /// refuses a new SC-HSM object past it (`keystore_v2`, 6A84): with a
 /// smaller index than the store, an object was saved (9000) yet
-/// unreachable until a reset.  Room for [`MAX_SC_HSM_KEYS`] keys with a
+/// unreachable until a reset.  Room for the most keys that any build for
+/// this board holds (at least [`MAX_SC_HSM_KEYS`]) with a
 /// private key descriptor and a certificate each, the reserved objects and
 /// at least 11 free-standing files, rounded up to 8 entries, and never
 /// below the profile's 2.0.x index (boot skips objects past the index):
 /// `pico2hsm_layout::geometry::key_index_size`.
 pub const MAX_KEY_INDEX: usize = pico2hsm_layout::geometry::key_index_size(
     crate::storage::flash_layout::BOARD.profile,
-    MAX_SC_HSM_KEYS as u32,
+    pico2hsm_layout::geometry::max_sc_hsm_keys(
+        crate::storage::flash_layout::BOARD,
+        pico2hsm_layout::geometry::AppletSet::NONE,
+    ),
 ) as usize;
 
 /// SC-HSM user keys a device holds (key refs below
 /// [`RESERVED_KEY_REF_MIN`]); a key generation or import past it fails
-/// with 6A84.  Computed by `build.rs` from the board's keystore size
+/// with 6A84.  Computed by `build.rs` from the board's keystore size and
+/// this build's applets
 /// (`pico2hsm_layout::geometry::max_sc_hsm_keys`; every key ref, 251, on
 /// the 16 MB and SD boards), so that the keys with a descriptor and
-/// certificate each fit next to everything PIV, OpenPGP and the domain
+/// certificate each fit next to everything the applets and the domain
 /// records can store, with the store's reserves intact.
 /// `PICO2HSM_MAX_SC_HSM_KEYS` at build time may lower it.
 pub const MAX_SC_HSM_KEYS: usize =

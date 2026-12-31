@@ -5,13 +5,20 @@ edition.workspace = true
 license.workspace = true
 
 [features]
-default = ["dev"]
+default = ["dev", "all-modules"]
+# The optional modules (firmware/modules.toml).
+all-modules = ["rsa", "applet-piv", "applet-openpgp-curve25519"]
+rsa = ["pico2hsm-firmware/rsa"]
+applet-piv = ["pico2hsm-firmware/applet-piv"]
+applet-openpgp = ["pico2hsm-firmware/applet-openpgp"]
+applet-openpgp-curve25519 = ["pico2hsm-firmware/applet-openpgp-curve25519"]
+approved-mode = ["pico2hsm-firmware/approved-mode"]
 # For the bench: runs on a chip that is not locked, with a key everyone
 # can work out.
 dev = ["pico2hsm-firmware/insecure-dev-keystore"]
 
 [dependencies]
-pico2hsm-firmware = { path = "../../firmware", default-features = false, features = ["stm32u5a5", "rsa", "mldsa", "applet-piv", "applet-openpgp-curve25519"] }
+pico2hsm-firmware = { path = "../../firmware", default-features = false, features = ["stm32u5a5", "mldsa"] }
 pico2hsm-u5boot = { path = "../../u5boot" }
 hw-u5 = { path = "../hw" }
 pico2hsm-core = { path = "../../pico2hsm-core" }

@@ -71,15 +71,20 @@ fn main() {
     println!("cargo:rustc-link-arg=--nmagic");
 }
 
-/// The SC-HSM key cap: the board's (computed from its keystore size by
-/// `pico2hsm_layout::geometry::max_sc_hsm_keys`), or a lower
+/// The SC-HSM key cap: what the board's keystore holds beside this build's
+/// applets (`pico2hsm_layout::geometry::max_sc_hsm_keys`), or a lower
 /// `PICO2HSM_MAX_SC_HSM_KEYS`.  The build fails, naming the board's cap,
 /// on 0, a larger value or junk.  Passed on as `PICO2HSM_SC_HSM_KEY_CAP`.
 fn key_cap(board: &pico2hsm_layout::Board) {
-    use pico2hsm_layout::geometry::{checked_cap, max_sc_hsm_keys};
+    use pico2hsm_layout::geometry::{checked_cap, max_sc_hsm_keys, AppletSet};
+    let has = |f: &str| std::env::var_os(f).is_some();
+    let applets = AppletSet {
+        piv: has("CARGO_FEATURE_APPLET_PIV"),
+        openpgp: has("CARGO_FEATURE_APPLET_OPENPGP"),
+    };
     println!("cargo:rerun-if-env-changed=PICO2HSM_MAX_SC_HSM_KEYS");
     let over = std::env::var("PICO2HSM_MAX_SC_HSM_KEYS").ok();
-    let cap = checked_cap(over.as_deref(), max_sc_hsm_keys(board))
+    let cap = checked_cap(over.as_deref(), max_sc_hsm_keys(board, applets))
         .unwrap_or_else(|e| panic!("{} ({}): {e}", board.feature, board.profile.name));
     println!("cargo:rustc-env=PICO2HSM_SC_HSM_KEY_CAP={cap}");
 }

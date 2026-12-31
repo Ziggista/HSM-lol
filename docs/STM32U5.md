@@ -23,7 +23,7 @@ The same firmware on ST's STM32U5A5RJT6Q (Cortex-M33 at 160 MHz, 2,496 KB of RAM
 cd stm32u5
 cargo build --release -p loader-u5        # HSM_BOOT_KEYS=... for your own keys
 cargo build --release -p hsm-u5           # for the bench: runs on an open chip
-cargo build --release -p hsm-u5 --no-default-features    # for a locked chip
+cargo build --release -p hsm-u5 --no-default-features --features all-modules    # for a locked chip
 B=target/thumbv8m.main-none-eabihf/release
 python3 image.py make $B/hsm-u5 hsm.bin --key KEY.pem --security 1 --release 2.3.0
 python3 image.py bench $B/loader-u5 hsm.bin all.bin      # for 0x08000000, new chip

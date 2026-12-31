@@ -7,7 +7,7 @@
 //! each with [`OBJECTS_PER_KEY`] objects (the key, its descriptor and its
 //! certificate; a symmetric key has a sidecar instead of a certificate),
 //! while every other object the firmware can store is present too
-//! ([`NON_SC_HSM_OBJECTS`]), and with the store still able to replace any
+//! ([`non_sc_hsm_objects`]), and with the store still able to replace any
 //! object and complete a checkpoint.  Every object takes one sector.
 //!
 //! # The store's reserves (store_v2: `put`, `checkpoint`)
@@ -137,15 +137,45 @@ pub const DOMAIN_MEMBERS: u32 = 32;
 /// standalone SC-HSM file.
 pub const DOMAIN_OBJECTS: u32 = DOMAIN_MEMBERS + 1 + SC_HSM_FILE_OBJECTS;
 
+/// Which optional applets a build has, as far as storage goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AppletSet {
+    /// `applet-piv`.
+    pub piv: bool,
+    /// `applet-openpgp`, with or without Curve25519.
+    pub openpgp: bool,
+}
+
+impl AppletSet {
+    /// Every applet: the fewest SC-HSM keys.
+    pub const ALL: Self = Self {
+        piv: true,
+        openpgp: true,
+    };
+    /// SC-HSM alone: the most.
+    pub const NONE: Self = Self {
+        piv: false,
+        openpgp: false,
+    };
+}
+
 /// Every object that is not one of an SC-HSM key's [`OBJECTS_PER_KEY`].
 ///
-/// The PIV and OpenPGP objects count in every build, also one without
-/// `applet-piv` / `applet-openpgp`: objects an earlier all-applets image
-/// stored stay on flash (nothing erases them when an applet is compiled
-/// out), so the cap must leave room for them.  The cap is a property of the
-/// board, not of the applet set.
-pub const NON_SC_HSM_OBJECTS: u32 =
-    PIV_OBJECTS + OPENPGP_OBJECTS + SC_HSM_RESERVED_OBJECTS + SC_HSM_FILE_OBJECTS + DOMAIN_OBJECTS;
+/// An applet's objects count only in builds that have it, so leaving one out
+/// makes room for more SC-HSM keys.  Objects that an earlier build with the
+/// applet stored are still on flash (nothing erases them).  They then take
+/// the place of keys: the store's own reserve check refuses a new object
+/// before the cap is reached, with 6A84, and nothing is lost.
+pub const fn non_sc_hsm_objects(a: AppletSet) -> u32 {
+    let mut n = SC_HSM_RESERVED_OBJECTS + SC_HSM_FILE_OBJECTS + DOMAIN_OBJECTS;
+    if a.piv {
+        n += PIV_OBJECTS;
+    }
+    if a.openpgp {
+        n += OPENPGP_OBJECTS;
+    }
+    n
+}
 
 /// Capacity of the SC-HSM key/EF index for a key cap: every key's
 /// objects, the reserved records and [`SC_HSM_FREE_FILES`], rounded up to
@@ -176,8 +206,11 @@ pub const fn key_index_floor(p: &crate::Profile) -> u32 {
     }
 }
 
-/// The SC-HSM key/EF index of a build: [`key_index_capacity`] of its cap,
-/// at least the profile's [`key_index_floor`].  Room past the budgeted
+/// The SC-HSM key/EF index of a board's builds: [`key_index_capacity`] of
+/// `cap`, at least the profile's [`key_index_floor`].  `cap` is the largest
+/// any build for the board has ([`AppletSet::NONE`]), whatever the build:
+/// after a change to one with more applets, and so a lower cap, every key
+/// that is stored has to stay in reach.  Room past the budgeted
 /// files is not backed by the store (module docs, "Not covered").
 pub const fn key_index_size(p: &crate::Profile, cap: u32) -> u32 {
     let n = key_index_capacity(cap);
@@ -192,8 +225,8 @@ pub const fn key_index_size(p: &crate::Profile, cap: u32) -> u32 {
 // ─── The cap ─────────────────────────────────────────────────────────────────
 
 /// Most live objects with `cap` SC-HSM keys.
-pub const fn max_live_objects(cap: u32) -> u32 {
-    cap * OBJECTS_PER_KEY + NON_SC_HSM_OBJECTS
+pub const fn max_live_objects(cap: u32, a: AppletSet) -> u32 {
+    cap * OBJECTS_PER_KEY + non_sc_hsm_objects(a)
 }
 
 /// Sectors the snapshots of `live` objects need: the current one and the
@@ -203,8 +236,8 @@ pub const fn snapshot_reserve(live: u32) -> u32 {
 }
 
 /// Data sectors the store needs for `cap` keys (module docs).
-pub const fn sectors_needed(cap: u32) -> u32 {
-    let live = max_live_objects(cap);
+pub const fn sectors_needed(cap: u32, a: AppletSet) -> u32 {
+    let live = max_live_objects(cap, a);
     live + snapshot_reserve(live) + MAINTENANCE_RESERVE
 }
 
@@ -226,15 +259,15 @@ pub const fn data_sectors(b: &Board) -> u32 {
     }
 }
 
-/// SC-HSM user keys `b` can hold: the largest cap, at most
+/// SC-HSM user keys `b` can hold in a build with the applets `a`: the largest cap, at most
 /// [`SC_HSM_KEY_REFS`], whose [`sectors_needed`] fit [`data_sectors`] —
 /// `min(251, (D - snapshot_reserve - MAINTENANCE_RESERVE -
-/// NON_SC_HSM_OBJECTS) / OBJECTS_PER_KEY)` with the snapshot reserve taken
+/// non_sc_hsm_objects) / OBJECTS_PER_KEY)` with the snapshot reserve taken
 /// at that cap.
-pub const fn max_sc_hsm_keys(b: &Board) -> u32 {
+pub const fn max_sc_hsm_keys(b: &Board, a: AppletSet) -> u32 {
     let d = data_sectors(b);
     let mut cap = SC_HSM_KEY_REFS;
-    while cap > 0 && sectors_needed(cap) > d {
+    while cap > 0 && sectors_needed(cap, a) > d {
         cap -= 1;
     }
     cap
@@ -251,13 +284,16 @@ pub const fn max_live_in(d: u32) -> u32 {
 }
 
 // SD boards hold every key ref; no board's snapshot outgrows its chain.
-const _: () = assert!(sectors_needed(SC_HSM_KEY_REFS) <= MAX_DATA_SECTORS - SD_RING_SECTORS);
 const _: () =
-    assert!(max_live_objects(SC_HSM_KEY_REFS) <= MAX_SNAPSHOT_SECTORS * SNAP_ENTRIES_PER_SECTOR);
+    assert!(sectors_needed(SC_HSM_KEY_REFS, AppletSet::ALL) <= MAX_DATA_SECTORS - SD_RING_SECTORS);
+const _: () = assert!(
+    max_live_objects(SC_HSM_KEY_REFS, AppletSet::ALL)
+        <= MAX_SNAPSHOT_SECTORS * SNAP_ENTRIES_PER_SECTOR
+);
 const _: () = {
     let mut i = 0;
     while i < crate::BOARDS.len() {
-        assert!(max_sc_hsm_keys(&crate::BOARDS[i]) > 0);
+        assert!(max_sc_hsm_keys(&crate::BOARDS[i], AppletSet::ALL) > 0);
         i += 1;
     }
 };
@@ -334,7 +370,7 @@ mod tests {
     #[test]
     fn caps_per_board() {
         for b in &BOARDS {
-            let cap = max_sc_hsm_keys(b);
+            let cap = max_sc_hsm_keys(b, AppletSet::ALL);
             std::println!("{}: SC-HSM key cap {cap}", b.feature);
             if b.media == Media::Sd || b.profile.name == "16m" {
                 assert_eq!(cap, 251, "{}", b.feature);
@@ -344,6 +380,21 @@ mod tests {
                 assert!((100..=251).contains(&cap), "{}: {cap}", b.feature);
             }
         }
+    }
+    /// What leaving an applet out is worth on the 2 MB boards.
+    #[test]
+    fn fewer_applets_more_keys() {
+        let b = crate::board("rp2354a_2m").unwrap();
+        let cap = |piv, openpgp| max_sc_hsm_keys(b, AppletSet { piv, openpgp });
+        assert_eq!(
+            (
+                cap(true, true),
+                cap(true, false),
+                cap(false, true),
+                cap(false, false)
+            ),
+            (24, 32, 45, 53)
+        );
     }
     #[test]
     fn key_index_keeps_todays_sizes() {
@@ -356,27 +407,30 @@ mod tests {
     #[test]
     fn the_index_never_shrinks_below_2_0() {
         for b in &BOARDS {
-            let cap = max_sc_hsm_keys(b);
-            let want = match b.profile.name {
-                "2m" => key_index_capacity(cap),
-                "4m" => 400,
-                _ => 768,
-            };
-            assert_eq!(key_index_size(b.profile, cap), want, "{}", b.feature);
-            for c in 1..=cap {
-                assert!(key_index_size(b.profile, c) >= key_index_floor(b.profile));
-                assert!(key_index_size(b.profile, c) >= c * OBJECTS_PER_KEY + 4);
+            let most = max_sc_hsm_keys(b, AppletSet::NONE);
+            let index = key_index_size(b.profile, most);
+            assert!(index >= key_index_floor(b.profile), "{}", b.feature);
+            // A key stored by any build stays in every other build's index.
+            for c in 1..=most {
+                assert!(index >= c * OBJECTS_PER_KEY + 4);
             }
         }
     }
     #[test]
     fn the_cap_is_the_largest_that_fits() {
         for b in &BOARDS {
-            let cap = max_sc_hsm_keys(b);
-            assert!(sectors_needed(cap) <= data_sectors(b));
-            assert!(max_live_objects(cap) <= max_live_in(data_sectors(b)));
-            if cap < SC_HSM_KEY_REFS {
-                assert!(sectors_needed(cap + 1) > data_sectors(b), "{}", b.feature);
+            for (piv, openpgp) in [(true, true), (true, false), (false, true), (false, false)] {
+                let a = AppletSet { piv, openpgp };
+                let cap = max_sc_hsm_keys(b, a);
+                assert!(sectors_needed(cap, a) <= data_sectors(b));
+                assert!(max_live_objects(cap, a) <= max_live_in(data_sectors(b)));
+                if cap < SC_HSM_KEY_REFS {
+                    assert!(
+                        sectors_needed(cap + 1, a) > data_sectors(b),
+                        "{}",
+                        b.feature
+                    );
+                }
             }
         }
     }

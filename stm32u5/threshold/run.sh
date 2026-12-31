@@ -63,7 +63,7 @@ edit("app/src/main.rs",
 # Room to link even what is too big, so that its size can be read.
 edit("app/build.rs", ("LENGTH = 823K", "LENGTH = 1600K"))
 P
-    CARGO_TARGET_DIR=$work/target cargo build -q --release -p hsm-u5 --no-default-features --target $target
+    CARGO_TARGET_DIR=$work/target cargo build -q --release -p hsm-u5 --no-default-features --features all-modules --target $target
     arm-none-eabi-objcopy -O binary "$work/target/$target/release/hsm-u5" "$work/fw.bin"
     size=$(stat -c %s "$work/fw.bin")
     room=$((823 * 1024))

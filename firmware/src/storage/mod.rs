@@ -56,8 +56,10 @@ pub type BoardCounterLog =
     retry_counter::CounterLog<twin_log::TwinLog<flash_chip::QmiLogCopyA, flash_chip::QmiLogCopyB>>;
 
 /// The same store on another chip (`crate::port`).
+#[cfg(all(port, feature = "rsa"))]
+pub use crate::port::run::BoardPoolRegion;
 #[cfg(port)]
-pub use crate::port::run::{BoardCounterLog, BoardKeyStore, BoardPoolRegion, BoardStoreChip};
+pub use crate::port::run::{BoardCounterLog, BoardKeyStore, BoardStoreChip};
 
 /// The RSA key pool region on internal flash, as every board uses it.
 #[cfg(all(rp, feature = "rsa"))]

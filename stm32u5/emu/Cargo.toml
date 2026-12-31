@@ -4,9 +4,19 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+# As the board's own program (app/).
+default = ["all-modules"]
+all-modules = ["rsa", "applet-piv", "applet-openpgp-curve25519"]
+rsa = ["pico2hsm-firmware/rsa"]
+applet-piv = ["pico2hsm-firmware/applet-piv"]
+applet-openpgp = ["pico2hsm-firmware/applet-openpgp"]
+applet-openpgp-curve25519 = ["pico2hsm-firmware/applet-openpgp-curve25519"]
+approved-mode = ["pico2hsm-firmware/approved-mode"]
+
 [dependencies]
 # Without insecure-dev-keystore: the emulated chip says that it is locked.
-pico2hsm-firmware = { path = "../../firmware", default-features = false, features = ["stm32u5a5", "rsa", "mldsa", "applet-piv", "applet-openpgp-curve25519"] }
+pico2hsm-firmware = { path = "../../firmware", default-features = false, features = ["stm32u5a5", "mldsa"] }
 pico2hsm-u5boot = { path = "../../u5boot" }
 pico2hsm-core = { path = "../../pico2hsm-core" }
 embassy-executor = { version = "0.10", features = ["platform-cortex-m", "executor-interrupt"] }

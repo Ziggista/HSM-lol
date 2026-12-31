@@ -792,11 +792,9 @@ fn is_sc_hsm_user_key(key_id: u32) -> bool {
 }
 
 // The object budget behind the SC-HSM key cap
-// (`pico2hsm_layout::geometry::NON_SC_HSM_OBJECTS`), term by term against
-// the constants of the code that stores the objects.  The budget counts the
-// PIV and OpenPGP objects in every build (objects an earlier all-applets
-// image stored stay on flash); the checks against an applet's constants run
-// in the builds that compile it.
+// (`pico2hsm_layout::geometry::non_sc_hsm_objects`), term by term against
+// the constants of the code that stores the objects.  The checks against
+// an applet's constants run in the builds that compile it.
 mod cap_budget {
     #[cfg(feature = "applet-openpgp")]
     use crate::protocol::openpgp;
@@ -865,6 +863,47 @@ mod cap_budget {
     );
 }
 
+impl<F: StoreFlash, B: CounterFlash, L: RetryCounterBackend> FlashKeyStoreV2<F, B, L> {
+    /// [`KeyStore::save_key`] past its limits on the number of keys.
+    fn save_uncapped(&mut self, obj: &KeyObject) -> Result<(), HsmError> {
+        let smk = self.smk()?;
+        let b = self
+            .binding
+            .as_ref()
+            .ok_or(HsmError::Storage(StorageError::NotFormatted))?;
+        let sid = b.store_id;
+        let k_obj = derive_k_obj(smk, &sid, &b.e_group[group_of(obj.key_id)], obj.key_id);
+        let meta = Meta {
+            key_type: obj.key_type as u8,
+            algo: obj.algorithm as u8,
+            flags: obj.key_flags,
+        };
+        let mut env = AnchorEnv {
+            log: self.counters.as_mut(),
+            hooks: self.hooks,
+        };
+        let key_id = obj.key_id;
+        let mut seal = |seq: u64, out: &mut [u8]| -> Result<usize, StorageError> {
+            let mut nonce = [0u8; 12];
+            fill_random(&mut nonce)?;
+            let aad = object_header(&sid, key_id, seq, meta, 0);
+            let blob = obj
+                .seal(&k_obj, &aad, &nonce, obj.generation.saturating_add(1))
+                .map_err(|_| StorageError::WriteError)?;
+            if blob.len() > out.len() {
+                return Err(StorageError::WriteError);
+            }
+            out[..blob.len()].copy_from_slice(&blob);
+            Ok(blob.len())
+        };
+        let r = self.store.put(&mut env, key_id, meta, &mut seal);
+        if r.is_ok() {
+            crate::cdc_log!("FLASH save key=0x{:08x} ok", key_id);
+        }
+        r.map_err(HsmError::Storage)
+    }
+}
+
 impl<F: StoreFlash, B: CounterFlash, L: RetryCounterBackend> KeyStore for FlashKeyStoreV2<F, B, L> {
     fn save_key(&mut self, obj: &KeyObject) -> Result<(), HsmError> {
         // A new SC-HSM object past the SC-HSM index's capacity would be
@@ -901,41 +940,7 @@ impl<F: StoreFlash, B: CounterFlash, L: RetryCounterBackend> KeyStore for FlashK
                 }
             }
         }
-        let smk = self.smk()?;
-        let b = self
-            .binding
-            .as_ref()
-            .ok_or(HsmError::Storage(StorageError::NotFormatted))?;
-        let sid = b.store_id;
-        let k_obj = derive_k_obj(smk, &sid, &b.e_group[group_of(obj.key_id)], obj.key_id);
-        let meta = Meta {
-            key_type: obj.key_type as u8,
-            algo: obj.algorithm as u8,
-            flags: obj.key_flags,
-        };
-        let mut env = AnchorEnv {
-            log: self.counters.as_mut(),
-            hooks: self.hooks,
-        };
-        let key_id = obj.key_id;
-        let mut seal = |seq: u64, out: &mut [u8]| -> Result<usize, StorageError> {
-            let mut nonce = [0u8; 12];
-            fill_random(&mut nonce)?;
-            let aad = object_header(&sid, key_id, seq, meta, 0);
-            let blob = obj
-                .seal(&k_obj, &aad, &nonce, obj.generation.saturating_add(1))
-                .map_err(|_| StorageError::WriteError)?;
-            if blob.len() > out.len() {
-                return Err(StorageError::WriteError);
-            }
-            out[..blob.len()].copy_from_slice(&blob);
-            Ok(blob.len())
-        };
-        let r = self.store.put(&mut env, key_id, meta, &mut seal);
-        if r.is_ok() {
-            crate::cdc_log!("FLASH save key=0x{:08x} ok", key_id);
-        }
-        r.map_err(HsmError::Storage)
+        self.save_uncapped(obj)
     }
 
     fn fetch_key(&mut self, key_id: KeyId) -> Result<Option<KeyObject>, HsmError> {
@@ -1514,6 +1519,48 @@ pub(crate) mod tests {
         ks.save_key(&key(0x0001_0005, 5)).unwrap();
     }
 
+    /// A board filled by a build with fewer applets, then updated to one
+    /// with more (and so a lower cap): every key loads, works and can be
+    /// replaced or deleted; only new ones are refused.
+    #[test]
+    fn keys_past_this_builds_cap_stay_in_reach() {
+        use crate::protocol::sc_hsm::{MAX_KEY_INDEX, MAX_SC_HSM_KEYS};
+        use crate::storage::flash_layout::BOARD;
+        use pico2hsm_layout::geometry as g;
+        let most = g::max_sc_hsm_keys(BOARD, g::AppletSet::NONE);
+        if most as usize == MAX_SC_HSM_KEYS {
+            return; // this is the build with the fewest applets
+        }
+        let mut d = Dev::with_store_sectors(BOARD.profile.keystore_sectors());
+        d.store.sd = false;
+        let (mut ks, r) = d.boot();
+        r.unwrap();
+        // Store them as the other build would: past this build's cap check.
+        for i in 1..=most {
+            for id in [
+                KeyId::sc_hsm(0, i as u8),
+                KeyId::sc_hsm_ef(0, 0xC4, i as u8),
+                KeyId::sc_hsm_ef(0, 0xCE, i as u8),
+            ] {
+                ks.save_uncapped(&key(id.0, i as u8)).unwrap();
+            }
+        }
+        let (mut ks, r) = Dev::of(&mut ks).boot();
+        r.unwrap();
+        assert!(most as usize * 3 <= MAX_KEY_INDEX);
+        for i in 1..=most {
+            assert_eq!(tag(&mut ks, i), Some(i as u8));
+        }
+        ks.save_key(&key(most, 0xEE)).unwrap();
+        assert_eq!(tag(&mut ks, most), Some(0xEE));
+        let one_more = key(0x0100_0001, 1);
+        assert!(ks.save_key(&one_more).is_err());
+        for i in MAX_SC_HSM_KEYS as u32..=most {
+            ks.erase_key(KeyId(i)).unwrap();
+        }
+        ks.save_key(&one_more).unwrap();
+    }
+
     /// The computed key cap is a bound the store keeps: on a keystore of
     /// this board's size (the 4 MB profile's keystore for pico2_4m; an SD
     /// board's counted size), the cap's keys with a descriptor and a
@@ -1531,6 +1578,11 @@ pub(crate) mod tests {
         use pico2hsm_layout::geometry as g;
         use pico2hsm_layout::Media as M;
 
+        let applets = g::AppletSet {
+            piv: cfg!(feature = "applet-piv"),
+            openpgp: cfg!(feature = "applet-openpgp"),
+        };
+        let budget = g::non_sc_hsm_objects(applets);
         let cap = MAX_SC_HSM_KEYS as u32;
         let data = g::data_sectors(BOARD);
         let sectors = match BOARD.media {
@@ -1561,13 +1613,17 @@ pub(crate) mod tests {
         let files = g::SC_HSM_FILE_OBJECTS.min(index_room);
         let mut others: Vec<u32> = (0xFCu32..=0xFF).collect();
         others.extend((0..files).map(|i| KeyId::sc_hsm_ef(0, 0xC8, i as u8).0));
-        others.extend((0..g::PIV_OBJECTS).map(|i| 0x0001_0000 | i));
-        others.extend((0..g::OPENPGP_OBJECTS).map(|i| 0x0002_0000 | i));
-        let rest = g::NON_SC_HSM_OBJECTS - others.len() as u32;
+        if applets.piv {
+            others.extend((0..g::PIV_OBJECTS).map(|i| 0x0001_0000 | i));
+        }
+        if applets.openpgp {
+            others.extend((0..g::OPENPGP_OBJECTS).map(|i| 0x0002_0000 | i));
+        }
+        let rest = budget - others.len() as u32;
         others.extend((0..rest).map(|i| 0x0110_0000 | i));
-        assert_eq!(others.len() as u32, g::NON_SC_HSM_OBJECTS);
+        assert_eq!(others.len() as u32, budget);
         ids.extend_from_slice(&others);
-        assert_eq!(ids.len() as u32, g::max_live_objects(cap));
+        assert_eq!(ids.len() as u32, g::max_live_objects(cap, applets));
 
         for (n, &id) in ids.iter().enumerate() {
             ks.save_key(&key(id, n as u8))
@@ -1595,7 +1651,7 @@ pub(crate) mod tests {
         // geometry's room keeps MAINTENANCE_RESERVE sectors; the store's
         // check for a new object keeps one fewer and counts the snapshot
         // as of the last checkpoint, so it may take up to two more.
-        let room = g::max_live_in(data) - g::max_live_objects(cap);
+        let room = g::max_live_in(data) - g::max_live_objects(cap, applets);
         let mut extra = 0u32;
         loop {
             match ks.save_key(&key(0x0120_0000 | extra, 0x5A)) {
