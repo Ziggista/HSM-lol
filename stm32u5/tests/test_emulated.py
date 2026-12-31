@@ -209,19 +209,19 @@ def test_a_power_cut_while_making_a_key_loses_nothing_else(part):
         finished = 0
         for n in range(1 + part, 400, 4):
             d.cut_after(n)
+            new = None
             try:
-                generate(d, 2, P384)
-                finished += 1
+                new = generate(d, 2, P384)
                 d.cut_after(0)
             except Dead:
-                assert finished == 0
-            else:
-                if finished == 2:
-                    break
-            if finished:
+                back(d)
+                check(d, 1, P256, old)
+                if new:  # the cut hit the stock of RSA keys, written in the background
+                    check(d, 2, P384, new)
                 continue
-            back(d)
-            check(d, 1, P256, old)
+            finished += 1
+            if finished == 2:
+                break
         assert finished == 2
         clean(d)
 
