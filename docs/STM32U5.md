@@ -131,6 +131,33 @@ The screen says what waits for a press, such as `Sign`, `Key 1`, `ML-DSA`. The l
 
 Turn DIP switch 8 on at any time. The firmware then sets both chips' write protection, and the switch holds it: nothing can be written or erased there until the switch is off. Keys made meanwhile are only on the main chip, and the screen says `Backups behind`, with the red light. Turning it off brings both chips up to date within seconds.
 
+### Debug lights and the build marker
+
+| Light | On when |
+| --- | --- |
+| 0 | A self-test failed; every command is refused |
+| 1 | The key store doesn't work |
+| 2, 3 | Backup A, B is missing, broken or behind |
+| 4, 5 | Never |
+| 6, 7 | Checksum of the installed image's build marker; both dark without one |
+
+They show nothing that comes from a key or a PIN. During a wipe they stay as they were.
+
+**The marker** is four bytes at offset 80 of an image's signed header, put there by `image.py make` before signing. Just before the lights' byte goes to the light chip, a short assembly routine (`firmware/src/port/marker.rs`) reads the marker and puts its 2-bit checksum on lights 6 and 7: all 16 pairs of bits XORed together, light 7 the higher bit of each pair.
+
+The firmware doesn't know the value and its source doesn't give it. Keep it in a file outside the repository, as 8 hex digits, on the computer that signs:
+
+```sh
+export HSM_MARKER_FILE=/full/path/to/marker      # never commit it
+python3 image.py make $B/hsm-u5 hsm.bin --key owner --security 1 --release 2.3.0
+python3 image.py check hsm.bin --public ...      # says which lights will be on
+```
+
+- **Both dark** means no marker, or firmware loaded over the debug port without a header. One marker in four also has checksum 0, and `image.py` points it out.
+- **It is a label, not protection.** Anyone who has an image can read the marker in it, and one wrong marker in four shows the same lights. Which images start is decided by the loader and the ML-DSA-87 signature alone.
+- **Only the lights change.** The loader takes any marker, and keys, signing and self-tests don't look at it.
+- No tool prints the value, and changing it needs no new build, only a new signature.
+
 ### What this board has that the firmware doesn't use yet
 
 | Part | State |
@@ -140,7 +167,7 @@ Turn DIP switch 8 on at any time. The firmware then sets both chips' write prote
 | `SERIAL USB` port | No command line, no certificate export |
 | W72 | No link to it, not even a wipe |
 | Clock and coin cell | Not set or read |
-| Debug lights, switch 7 | Stay dark, not read |
+| Switch 7 | Not read |
 
 ## Size, and threshold signing
 
@@ -169,6 +196,7 @@ Both fetch the threshold code from its own branch. `ram` checks every answer aga
 | Flash, SAES, noise source, tamper, SPI, I2C, clocks, power | No | No: made-up stand-ins | No |
 | Option bytes, hiding the loader, the jump to the image | No | No | No |
 | Zeroise, APPROVE lights, backup lock | Yes: hold, mark, power cuts, locked and dead chips, SE052F model | Yes, with a stand-in for the panel | No |
+| Build marker, debug lights | No | Yes, all four checksums; not the light chip | No |
 | "Large" rev C: its pins, light chip, screen, 64 MB flash | Screen text only | No | No |
 | Version 5's screen and NEXT button | No driver | | |
 

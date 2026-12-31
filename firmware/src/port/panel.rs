@@ -19,6 +19,16 @@ pub struct Switches {
     pub w72_on: bool,
 }
 
+/// The debug lights, one bit each: what is wrong.  Never anything that
+/// comes from a key or a PIN.
+pub const SELF_TEST: u8 = 1;
+pub const KEY_STORE: u8 = 2;
+/// The backup is missing, broken or behind.
+pub const BACKUP_A: u8 = 4;
+pub const BACKUP_B: u8 = 8;
+/// All of the above; the rest are dark, but see `port::marker`.
+pub const ERRORS: u8 = SELF_TEST | KEY_STORE | BACKUP_A | BACKUP_B;
+
 pub trait Panel {
     /// The ZEROISE ARM switch is on.  Must not depend on anything that is
     /// plugged in.
@@ -27,6 +37,9 @@ pub trait Panel {
     /// The lights beside both APPROVE buttons.  `false`: not known to be
     /// as asked.  Asking for what is already so costs nothing.
     fn approve_light(&mut self, on: bool) -> bool;
+    /// What the debug lights show from now on ([`ERRORS`]).  The board sends
+    /// it through `port::marker::stamp`, with the APPROVE light.
+    fn errors(&mut self, errors: u8);
     /// Draw these lines, if they aren't there already.
     fn show(&mut self, lines: &Lines);
 }
@@ -91,6 +104,14 @@ pub fn switches() -> Option<Switches> {
 
 pub fn approve_light(on: bool) {
     slot::with(|p| p.as_mut().map(|p| p.approve_light(on)));
+}
+
+pub fn errors(errors: u8) {
+    slot::with(|p| {
+        if let Some(p) = p {
+            p.errors(errors & ERRORS)
+        }
+    });
 }
 
 pub fn show(lines: &Lines) {

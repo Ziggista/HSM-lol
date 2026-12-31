@@ -15,6 +15,10 @@ An owner's key is one file, NAME.seed: the 32 bytes of the key in hex.
 Raise --security only for a release that must never be undone: a device that
 has started it refuses every image with a lower number from then on.
 
+`make` also puts the build marker into the header, if HSM_MARKER_FILE names a
+file with one: four bytes in hex.  "Large" shows its 2-bit checksum on debug
+lights 6 and 7.  Keep the file out of the repository.
+
 `bench` puts the loader and an image into one file for a new, open chip:
 write it to 0x08000000.  The image format is in u5boot/src/image.rs.
 Needs `cryptography` 46+ with ML-DSA.
@@ -23,6 +27,7 @@ import argparse
 import hashlib
 import importlib.util
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -36,6 +41,7 @@ MAGIC, FORMAT, CHIP = b"HSMU5IMG", 3, 0x481
 CONTEXT, PK, SIG = b"pico2hsm STM32U5 image", 2592, 4627
 END_PART = (PK + SIG + 15) // 16 * 16
 PIECE = 1024
+MARKER_AT, NO_MARKER = 80, bytes(4)
 
 
 def sign_firmware():
@@ -45,10 +51,11 @@ def sign_firmware():
     return m
 
 
-def header(code, security, release):
+def header(code, security, release, marker):
     """The signed part, bytes 0..128."""
     h = struct.pack("<8s6I", MAGIC, FORMAT, HEADER + len(code) + END_PART, security, release, VECTORS, CHIP)
-    return (h + hashlib.sha384(code).digest()).ljust(128, b"\0")
+    assert len(marker) == 4
+    return (h + hashlib.sha384(code).digest() + marker).ljust(128, b"\0")
 
 
 def load_key(name):
@@ -71,14 +78,38 @@ def public(key):
     return hashlib.sha384(key.public_key().public_bytes_raw()).digest()
 
 
-def seal(flat, key, security, release):
+def seal(flat, key, security, release, marker=NO_MARKER):
     code = bytes(flat[HEADER:])
     code += b"\xff" * (-len(code) % 16)
     if HEADER + len(code) + END_PART > SLOT:
         sys.exit(f"{HEADER + len(code) + END_PART} bytes don't fit the slot of {SLOT}")
-    signed = header(code, security, release)
+    signed = header(code, security, release, marker)
     end = key.public_key().public_bytes_raw() + key.sign(signed, CONTEXT)
     return signed.ljust(HEADER, b"\0") + code + end.ljust(END_PART, b"\0")
+
+
+def our_marker():
+    """From HSM_MARKER_FILE; zeros without one."""
+    path = os.environ.get("HSM_MARKER_FILE")
+    if path is None:
+        return NO_MARKER
+    with open(path) as f:
+        text = f.read().strip()
+    if not re.fullmatch("[0-9a-fA-F]{8}", text):
+        sys.exit("HSM_MARKER_FILE: not four bytes in hex")
+    return bytes.fromhex(text)
+
+
+def checksum(marker):
+    """What lights 6 (bit 0) and 7 (bit 1) show: as in firmware/src/port/marker.rs."""
+    n, c = int.from_bytes(marker, "little"), 0
+    while n:
+        n, c = n >> 2, c ^ n & 3
+    return c
+
+
+def marker_of(image):
+    return bytes(image[MARKER_AT : MARKER_AT + 4])
 
 
 def check(image, keys):
@@ -90,7 +121,7 @@ def check(image, keys):
         sys.exit("wrong length")
     security, release = struct.unpack_from("<2I", image, 16)
     code, end = image[HEADER:-END_PART], image[-END_PART:]
-    if image[:128] != header(code, security, release) or any(image[128:HEADER]) or any(end[PK + SIG:]):
+    if image[:128] != header(code, security, release, marker_of(image)) or any(image[128:HEADER]) or any(end[PK + SIG:]):
         sys.exit("the header does not fit the image")
     if hashlib.sha384(end[:PK]).digest() in keys:
         try:
@@ -99,6 +130,15 @@ def check(image, keys):
         except InvalidSignature:
             pass
     sys.exit("not signed with this key")
+
+
+def say_marker(image):
+    marker = marker_of(image)
+    if marker == NO_MARKER:
+        return "no marker"
+    c = checksum(marker)
+    lights = f"light 6 {'on' if c & 1 else 'off'}, light 7 {'on' if c & 2 else 'off'}"
+    return f"marker: {lights}" + ("" if c else " (looks like no marker)")
 
 
 def pieces(image):
@@ -125,10 +165,10 @@ def make(a):
         tool.FLASH, tool.FIRST = tool.FLASH_U5, tool.FIRST_U5
         flat = tool.flatten(open(elf, "rb").read())
     key = load_key(a.key)
-    image = seal(flat, key, a.security, major << 16 | minor << 8 | patch)
+    image = seal(flat, key, a.security, major << 16 | minor << 8 | patch, our_marker())
     check(image, [public(key)])
     open(a.out, "wb").write(image)
-    print(f"{a.out}: {len(image)} of {SLOT} bytes, security version {a.security}, release {a.release}")
+    print(f"{a.out}: {len(image)} of {SLOT} bytes, security version {a.security}, release {a.release}, {say_marker(image)}")
 
 
 def bench(a):
@@ -170,8 +210,9 @@ def main():
     if a.cmd == "make":
         make(a)
     elif a.cmd == "check":
-        security, r = check(open(a.image, "rb").read(), [bytes.fromhex(k) for k in a.public.split(",")])
-        print(f"good: security version {security}, release {r >> 16}.{r >> 8 & 255}.{r & 255}")
+        img = open(a.image, "rb").read()
+        security, r = check(img, [bytes.fromhex(k) for k in a.public.split(",")])
+        print(f"good: security version {security}, release {r >> 16}.{r >> 8 & 255}.{r & 255}, " + say_marker(img))
     elif a.cmd == "new-key":
         new_key(a.name)
     elif a.cmd == "public":

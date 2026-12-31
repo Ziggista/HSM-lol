@@ -25,7 +25,7 @@ use pico2hsm_firmware::port::flash::PageFlash;
 use pico2hsm_firmware::port::panel::{self, Panel, Switches};
 use pico2hsm_firmware::port::run::{self, ChipWires, Parts, Wires};
 use pico2hsm_firmware::port::screen::{Line, Lines};
-use pico2hsm_firmware::port::{Chip, Light, Locks};
+use pico2hsm_firmware::port::{marker, Chip, Light, Locks};
 use pico2hsm_firmware::secure_chip::se05x::{Bus, NoAnswer};
 use pico2hsm_u5boot::{image, install};
 use static_cell::StaticCell;
@@ -140,6 +140,8 @@ static SCREEN: critical_section::Mutex<core::cell::RefCell<Lines>> =
 /// once they have been.
 const APPROVE: u8 = 4;
 const APPROVE_SEEN: u8 = 8;
+/// The debug lights as they leave the chip.
+static DEBUG: AtomicU8 = AtomicU8::new(0);
 
 impl Panel for Front {
     fn armed(&mut self) -> bool {
@@ -159,6 +161,13 @@ impl Panel for Front {
             LIGHTS.fetch_and(!APPROVE, SeqCst);
         }
         true
+    }
+    fn errors(&mut self, errors: u8) {
+        // SAFETY: the emulated flash, always there.
+        DEBUG.store(
+            unsafe { marker::stamp(errors, memory::installed_image()) },
+            SeqCst,
+        );
     }
     fn show(&mut self, lines: &Lines) {
         critical_section::with(|cs| *SCREEN.borrow(cs).borrow_mut() = lines.clone());
@@ -282,7 +291,7 @@ fn simple(kind: u8, data: &[u8]) {
                 hold().refused,
                 hold().writes,
                 stack_used(),
-                LIGHTS.load(SeqCst).into(),
+                u32::from(LIGHTS.load(SeqCst)) | u32::from(DEBUG.load(SeqCst)) << 8,
             ]) {
                 o.copy_from_slice(&w.to_le_bytes());
             }
