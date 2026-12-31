@@ -74,7 +74,7 @@ This example uses that default — rotate it before deploying in anger.
 4. (Alternative) Sign arbitrary data with OpenSSL via the PKCS#11 engine
    and verify off-card:
    ```sh
-   openssl dgst -sha256 -verify slot-9a.pub -signature slot-9a.sig challenge.bin
+   openssl dgst -sha384 -verify slot-9a.pub -signature slot-9a.sig challenge.bin
    ```
 
 5. Run everything with the script:
