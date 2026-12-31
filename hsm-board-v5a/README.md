@@ -128,6 +128,7 @@ This is the Pmod SPI pin order. **I2C is off by default.** It shares the screen'
 
 - Its "ready" line must become low-active and open-drain, a small firmware change, because both sockets share one line.
 - Its boot loader is chosen by a solder jumper, not by the main chip. First loading uses a debug probe on the `DIO` and `CLK` holes.
+- It must let go of the shared data line when it isn't selected, or two boards would clash. NXP's default setting doesn't. [Two W72s in one box](two-w72-chips.md)
 - A key made inside a W72 can't be backed up. If that chip burns out, the key is gone.
 - The chip has a hidden centre pad, so you need hot air or a hot plate.
 
