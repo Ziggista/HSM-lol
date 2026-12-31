@@ -1,7 +1,7 @@
 """Version 5 board, step 2: tracks, planes, vias and labels. Runs in the KiCad 9 container after gen5_place.py. Positions in mm from the lower left corner, y up."""
 import sys,math,subprocess; sys.path.insert(0,'tools')
 import pcbnew,numpy as np
-from design5a import P,V as V3,G,W,H,DX,DY,HOLES
+from design5a import P,V as V3,G,W,H,DX,DY,HOLES,SLOT,HX,HY
 F,B=pcbnew.F_Cu,pcbnew.B_Cu; mm=pcbnew.FromMM; T=pcbnew.ToMM; X0,Y0=40.0,110.0; OFF=[DX,DY]  # version 5 routes below are in version 5 positions
 XY=lambda x,y:pcbnew.VECTOR2I(mm(round(X0+x,4)),mm(round(Y0-y,4)))
 b=pcbnew.LoadBoard('v5/HSM5a.kicad_pcb'); at=lambda p:(T(p.x)-X0,Y0-T(p.y))
@@ -63,7 +63,7 @@ ex,ey=pad('U7',9); [via(G,ex+i,ey+j) for i in(-1.5,-.5,.5,1.5) for j in(-1,0,1)]
 def segd(px,py,a,c):
     dx,dy=c[0]-a[0],c[1]-a[1]; L=dx*dx+dy*dy; t=max(0,min(1,((px-a[0])*dx+(py-a[1])*dy)/L)) if L else 0; return math.hypot(px-a[0]-t*dx,py-a[1]-t*dy)
 rd=lambda x,y,p:math.hypot(max(p[1]-x,0,x-p[3]),max(p[2]-y,0,y-p[4]))
-holes=list(HOLES)
+holes=list(HOLES)+[(x+HX,y+HY) for x,y in SLOT.values()]
 def viaok(n,x,y,own=.32):
     if not(.7<x<W-.7 and .7<y<H-.7) or any(math.dist((x,y),h)<3.6 for h in holes) or (x>98 and 20.5<y<36): return False
     for p in pads:
@@ -129,7 +129,7 @@ def run(seed):
     j=np.kron(np.random.default_rng(seed).integers(0,1+2*seed,(2,ny//30+1,nx//30+1),dtype=np.uint8),np.ones((1,30,30),np.uint8))[:,:ny,:nx]; r=subprocess.run(['./pathfind',str(TW),str(CL),str(VD),'40'],input=data+(cF+j[0]).tobytes()+(cB+j[1]).tobytes(),capture_output=True)
     return int(r.stderr.decode().split()[-1]),seed,0,r.stdout
 from concurrent.futures import ThreadPoolExecutor
-rs=list(ThreadPoolExecutor(1).map(run,range(1))); print('router conflicts by seed',[q[0] for q in rs]); rs=min(rs)[3]
+rs=list(ThreadPoolExecutor(4).map(run,range(4))); print('router conflicts by seed',[q[0] for q in rs]); rs=min(rs)[3]
 N=nx*ny; seen=set()
 for (n,q,a),line in zip(links,rs.decode().split('\n')):
     p=[int(z) for z in line.split()[1:]]

@@ -6,7 +6,7 @@
 
 ## Verdict
 
-**It works, and everything fits,** with 7 pins to spare.
+**It works, and everything fits,** but every pin is now used.
 
 1. **One main chip, the STM32U5A5.** It plugs straight into the PC at 480 Mbit/s for PKCS#11.
 2. **Main storage is a 64 MB flash chip that repairs itself. The backup is version 5's three copies.** [Details](#storage)
@@ -32,7 +32,7 @@ The largest piece of new work is firmware. Today a PC program builds the certifi
 | RJ45 serial, Cisco pinout, low profile | Yes | Wired like a Cisco console port, but 12.7 mm tall, not sunk. [Details](#serial) |
 | Or USB-C to serial | Do both | The PC's USB-C cable also shows up as a serial port. That is done in software |
 | Sub CA export and import by serial and print | Yes, with limits | [Details](#sub-ca-on-paper) |
-| 4 for you, 4 for someone else | Yes | Order 10 bare boards and have 8 assembled. Bring up one or two before locking any |
+| 4 for you, 4 for someone else | Yes | Order 10 assembled, so there are two spares. Bring up one or two before locking any |
 
 ## The design
 
@@ -106,7 +106,7 @@ The final map is in the [README](README.md#pin-map).
 
 - USB code runs on the same chip as the keys. TrustZone in the chip could separate them, but the firmware doesn't do that today, and the driver library we use doesn't yet build that way for this chip.
 - The start-up check is our own locked loader. It has never run on a real chip.
-- Seven spare pins leave some room for later ideas. The 100-leg version of the same chip is the way out if they run out.
+- No spare pins are left. The two daughter board sockets took the last seven. The 100-leg version of the same chip is the way out if more are needed.
 - **PIV and OpenPGP need care.** Normal PC software sends the PIN over USB. The PIN pad has to replace that.
 
 ### Two chips instead
@@ -228,7 +228,7 @@ All of these work over serial. Where the table says PIN or APPROVE, the box wait
 
 | Part | New work |
 | --- | --- |
-| Board | **Drawn.** 100 × 70 mm, 4 layers |
+| Board | **Drawn.** 100 × 100 mm, 4 layers, with two sockets for plug-in security chips |
 | Firmware | Self-repairing storage, keypad, screen, commands, serial, fast sessions, building certificates, and CA keys in the SE052F |
 | Loader | Taking a waiting update from the 64 MB flash |
 | Case | New |
@@ -237,7 +237,7 @@ All of these work over serial. Where the table says PIN or APPROVE, the box wait
 
 ## Cost for 8
 
-**About A$1,020 through JLCPCB or A$1,130 through PCBWay**, with screens, shipping and GST, but no cases. The [README](README.md#price-for-8) has the breakdown.
+**About A$1,460 through JLCPCB or A$1,690 through PCBWay** for 8 boxes plus spares and the W72 daughter boards, with screens, shipping and GST, but no cases. The [README](README.md#price-for-8) has the breakdown.
 
 ## Order of work
 
@@ -245,7 +245,7 @@ All of these work over serial. Where the table says PIN or APPROVE, the box wait
 2. Draw the circuit, lay out the board and make the factory files. **Done.**
 3. Price them at JLCPCB and PCBWay. **Done, as worked-out prices.** A binding quote needs the files uploaded.
 4. Get the firmware running on ST's NUCLEO-U5A5ZJ-Q board, before paying for boards. **Nothing in this project has run on real hardware yet.**
-5. Order 10 boards, assemble 8, and prove one or two before locking any.
+5. Order 10 assembled boards, and prove one or two before locking any.
 
 ## Not checked
 

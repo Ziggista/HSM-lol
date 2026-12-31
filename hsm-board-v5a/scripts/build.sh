@@ -1,7 +1,7 @@
 # Rebuild "Large" (version 5a) from design5a.py. The steps were run one by one, not as this one script. Run in an empty work folder that holds:
 #   tools/  these scripts and hsm-board-v5/scripts (design5.py, k.py, pathfind.c)
 #   v4k/  a copy of hsm-board-v4/kicad (its outline and symbols are reused)
-#   lib/    MCU_ST_STM32U5, Connector, Device, Memory_Flash, Interface_UART, Jumper and Switch .kicad_sym from KiCad 9
+#   lib/    MCU_ST_STM32U5, Connector, Device, Memory_Flash, Interface_UART, Jumper, Connector_Generic and Switch .kicad_sym from KiCad 9, and HSM5A.kicad_sym from here
 #   v5/     a copy of hsm-board-v5a/kicad
 # Needs docker with kicad/kicad:9.0, gcc, and gerbonara for gerb5a.py.
 set -e; mkdir -p fab5 out5; chmod -R a+rwX .; K="docker run --rm --network none -v $PWD:/w -w /w kicad/kicad:9.0 bash -c"

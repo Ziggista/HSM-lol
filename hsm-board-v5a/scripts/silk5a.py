@@ -10,3 +10,11 @@ st('BACKUP A',DX+13.1,DY+22.4,.6,90); st('BACKUP B',DX+13.1,DY+30.4,.6,90); st('
 st('SECURE',DX+44.3,DY+7.4,.75); st('ELEMENT',DX+44.3,DY+6.2,.75); st('CASE',44.0,59.0,.7); st('GND',46.54,59.0,.7)
 for i,t in enumerate(('3V3','DIO','CLK','RST','SWO','GND')): st(t,DX+40.6+2.54*i,DY+34.05,.7)
 st('DIY HSM v5a LARGE',22.0,66.6,1.6); st('UNTESTED DESIGN',72.0,3.0,1.0)
+
+from design5a import SX,SY
+for k,(ox,oy) in SLOT.items():
+    for a,c in(((ox,oy),(ox+40,oy)),((ox+40,oy),(ox+40,oy+25)),((ox+40,oy+25),(ox,oy+25)),((ox,oy+25),(ox,oy))):
+        q=pcbnew.PCB_SHAPE(b); q.SetShape(pcbnew.SHAPE_T_SEGMENT); q.SetStart(XY(*a)); q.SetEnd(XY(*c)); q.SetWidth(mm(.12)); q.SetLayer(pcbnew.F_SilkS); b.Add(q)
+    st(f'SLOT {k}',ox+8,oy+20,1.8); st('MATCH THE SCREW HOLE',ox+12,oy+17,.8)
+    st('1',ox+SX-2.2,oy+SY,.8); st('7',ox+SX-2.2,oy+SY+2.54,.8)
+st('SLOT I2C',67.3,68.6,.7)
