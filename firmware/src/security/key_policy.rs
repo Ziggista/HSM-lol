@@ -86,12 +86,6 @@ pub const ALGO_AES_CBC_DECRYPT: u8 = 0x11;
 pub const ALGO_AES_CMAC: u8 = 0x18;
 /// AES key derivation.
 pub const ALGO_AES_DERIVE: u8 = 0x99;
-/// ML-DSA-65, input is the message (pico2hsm ID; also the key generation
-/// algorithm).
-pub const ALGO_MLDSA65: u8 = 0xD5;
-/// ML-DSA-65, input is the external message representative µ (pico2hsm ID).
-pub const ALGO_MLDSA65_EXTMU: u8 = 0xD6;
-
 // ---------------------------------------------------------------------------
 // Tags and limits
 // ---------------------------------------------------------------------------

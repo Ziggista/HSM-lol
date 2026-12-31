@@ -9,9 +9,9 @@ This page says what follows the standards and what doesn't.
 |---|---|---|
 | Random numbers | HMAC_DRBG with SHA-256 (SP 800-90A), seeded from the chip's TRNG, reseeded every 1,000 requests | `crypto/drbg.rs`, `rng.rs` |
 | Noise source checks | Start-up test, repetition count and adaptive proportion (SP 800-90B 4.4); any failure resets the chip | `crypto/drbg.rs` |
-| Known-answer tests | SHA-2, HMAC, HKDF, PBKDF2, AES-GCM, AES-CBC, CMAC, AES-KWP and the DRBG before the key store opens; ECDSA, ECDH, ML-DSA-65 and ML-KEM-768 before the first command; RSA before its first use | `crypto/selftest.rs` |
-| New key pairs | ECDSA and ML-DSA sign and verify once; RSA does one checked private operation | `crypto/asymmetric.rs`, `rsa_pool.rs`, `pqc.rs` |
-| Firmware self-check | ML-DSA-65 signature over the image, at every start | `tools/sign-firmware.py` |
+| Known-answer tests | SHA-2, HMAC, HKDF, PBKDF2, AES-GCM, AES-CBC, CMAC, AES-KWP and the DRBG before the key store opens; ECDSA, ECDH, ML-DSA-65 and -87, ML-KEM-768 and -1024 before the first command; RSA before its first use | `crypto/selftest.rs` |
+| New key pairs | ECDSA and ML-DSA sign and verify once; ML-KEM makes and opens one secret; RSA does one checked private operation | `crypto/asymmetric.rs`, `rsa_pool.rs`, `pqc.rs` |
+| Firmware self-check | ML-DSA-87 signature over the image, at every start | `tools/sign-firmware.py` |
 | Error state | Any failure refuses every command with `6F5F` until a restart passes | `80 54 64 00 00` reports it |
 
 The status answer is 37 bytes: version (1), 1 = passed, the failed test
@@ -24,10 +24,29 @@ The firmware self-check finds damage. It does not keep out other people's
 firmware, because its public key is inside the image. That is the job of secure
 boot (`PROVISIONING.md`).
 
-`docs/evidence/acvp-mldsa65-cortex-m33.txt` is the log of all 175 NIST ACVP
-vectors for ML-DSA-65 that apply (25 key generation, 120 signing, 30
-verification), run on an emulated Cortex-M33. To repeat it, build `pqc/m33` for
+`docs/evidence/acvp-cortex-m33.txt` is the log of the 510 NIST ACVP vectors that
+apply, run on an emulated Cortex-M33: 175 each for ML-DSA-65 and -87 (25 key
+generation, 120 signing, 30 verification) and 80 each for ML-KEM-768 and -1024
+(25 key generation, 25 encapsulation, 20 decapsulation, 10 key checks). To repeat it, build `pqc/m33` for
 `thumbv8m.main-none-eabihf` and run `acvp` in QEMU's `mps2-an505` machine.
+
+## What is left of the algorithms that end in 2030
+
+Australia's ISM guidelines accept ML-DSA-65, ML-KEM-768, SHA-256, RSA and
+elliptic curves only until 2030, and ask for ML-DSA-87, ML-KEM-1024, SHA-384 or
+-512 and AES-256 after that. New keys, new share holders and the firmware's own
+check use the longer ones. These don't:
+
+| Where | What | Why |
+|---|---|---|
+| Start-up of RP2350 boards (versions 1 to 4) | secp256k1 signature | The boot ROM knows nothing else |
+| Start-up of version 5 | P-256 beside ML-DSA-87; both must be good | A second, older algorithm in case the new one breaks |
+| Keys in board version 4's W72 | ML-DSA-65 | The only set its firmware here has |
+| Random generator, key store, PIN records, check values of the DKEK | SHA-256 | Changing them would lose every stored key |
+| Backups of ML-DSA-65 keys, share keys of version 1 | SHA-256, ML-KEM-768 | So that those made earlier still open |
+
+An old holder key keeps its strength. For version 2, make new holder keys and do
+a new split, which needs a new DKEK and new backups.
 
 ## Approved mode (`--features approved-mode`)
 
@@ -49,11 +68,10 @@ Still not approved in this mode:
 
 - Backups of EC, RSA and AES keys use the SmartCard-HSM format (AES-CBC and
   CMAC with SHA-256(DKEK \|\| counter)), so that OpenSC can read them. ML-DSA
-  backups use HKDF and AES-256 KWP.
+  and ML-KEM backups use HKDF and AES-256 KWP.
 - SmartCard-HSM XOR shares (KEY DOMAIN) enter the device unencrypted.
-- ML-KEM-768 (the `ml-kem` crate) is checked against OpenSSL with one fixed
-  vector. It has not been run against the NIST ACVP vectors, and its authors say
-  it has had no independent audit.
+- The ML-DSA and ML-KEM code (mldsa-native and mlkem-native, portable C) passes
+  NIST's vectors, but no lab has tested it in this firmware.
 - For a PSS block padded by the host, the device can't see which hash was used.
 - The TRNG has no SP 800-90B entropy assessment. Its raw samples can't be read
   continuously, so the health tests in `drbg.rs` see the output after the

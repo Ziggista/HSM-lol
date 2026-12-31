@@ -1,11 +1,11 @@
-/* mldsa-native configuration for pico2hsm: ML-DSA-65, portable C, low RAM.
+/* mldsa-native configuration for pico2hsm: portable C, low RAM.  mldsa.c
+ * includes the library once per parameter set and sets that itself.
  * Only the *_internal and *_extmu entry points are compiled in; the caller
  * supplies every random byte, so the C code never needs an RNG. */
 #ifndef PICO2HSM_MLDSA_CONFIG_H
 #define PICO2HSM_MLDSA_CONFIG_H
 
-#define MLD_CONFIG_PARAMETER_SET 65
-#define MLD_CONFIG_NAMESPACE_PREFIX p2hsm_mldsa65
+#define MLD_CONFIG_NAMESPACE_PREFIX p2hsm_mldsa
 #define MLD_CONFIG_REDUCE_RAM
 #define MLD_CONFIG_NO_RANDOMIZED_API
 #define MLD_CONFIG_NO_ASM

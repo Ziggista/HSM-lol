@@ -1,4 +1,4 @@
-"""mldsa-ca.py against `softsign`, the device's ML-DSA code on the host.
+"""mldsa-ca.py against `softsign`, the device's post-quantum code on the host.
 
 Set SOFTSIGN to the binary: `cargo build --release --example softsign` in
 `pqc/`.  OpenSSL (through `cryptography`) checks the result.
@@ -14,7 +14,7 @@ pytest.importorskip("cryptography", minversion="47")
 from cryptography import x509
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric import ec, mldsa, mlkem
 
 SOFTSIGN = os.environ.get("SOFTSIGN")
 pytestmark = pytest.mark.skipif(not SOFTSIGN, reason="SOFTSIGN not set")
@@ -25,31 +25,41 @@ ca = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(ca)
 
 
-def soft(op, data=b""):
-    return subprocess.run([SOFTSIGN, "11" * 32, op], input=data, capture_output=True, check=True).stdout
+def soft(kind, op, data=b""):
+    seed = "11" * (32 if kind.signs else 64)
+    return subprocess.run([SOFTSIGN, kind.name, seed, op], input=data, capture_output=True, check=True).stdout
+
+
+KINDS = {a.id: a for a in ca.ALGORITHMS.values()}
+# Key number to algorithm.
+KEYS = {1: "ml-dsa-87", 2: "ml-dsa-65", 3: "ml-kem-1024", 4: "ml-kem-768"}
 
 
 def transmit(apdu):
-    """The three commands the certificate path uses."""
+    """The commands the certificate path uses, and decapsulation."""
     ins, p1, p2 = apdu[1:4]
     data = apdu[7:-2]
     if (ins, p1) == (0x54, 0x60):
-        return soft("pub"), 0x9000
-    if ins == 0x68:
-        return soft({0xD5: "sign", 0xD6: "mu"}[p2], data), 0x9000
+        return soft(ca.ALGORITHMS[KEYS[p2]], "pub"), 0x9000
+    kind = ca.ALGORITHMS[KEYS[p1]]
+    if ins == 0x68 and p2 - kind.id in (0, 1):
+        return soft(kind, "mu" if p2 > kind.id else "sign", data), 0x9000
+    if ins == 0x62 and p2 == kind.id:
+        return soft(kind, "decapsulate", data), 0x9000
     return b"", 0x6D00
 
 
 HSM = ca.Hsm(transmit)
 
 
-def test_root_and_leaf_verify():
-    root = ca.root(HSM, 1, "Lab Root", 3650)
+@pytest.mark.parametrize("n", [1, 2])
+def test_root_and_leaf_verify(n):
+    root = ca.root(HSM, n, "Lab Root", 3650)
     root.verify_directly_issued_by(root)
     key = ec.generate_private_key(ec.SECP256R1())
     name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "leaf.lab")])
     csr = x509.CertificateSigningRequestBuilder().subject_name(name).sign(key, hashes.SHA256())
-    leaf = ca.issue(HSM, 1, root, csr, 90)
+    leaf = ca.issue(HSM, n, root, csr, 90)
     leaf.verify_directly_issued_by(root)
     assert leaf.subject == name
     assert not leaf.extensions.get_extension_for_class(x509.BasicConstraints).value.ca
@@ -60,11 +70,43 @@ def test_root_and_leaf_verify():
         x509.load_der_x509_certificate(bytes(bad)).verify_directly_issued_by(root)
 
 
-def test_long_message_uses_external_mu():
+@pytest.mark.parametrize("n", [1, 2])
+def test_long_message_uses_external_mu(n):
     message = b"x" * 5000
-    pk = HSM.public_key(1)
-    sig = HSM.sign(1, pk, message)
+    pk = HSM.public_key(n)
+    sig = HSM.sign(n, pk, message)
     serialization.load_der_public_key(ca.spki(pk)).verify(sig, message)
+
+
+def test_a_65_issuing_ca_under_an_87_root():
+    root = ca.root(HSM, 1, "Lab Root", 3650, 1)
+    mid = ca.issue(HSM, 1, root, ca.request(HSM, 2, "Lab Issuing CA"), 1825, True, 0)
+    mid.verify_directly_issued_by(root)
+    assert isinstance(mid.public_key(), mldsa.MLDSA65PublicKey)
+    ca.issue(HSM, 2, mid, ec_csr("x"), 9).verify_directly_issued_by(mid)
+
+
+@pytest.mark.parametrize("n,kind", [(3, mlkem.MLKEM1024PublicKey), (4, mlkem.MLKEM768PublicKey)])
+def test_an_ml_kem_key_gets_a_certificate_and_opens(n, kind):
+    root = ca.root(HSM, 1, "Lab Root", 3650)
+    pem = serialization.load_der_public_key(ca.spki(HSM.public_key(n))).public_bytes(
+        serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
+    cert = ca.issue(HSM, 1, root, ca.unproven(pem, "files"), 90)
+    cert.verify_directly_issued_by(root)
+    usage = get(cert, x509.KeyUsage)
+    assert usage.critical and usage.value.key_encipherment and not usage.value.digital_signature
+    public = cert.public_key()
+    assert isinstance(public, kind)
+    secret, ct = public.encapsulate()
+    assert HSM.decapsulate(n, ct) == secret
+    for refused in (lambda: HSM.decapsulate(n, ct[1:]), lambda: HSM.decapsulate(1, ct),
+                    lambda: ca.request(HSM, n, "x")):
+        with pytest.raises(SystemExit):
+            refused()
+    signing = root.public_key().public_bytes(serialization.Encoding.PEM,
+                                             serialization.PublicFormat.SubjectPublicKeyInfo)
+    with pytest.raises(SystemExit, match="makes a CSR"):
+        ca.unproven(signing, "x")
 
 
 def test_so_pin_is_eight_bytes_from_hex():
@@ -161,16 +203,23 @@ def test_shares_are_checked_together():
             ca.combine(bad)
 
 
-def test_a_backup_from_the_firmware_opens():
-    # The blob of `fixed_blob` in firmware/src/security/mldsa_blob.rs, with
-    # the KCV of its DKEK (32 x 09).
-    from cryptography.hazmat.primitives.asymmetric import mldsa
+# The blobs of `fixed_blob` in firmware/src/security/pq_blob.rs, without the KCV.
+BLOBS = (
+    "d502" + "42" * 32 + "d92da2d55a632a0be17d9a30c3fd317a75d2ccdb18cb9c861363af1b7c90fd6d1dbd0b2f17d31fcbd2bdcd3762fa8bcf",
+    "d802" + "42" * 32 + "5ef7af8ab23da6d3756b4ba61d4476149043a4f80882c1cefcdaa530c60a155690aff20d40dc166fd573c8f7e8191d8f",
+    "da02" + "42" * 32 + "dc9f3132365b7b4779d0b0dd536397571b2bc86532eeed2e45444f50fabbb4a6b1325115add6dc171b5fa571f8c8a79f854e44182ca5a9b8c9b4093c6a05ee4e4078c695008c90e1aedc544f631eec91",
+    "db02" + "42" * 32 + "30c7366a04b0f57ff8239d90c475e46e861fe7377195558bcea62f474af01ef06c8eecd6e1e6a5261e9bffa46f70a2e03e9cea77c3bfc6975288241b65533a30ebf7c4ea399f1d5de9a44fd996b4a336",
+)
+
+
+@pytest.mark.parametrize("blob,private", list(zip(BLOBS, (
+    mldsa.MLDSA65PrivateKey, mldsa.MLDSA87PrivateKey, mlkem.MLKEM768PrivateKey, mlkem.MLKEM1024PrivateKey))))
+def test_a_backup_from_the_firmware_opens(blob, private):
     dkek = b"\x09" * 32
-    blob = ca.hashlib.sha256(dkek).digest()[:8] + bytes.fromhex(
-        "d502" + "42" * 32 + "d92da2d55a632a0be17d9a30c3fd317a75d2ccdb18cb9c861363af1b7c90fd6d"
-        "1dbd0b2f17d31fcbd2bdcd3762fa8bcf")
-    want = mldsa.MLDSA65PrivateKey.from_seed_bytes(b"\x07" * 32).public_key()
-    assert ca.open_backup(dkek, blob) == want
+    blob = ca.hashlib.sha256(dkek).digest()[:8] + bytes.fromhex(blob)
+    public, kind = ca.open_backup(dkek, blob)
+    assert public == private.from_seed_bytes(b"\x07" * (32 if kind.signs else 64)).public_key().public_bytes_raw()
+    assert kind is KINDS[blob[8]]
     for bad in ((bytes(32), blob), (dkek, blob[:-1] + b"\0")):
         with pytest.raises(SystemExit):
             ca.open_backup(*bad)
@@ -197,14 +246,20 @@ def test_boot_key_report():
     assert "OFF" in ca.boot_keys(bytes([1, 0, 0, 0, 255, 0]) + bytes(64))[0]
 
 
-def test_a_share_opens_for_its_holder_only():
+def test_new_holder_keys_are_of_the_newer_kind():
+    assert len(ca.ShareKey().public) == 1665
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_a_share_opens_for_its_holder_only(version):
     share = shares(bytes(range(32)), 2, 3)[0]
-    alice, bob = ca.ShareKey(), ca.ShareKey()
+    alice, bob = ca.ShareKey(version=version), ca.ShareKey(version=version)
     sealed = ca.seal(share, alice.public)
-    assert len(sealed) == ca.SEALED_LEN and share[12:44] not in sealed
+    assert len(sealed) == {1: 1222, 2: 1734}[version] and share[12:44] not in sealed
     assert alice.open(sealed) == share
-    with pytest.raises(SystemExit, match="another key"):
-        bob.open(sealed)
+    for other in (bob, ca.ShareKey(version=3 - version)):
+        with pytest.raises(SystemExit, match="another key"):
+            other.open(sealed)
     for at in (0, 5, 40, 70, 700, len(sealed) - 1):
         bad = bytearray(sealed)
         bad[at] ^= 1
@@ -218,8 +273,9 @@ def test_a_share_opens_for_its_holder_only():
         ca.seal(share, bytes(off_curve))
 
 
-def test_holder_key_file():
-    key = ca.ShareKey()
+@pytest.mark.parametrize("version", [1, 2])
+def test_holder_key_file(version):
+    key = ca.ShareKey(version=version)
     data = ca.lock_key(key, "correct horse battery")
     assert key.raw() not in data and key.raw()[32:] not in data
     assert ca.unlock_key(data, "correct horse battery").public == key.public
@@ -305,7 +361,7 @@ def run(monkeypatch, *args, answer="yes", pairing=1):
     def device(apdu):
         sent.append(bytes(apdu))
         if apdu[1] == 0x46:
-            return soft("pub"), 0x9000
+            return soft(KINDS.get(apdu[10], ca.ALGORITHMS["ml-dsa-65"]), "pub"), 0x9000
         if apdu[1:3] == b"\x54\x69":
             now = 1 if any(x[1:4] == b"\x54\x69\1" for x in sent) else pairing
             return bytes([now, 0x1F, 1, 0]), 0x9000
@@ -331,7 +387,21 @@ def test_keys_in_the_signing_chip(tmp_path, monkeypatch, capsys):
     assert not refused and sent[-1][1:4] == b"\x46\x03\0" and sent[-1][7:-2] == bytes.fromhex("5F2901D7")
     assert "no backup" in capsys.readouterr().out
     sent, refused = run(monkeypatch, "keygen", "--key", "4", "--pub", str(tmp_path / "main.pub"))
-    assert not refused and sent[-1][7:-2] == bytes.fromhex("5F2901D5")
+    assert not refused and sent[-1][7:-2] == bytes.fromhex("5F2901D8")
+    for name, sends in (("ml-dsa-65", "5F2901D5"), ("ml-kem-1024", "5F2901DB")):
+        sent, refused = run(monkeypatch, "keygen", "--key", "4", "--algorithm", name,
+                            "--pub", str(tmp_path / f"{name}.pub"))
+        assert not refused and sent[-1][7:-2] == bytes.fromhex(sends)
+    # The W72 has one kind of key, and an ML-KEM key has nothing to hash.
+    for bad in (("--in-chip", "--algorithm", "ml-dsa-87"), ("--allow-hash", "--algorithm", "ml-kem-768")):
+        sent, refused = run(monkeypatch, "keygen", "--key", "4", "--pub", str(tmp_path / "x"), *bad)
+        assert refused and not sent
+
+
+def test_issue_wants_a_request_or_a_key_with_a_name(monkeypatch):
+    for more in ((), ("--csr", "a", "--public-key", "b", "--cn", "c"), ("--public-key", "b"), ("--csr", "a", "--cn", "c")):
+        sent, refused = run(monkeypatch, "issue", "--key", "1", "--ca", "x", "--out", "y", *more)
+        assert "give --csr" in refused and not sent
 
 
 def test_signing_chip_pairing(monkeypatch, capsys):

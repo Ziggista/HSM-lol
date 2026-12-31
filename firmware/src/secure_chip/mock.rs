@@ -84,9 +84,17 @@ impl SecureChip for Mock {
     }
 }
 
+fn checked(set: ParameterSet) -> Result<mldsa::Set, ChipError> {
+    match set {
+        ParameterSet::MlDsa44 => Err(ChipError::Refused),
+        ParameterSet::MlDsa65 => Ok(mldsa::Set::MlDsa65),
+        ParameterSet::MlDsa87 => Ok(mldsa::Set::MlDsa87),
+    }
+}
+
 impl MlDsaSigner for Mock {
     fn supports(&self, set: ParameterSet) -> bool {
-        set == ParameterSet::MlDsa65
+        checked(set).is_ok()
     }
 
     fn max_blob_len(&self) -> usize {
@@ -95,7 +103,7 @@ impl MlDsaSigner for Mock {
 
     fn generate(
         &mut self,
-        _: ParameterSet,
+        set: ParameterSet,
         blob: &mut [u8],
         public_key: &mut [u8],
     ) -> Result<usize, ChipError> {
@@ -104,14 +112,13 @@ impl MlDsaSigner for Mock {
         FwRng.fill_bytes(&mut seed);
         blob[..32].copy_from_slice(&seed);
         blob[32..].copy_from_slice(&Sha256::digest(seed));
-        let pk = public_key.try_into().map_err(|_| ChipError::Refused)?;
-        mldsa::public_key(&seed, pk).map_err(|_| ChipError::Refused)?;
+        mldsa::public_key(checked(set)?, &seed, public_key).map_err(|_| ChipError::Refused)?;
         Ok(64)
     }
 
     fn sign(
         &mut self,
-        _: ParameterSet,
+        set: ParameterSet,
         blob: &[u8],
         message: &[u8],
         context: &[u8],
@@ -122,11 +129,10 @@ impl MlDsaSigner for Mock {
             return Err(ChipError::Refused);
         }
         let seed = seed.try_into().map_err(|_| ChipError::Refused)?;
-        let sig = signature.try_into().map_err(|_| ChipError::Refused)?;
         let m = mldsa::Message::Pure {
             msg: message,
             ctx: context,
         };
-        mldsa::sign(seed, m, &[0; 32], sig).map_err(|_| ChipError::Refused)
+        mldsa::sign(checked(set)?, seed, m, &[0; 32], signature).map_err(|_| ChipError::Refused)
     }
 }

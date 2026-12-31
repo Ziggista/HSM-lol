@@ -184,7 +184,7 @@ See [BUILDING.md](BUILDING.md) for the full reference.
 ### Optional capabilities
 [docs/MODULES.md](docs/MODULES.md) says how to choose, and has a web picker with ready-made images for the two custom boards.
 
-- `mldsa` — ML-DSA-65 keys, and DKEK shares encrypted for each holder (`tools/python/mldsa-ca.py`)
+- `mldsa` — ML-DSA-87 and -65 signing keys, ML-KEM-1024 and -768 keys, and DKEK shares encrypted for each holder (`tools/python/mldsa-ca.py`)
   - `pkcs11/` — PKCS#11 driver, so that OpenSSL, OpenBao and other software can use these keys ([driver](pkcs11/README.md), [running an issuing CA](docs/ISSUING_CA.md))
 - `approved-mode` — leave out or refuse what is not NIST-approved ([docs/APPROVED_MODE.md](docs/APPROVED_MODE.md))
 - `rollback` — older firmware is refused for good; read [docs/RELEASES_PER_BOARD.md](docs/RELEASES_PER_BOARD.md) first

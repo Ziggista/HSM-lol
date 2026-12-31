@@ -294,9 +294,9 @@ fn is_rsa_algo(algo: u8) -> bool {
 fn build_prkdf(state: &ScHsmState) -> Vec<u8, 256> {
     let mut out: Vec<u8, 256> = Vec::new();
     for meta in &state.key_index {
-        // Skip EfFile entries (key_type == 16), and ML-DSA keys: OpenSC
-        // has no descriptor for them and would take them for EC keys.
-        if meta.key_type == 16 || meta.key_type == KeyType::MlDsa65 as u8 {
+        // Skip EfFile entries (key_type == 16), and post-quantum keys:
+        // OpenSC has no descriptor for them and would take them for EC keys.
+        if meta.key_type == 16 || KeyType::is_post_quantum(meta.key_type) {
             continue;
         }
         let proto_ref = (meta.key_id & 0xFF) as u8;
@@ -430,8 +430,8 @@ fn read_file(
                 .key_index
                 .iter()
                 .find(|m| m.key_id == full_key_id && m.key_type != 16)
-                // No PRKD for ML-DSA (see build_prkdf).
-                .filter(|m| m.key_type != KeyType::MlDsa65 as u8);
+                // No PRKD for post-quantum keys (see build_prkdf).
+                .filter(|m| !KeyType::is_post_quantum(m.key_type));
             if let Some(meta) = meta {
                 let algo = meta.algo;
                 let (id, id_len) = prkd_id(store, key_id_proto);

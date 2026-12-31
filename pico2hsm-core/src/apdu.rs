@@ -206,6 +206,14 @@ impl<'a> ApduCommand<'a> {
 // ApduResponse — owned response buffer
 // ---------------------------------------------------------------------------
 
+/// Most data one command answers with: an ML-DSA-87 signature (4627 bytes),
+/// rounded up to whole words.  More than one CCID message holds; the
+/// dispatcher sends the rest with GET RESPONSE.
+pub const MAX_RESPONSE: usize = 4628;
+
+/// A serialized response: data and the two status bytes.
+pub type ResponseBytes = Vec<u8, { MAX_RESPONSE + 2 }>;
+
 /// An ISO 7816-4 APDU response.
 ///
 /// `data` contains the response body (may be empty). `sw` is the 2-byte
@@ -213,7 +221,7 @@ impl<'a> ApduCommand<'a> {
 #[derive(Debug)]
 pub struct ApduResponse {
     /// Response data field (may be empty for error responses).
-    pub data: Vec<u8, 4096>,
+    pub data: Vec<u8, MAX_RESPONSE>,
     /// Status word: SW1 in the high byte, SW2 in the low byte.
     pub sw: u16,
 }
@@ -221,9 +229,9 @@ pub struct ApduResponse {
 impl ApduResponse {
     /// Construct a successful response with data.
     pub fn ok(data: &[u8]) -> Self {
-        let mut buf: Vec<u8, 4096> = Vec::new();
+        let mut buf: Vec<u8, MAX_RESPONSE> = Vec::new();
         // Truncate silently if data exceeds buffer — callers must check capacity.
-        let _ = buf.extend_from_slice(&data[..data.len().min(4096)]);
+        let _ = buf.extend_from_slice(&data[..data.len().min(MAX_RESPONSE)]);
         ApduResponse {
             data: buf,
             sw: SW_OK,
@@ -243,8 +251,8 @@ impl ApduResponse {
     /// `next_len` is the number of bytes available in the next chunk (SW2 of 0x61xx).
     /// A value of 0 means "more than 255 bytes remaining" and is sent as 0x6100.
     pub fn ok_more(data: &[u8], next_len: u8) -> Self {
-        let mut buf: Vec<u8, 4096> = Vec::new();
-        let _ = buf.extend_from_slice(&data[..data.len().min(4096)]);
+        let mut buf: Vec<u8, MAX_RESPONSE> = Vec::new();
+        let _ = buf.extend_from_slice(&data[..data.len().min(MAX_RESPONSE)]);
         ApduResponse {
             data: buf,
             sw: 0x6100 | u16::from(next_len),
@@ -253,15 +261,15 @@ impl ApduResponse {
 
     /// Serialize the response to bytes: `data || SW1 || SW2`.
     ///
-    /// The returned buffer is at most 4098 bytes (4096 data + 2 status).
-    pub fn serialize(&self) -> Vec<u8, 4098> {
-        let mut out: Vec<u8, 4098> = Vec::new();
+    /// The returned buffer is at most `MAX_RESPONSE` + 2 bytes.
+    pub fn serialize(&self) -> ResponseBytes {
+        let mut out: ResponseBytes = Vec::new();
         self.serialize_into(&mut out);
         out
     }
 
-    /// Serialize into `out` (cleared first), without a 4 KB temporary.
-    pub fn serialize_into(&self, out: &mut Vec<u8, 4098>) {
+    /// Serialize into `out` (cleared first), without a temporary.
+    pub fn serialize_into(&self, out: &mut ResponseBytes) {
         out.clear();
         let _ = out.extend_from_slice(&self.data);
         let _ = out.push((self.sw >> 8) as u8);

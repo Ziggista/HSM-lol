@@ -1,22 +1,23 @@
-//! ML-DSA-65 keys and the threshold split of the DKEK (feature `mldsa`).
+//! Post-quantum keys and the threshold split of the DKEK (feature `mldsa`).
 //!
-//! An ML-DSA key is stored as its 32-byte seed only; the public key and
-//! the expanded private key are computed when needed.  GENERATE KEY PAIR
-//! (5F29 = `D5`), COMPUTE DIGITAL SIGNATURE (P2 = `D5` / `D6`), WRAP,
-//! UNWRAP and DELETE work on these keys; this module adds the EXTRAS
-//! (INS 54) sub-commands
+//! An ML-DSA or ML-KEM key is stored as its seed only; the public key and
+//! the expanded private key are computed when needed.  `security/pq.rs`
+//! lists the kinds and their algorithm IDs.  GENERATE KEY PAIR, COMPUTE
+//! DIGITAL SIGNATURE (ML-DSA), DECIPHER (ML-KEM), WRAP, UNWRAP and DELETE
+//! work on these keys; this module adds the EXTRAS (INS 54) sub-commands
 //!
 //! | P1 | P2 | Data | Auth | |
 //! |----|----|------|------|-|
-//! | `60` | key ref | - | user PIN | public key (1952 bytes) |
+//! | `60` | key ref | - | user PIN | public key of a post-quantum key |
 //! | `61` | `00` | T, N | SO-PIN | start a new T-of-N DKEK |
 //! | `62` | share 1..=N | holder's key | SO-PIN | the share, once, sealed for that key |
 //! | `62` | share 1..=N | - | SO-PIN | the share in clear (56 bytes), once |
-//! | `68` | `00` | - | SO-PIN | restore: a new key for shares sent to this device |
+//! | `68` | `00` / `02` | - | SO-PIN | restore: a new key for shares sent to this device |
 //! | `63` | `01` | sealed share | SO-PIN | restore: `[shares still missing]` |
 //! | `63` | `00` | share in clear | SO-PIN | the same |
 //!
-//! Keys and sealed shares are described in `security/share_box.rs`.  With
+//! Keys and sealed shares are described in `security/share_box.rs`; `68`
+//! with P2 = `02` makes the newer of its two kinds of key.  With
 //! `approved-mode` a share never leaves or enters in clear.
 //!
 //! `61` makes a random DKEK that takes effect only when the last share has
@@ -27,16 +28,17 @@ use pico2hsm_core::apdu::{
     ApduCommand, ApduResponse, SW_CONDITIONS_NOT_SATISFIED, SW_FILE_NOT_FOUND, SW_INCORRECT_P1P2,
     SW_MEMORY_FAILURE, SW_SECURITY_STATUS, SW_WRONG_DATA, SW_WRONG_LENGTH,
 };
-use pico2hsm_core::key::{AppletId, KeyId, KeyType as CoreKeyType};
-use pico2hsm_pqc::{mldsa, shamir};
+use pico2hsm_core::key::{AppletId, KeyId};
+use pico2hsm_pqc::{mldsa, mlkem, shamir};
 use rand_core::RngCore;
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
 use crate::protocol::sc_hsm::{FwRng, KeyMeta, ScHsmState};
-use crate::security::key_management::{AlgorithmId, KeyObject, KeyType as KmType};
-use crate::security::key_policy::{authorize_use, KeyPolicy, ALGO_MLDSA65, ALGO_MLDSA65_EXTMU};
-use crate::security::share_box::{self, RestoreKey};
+use crate::security::key_management::KeyObject;
+use crate::security::key_policy::{authorize_use, KeyPolicy};
+use crate::security::pq::{signature, Kind};
+use crate::security::share_box::{self, RestoreKey, Version};
 use crate::storage::KeyStore;
 
 /// EXTRAS P1 values handled here.
@@ -46,6 +48,7 @@ pub const P1_SPLIT_ISSUE: u8 = 0x62;
 pub const P1_SPLIT_RESTORE: u8 = 0x63;
 pub const P1_RESTORE_KEY: u8 = 0x68;
 
+const MAX_SEED: usize = mlkem::SEED_LEN;
 const PLAIN_SHARES: bool = !cfg!(feature = "approved-mode");
 
 /// A T-of-N DKEK whose shares are being issued.
@@ -56,43 +59,46 @@ pub struct Ceremony {
     holders: heapless::Vec<[u8; 32], { shamir::MAX_SHARES as usize }>,
 }
 
-/// Generate an ML-DSA-65 key in `key_ref` (GENERATE KEY PAIR, after its
+/// Generate a key of `kind` in `key_ref` (GENERATE KEY PAIR, after its
 /// checks) and answer `7F49 { 06 OID, 86 public key }`.
 #[inline(never)]
 pub(crate) fn generate(
     state: &mut ScHsmState,
     store: &mut dyn KeyStore,
+    kind: Kind,
     key_ref: u8,
     key_flags: u8,
     policy: KeyPolicy,
 ) -> ApduResponse {
-    let mut seed = Zeroizing::new([0u8; mldsa::SEED_LEN]);
-    FwRng.fill_bytes(&mut seed[..]);
+    let mut seed = Zeroizing::new([0u8; MAX_SEED]);
+    let seed = &mut seed[..kind.seed_len()];
+    FwRng.fill_bytes(seed);
 
-    // 7F49 82 LLLL | 06 09 OID | 86 82 07A0 pk
-    let inner = 2 + mldsa::OID.len() + 4 + mldsa::PK_LEN;
+    // 7F49 82 LLLL | 06 09 OID | 86 82 LLLL pk
+    let (oid, pk_len) = (kind.oid(), kind.public_key_len());
+    let inner = 2 + oid.len() + 4 + pk_len;
     let mut resp = ApduResponse::ok(&[0x7F, 0x49, 0x82, (inner >> 8) as u8, inner as u8]);
-    let _ = resp.data.extend_from_slice(&[0x06, mldsa::OID.len() as u8]);
-    let _ = resp.data.extend_from_slice(mldsa::OID);
-    let _ =
-        resp.data
-            .extend_from_slice(&[0x86, 0x82, (mldsa::PK_LEN >> 8) as u8, mldsa::PK_LEN as u8]);
+    let _ = resp.data.extend_from_slice(&[0x06, oid.len() as u8]);
+    let _ = resp.data.extend_from_slice(oid);
+    let _ = resp
+        .data
+        .extend_from_slice(&[0x86, 0x82, (pk_len >> 8) as u8, pk_len as u8]);
     let pk_at = resp.data.len();
-    if !append_public_key(&seed, &mut resp) {
+    if !append_public_key(kind, seed, &mut resp) {
         return ApduResponse::err(SW_CONDITIONS_NOT_SATISFIED);
     }
-    if !pair_works(&seed, &resp.data[pk_at..]) {
+    if !pair_works(kind, seed, &resp.data[pk_at..]) {
         crate::crypto::selftest::fail(crate::crypto::selftest::Test::KeyPair);
         return ApduResponse::err(crate::crypto::selftest::SW_ERROR_STATE);
     }
 
     let id = KeyId::sc_hsm(0, key_ref).0;
     {
-        let mut obj = KeyObject::new(KmType::MlDsa, id, AppletId::ScHsm, AlgorithmId::MlDsa65);
+        let mut obj = KeyObject::new(kind.key_type(), id, AppletId::ScHsm, kind.algorithm());
         obj.key_flags = key_flags;
         obj.key_domain = policy.domain.unwrap_or(0);
         obj.policy = policy;
-        let _ = obj.private_key.extend_from_slice(&seed[..]);
+        let _ = obj.private_key.extend_from_slice(seed);
         if store.save_key(&obj).is_err() {
             return ApduResponse::err(SW_MEMORY_FAILURE);
         }
@@ -100,8 +106,8 @@ pub(crate) fn generate(
     state.key_index.retain(|m| m.key_id != id);
     let meta = KeyMeta {
         key_id: id,
-        key_type: CoreKeyType::MlDsa65 as u8,
-        algo: ALGO_MLDSA65,
+        key_type: kind.core_type() as u8,
+        algo: kind.algo(),
         key_flags,
     };
     if state.key_index.push(meta).is_err() {
@@ -110,71 +116,113 @@ pub(crate) fn generate(
     resp
 }
 
-/// Pair-wise consistency test of a new key: sign, then verify.
+/// Pair-wise consistency test of a new key: sign and verify, or make a
+/// secret and open it.
+fn pair_works(kind: Kind, seed: &[u8], pk: &[u8]) -> bool {
+    crate::WATCHDOG_HEARTBEAT.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+    match kind {
+        Kind::Sign(set) => signing_pair_works(set, seed, pk),
+        Kind::Kem(set) => kem_pair_works(set, seed, pk),
+    }
+}
+
 #[inline(never)]
-fn pair_works(seed: &[u8; mldsa::SEED_LEN], pk: &[u8]) -> bool {
+fn signing_pair_works(set: mldsa::Set, seed: &[u8], pk: &[u8]) -> bool {
     let message = mldsa::Message::Pure {
         msg: b"pico2hsm pair-wise consistency test",
         ctx: &[],
     };
     let mut rnd = Zeroizing::new([0u8; mldsa::RND_LEN]);
     FwRng.fill_bytes(&mut rnd[..]);
-    let mut sig = [0u8; mldsa::SIG_LEN];
-    crate::WATCHDOG_HEARTBEAT.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
-    let Ok(pk) = pk.try_into() else {
+    let mut sig = [0u8; mldsa::MAX_SIG_LEN];
+    let sig = &mut sig[..set.sig_len()];
+    let Ok(seed) = seed.try_into() else {
         return false;
     };
-    mldsa::sign(seed, message, &rnd, &mut sig).is_ok() && mldsa::verify(pk, message, &sig)
+    mldsa::sign(set, seed, message, &rnd, sig).is_ok() && mldsa::verify(set, pk, message, sig)
+}
+
+#[inline(never)]
+fn kem_pair_works(set: mlkem::Set, seed: &[u8], ek: &[u8]) -> bool {
+    let mut m = Zeroizing::new([0u8; mlkem::RND_LEN]);
+    FwRng.fill_bytes(&mut m[..]);
+    let mut ct = [0u8; mlkem::MAX_CT_LEN];
+    let ct = &mut ct[..set.ct_len()];
+    let Ok(seed) = seed.try_into() else {
+        return false;
+    };
+    mlkem::encapsulate(set, ek, &m, ct)
+        .is_ok_and(|k| mlkem::decapsulate(set, seed, ct).is_ok_and(|again| *k == *again))
 }
 
 /// Append the public key of `seed`, computed in place.
 #[inline(never)]
-fn append_public_key(seed: &[u8; mldsa::SEED_LEN], resp: &mut ApduResponse) -> bool {
+fn append_public_key(kind: Kind, seed: &[u8], resp: &mut ApduResponse) -> bool {
     let at = resp.data.len();
-    if resp.data.resize(at + mldsa::PK_LEN, 0).is_err() {
+    if resp.data.resize(at + kind.public_key_len(), 0).is_err() {
         return false;
     }
-    let Ok(pk) = <&mut [u8; mldsa::PK_LEN]>::try_from(&mut resp.data[at..]) else {
-        return false;
-    };
-    mldsa::public_key(seed, pk).is_ok()
+    let pk = &mut resp.data[at..];
+    match kind {
+        Kind::Sign(set) => seed
+            .try_into()
+            .is_ok_and(|seed| mldsa::public_key(set, seed, pk).is_ok()),
+        Kind::Kem(set) => seed
+            .try_into()
+            .is_ok_and(|seed| mlkem::public_key(set, seed, pk).is_ok()),
+    }
 }
 
-/// The seed of ML-DSA key `key_ref`; `authorize` spends a use for that
-/// algorithm.
+/// The post-quantum key `key_ref` and its kind.
 #[inline(never)]
-fn load_seed(
+fn fetch(
     state: &ScHsmState,
     store: &mut dyn KeyStore,
     key_ref: u8,
-    authorize: Option<u8>,
-) -> Result<Zeroizing<[u8; mldsa::SEED_LEN]>, u16> {
+) -> Result<(Kind, KeyObject), u16> {
     let id = KeyId::sc_hsm(0, key_ref);
     if !state.key_index.iter().any(|m| m.key_id == id.0) {
         return Err(SW_FILE_NOT_FOUND);
     }
-    let Ok(Some(mut obj)) = store.fetch_key(id) else {
+    let Ok(Some(obj)) = store.fetch_key(id) else {
         return Err(SW_CONDITIONS_NOT_SATISFIED);
     };
-    if obj.key_type != KmType::MlDsa || obj.private_key.len() != mldsa::SEED_LEN {
+    match Kind::from_algo(obj.algorithm as u8) {
+        Some(k) if k.key_type() == obj.key_type && k.seed_len() == obj.private_key.len() => {
+            Ok((k, obj))
+        }
+        _ => Err(SW_CONDITIONS_NOT_SATISFIED),
+    }
+}
+
+/// The seed of key `key_ref`, which must be of `kind`.  Spends a use of the
+/// key for `algo`.
+#[inline(never)]
+fn seed_for_use<const N: usize>(
+    state: &ScHsmState,
+    store: &mut dyn KeyStore,
+    key_ref: u8,
+    kind: Kind,
+    algo: u8,
+) -> Result<Zeroizing<[u8; N]>, u16> {
+    let (found, mut obj) = fetch(state, store, key_ref)?;
+    if found != kind || obj.private_key.len() != N {
         return Err(SW_CONDITIONS_NOT_SATISFIED);
     }
-    let mut seed = Zeroizing::new([0u8; mldsa::SEED_LEN]);
-    seed.copy_from_slice(&obj.private_key);
-    if let Some(algo) = authorize {
-        // With only a hash the device can't tell what it signs, so the key
-        // must have been made for it: D6 in its algorithm list (tag 91).
-        if algo == ALGO_MLDSA65_EXTMU && !obj.policy.algorithms.contains(&algo) {
-            return Err(SW_CONDITIONS_NOT_SATISFIED);
-        }
-        authorize_use(store, &mut obj, Some(algo))?;
+    // With only a hash the device can't tell what it signs, so the key must
+    // have been made for it: D6 or D9 in its algorithm list (tag 91).
+    if algo != kind.algo() && !obj.policy.algorithms.contains(&algo) {
+        return Err(SW_CONDITIONS_NOT_SATISFIED);
     }
+    let mut seed = Zeroizing::new([0u8; N]);
+    seed.copy_from_slice(&obj.private_key);
+    authorize_use(store, &mut obj, Some(algo))?;
     Ok(seed)
 }
 
-/// COMPUTE DIGITAL SIGNATURE with P2 = `D5` (the data is the message,
-/// empty context) or `D6` (the data is µ, 64 bytes).  Hedged: fresh random
-/// input for every signature.  The caller checked the PIN.
+/// COMPUTE DIGITAL SIGNATURE with P2 = `D5` or `D8` (the data is the
+/// message, empty context), `D6` or `D9` (the data is µ, 64 bytes).  Hedged:
+/// fresh random input for every signature.  The caller checked the PIN.
 #[inline(never)]
 pub(crate) fn sign(
     state: &ScHsmState,
@@ -183,7 +231,10 @@ pub(crate) fn sign(
     algo: u8,
     data: &[u8],
 ) -> ApduResponse {
-    let message = if algo == ALGO_MLDSA65_EXTMU {
+    let Some((set, hashed)) = signature(algo) else {
+        return ApduResponse::err(SW_INCORRECT_P1P2);
+    };
+    let message = if hashed {
         match data.try_into() {
             Ok(mu) => mldsa::Message::ExternalMu(mu),
             Err(_) => return ApduResponse::err(SW_WRONG_LENGTH),
@@ -194,7 +245,7 @@ pub(crate) fn sign(
             ctx: &[],
         }
     };
-    let seed = match load_seed(state, store, key_ref, Some(algo)) {
+    let seed = match seed_for_use(state, store, key_ref, Kind::Sign(set), algo) {
         Ok(s) => s,
         Err(sw) => return ApduResponse::err(sw),
     };
@@ -202,17 +253,38 @@ pub(crate) fn sign(
     FwRng.fill_bytes(&mut rnd[..]);
 
     let mut resp = ApduResponse::ok(&[]);
-    if resp.data.resize(mldsa::SIG_LEN, 0).is_err() {
-        return ApduResponse::err(SW_CONDITIONS_NOT_SATISFIED);
-    }
-    let signed = match <&mut [u8; mldsa::SIG_LEN]>::try_from(&mut resp.data[..]) {
-        Ok(sig) => mldsa::sign(&seed, message, &rnd, sig).is_ok(),
-        Err(_) => false,
-    };
-    if signed {
+    if resp.data.resize(set.sig_len(), 0).is_ok()
+        && mldsa::sign(set, &seed, message, &rnd, &mut resp.data).is_ok()
+    {
         resp
     } else {
         ApduResponse::err(SW_CONDITIONS_NOT_SATISFIED)
+    }
+}
+
+/// DECIPHER with P2 = `DA` or `DB`: the data is an ML-KEM ciphertext, the
+/// answer its 32-byte shared secret.  A ciphertext that was not made for
+/// this key gives an unrelated secret, not an error (FIPS 203).  The caller
+/// checked the PIN.
+#[inline(never)]
+pub(crate) fn decapsulate(
+    state: &ScHsmState,
+    store: &mut dyn KeyStore,
+    set: mlkem::Set,
+    key_ref: u8,
+    ct: &[u8],
+) -> ApduResponse {
+    if ct.len() != set.ct_len() {
+        return ApduResponse::err(SW_WRONG_LENGTH);
+    }
+    let kind = Kind::Kem(set);
+    let seed = match seed_for_use(state, store, key_ref, kind, kind.algo()) {
+        Ok(s) => s,
+        Err(sw) => return ApduResponse::err(sw),
+    };
+    match mlkem::decapsulate(set, &seed, ct) {
+        Ok(secret) => ApduResponse::ok(&secret[..]),
+        Err(_) => ApduResponse::err(SW_CONDITIONS_NOT_SATISFIED),
     }
 }
 
@@ -231,10 +303,10 @@ pub(crate) fn handle_extras(
         return ApduResponse::err(SW_SECURITY_STATUS);
     }
     match cmd.p1 {
-        P1_PUBLIC_KEY => match load_seed(state, store, cmd.p2, None) {
-            Ok(seed) => {
+        P1_PUBLIC_KEY => match fetch(state, store, cmd.p2) {
+            Ok((kind, obj)) => {
                 let mut resp = ApduResponse::ok(&[]);
-                if append_public_key(&seed, &mut resp) {
+                if append_public_key(kind, &obj.private_key, &mut resp) {
                     resp
                 } else {
                     ApduResponse::err(SW_CONDITIONS_NOT_SATISFIED)
@@ -245,7 +317,11 @@ pub(crate) fn handle_extras(
         P1_SPLIT_START => split_start(state, cmd),
         P1_SPLIT_ISSUE => split_issue(state, cmd),
         P1_SPLIT_RESTORE => split_restore(state, cmd),
-        P1_RESTORE_KEY if cmd.p2 == 0 => restore_key(state),
+        P1_RESTORE_KEY => match cmd.p2 {
+            0 => restore_key(state, Version::V1),
+            2 => restore_key(state, Version::V2),
+            _ => ApduResponse::err(SW_INCORRECT_P1P2),
+        },
         _ => ApduResponse::err(SW_INCORRECT_P1P2),
     }
 }
@@ -319,9 +395,8 @@ fn split_issue(state: &mut ScHsmState, cmd: &ApduCommand<'_>) -> ApduResponse {
         None => resp.data.extend_from_slice(&share[..]).is_ok(),
         Some((to, print)) => {
             c.holders.push(print).is_ok()
-                && resp.data.resize(share_box::SEALED_LEN, 0).is_ok()
-                && <&mut [u8; share_box::SEALED_LEN]>::try_from(&mut resp.data[..])
-                    .is_ok_and(|out| share_box::seal(&to, &share, &mut FwRng, out).is_ok())
+                && resp.data.resize(to.version().sealed_len(), 0).is_ok()
+                && share_box::seal(&to, &share, &mut FwRng, &mut resp.data).is_ok()
         }
     };
     if !written {
@@ -340,12 +415,12 @@ fn split_issue(state: &mut ScHsmState, cmd: &ApduCommand<'_>) -> ApduResponse {
 
 /// Make the key that shares are sealed for on their way to this device.  A
 /// new one replaces the last, and forgets the shares given so far.
-fn restore_key(state: &mut ScHsmState) -> ApduResponse {
+fn restore_key(state: &mut ScHsmState, version: Version) -> ApduResponse {
     state.clear_dkek_split();
     if !may_set_dkek(state) {
         return ApduResponse::err(SW_CONDITIONS_NOT_SATISFIED);
     }
-    match RestoreKey::new(&mut FwRng) {
+    match RestoreKey::new(version, &mut FwRng) {
         Ok(key) => {
             let resp = ApduResponse::ok(key.public());
             state.restore_key = Some(key);

@@ -255,10 +255,10 @@ pub fn boot(parts: Parts) -> Device {
 
 /// The APDU on its way to thread mode, and the response on its way back.
 static APDU_BOX: Mailbox<4096> = Mailbox::new();
-static RESP_BOX: Mailbox<4098> = Mailbox::new();
+static RESP_BOX: Mailbox<{ pico2hsm_core::apdu::MAX_RESPONSE + 2 }> = Mailbox::new();
 static RESP_READY: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
-type Response = Taken<'static, 4098>;
+type Response = Taken<'static, { pico2hsm_core::apdu::MAX_RESPONSE + 2 }>;
 
 /// Keys wiped per step, so that a large wipe keeps counting as progress.
 const WIPE_STEP_KEYS: usize = 4;
@@ -377,7 +377,7 @@ fn next_apdu(store: &mut BoardKeyStore) -> Taken<'static, 4096> {
 }
 
 /// Write the response; the USB side is told by [`answer`].
-fn fill_response(f: impl FnOnce(&mut Vec<u8, 4098>)) {
+fn fill_response(f: impl FnOnce(&mut pico2hsm_core::apdu::ResponseBytes)) {
     // The USB side drops the previous response before it posts the next
     // command, so this never waits.
     while RESP_BOX.is_full() {

@@ -4,7 +4,7 @@ The firmware is a fixed core plus modules. Leave out what you don't need, and a 
 
 | Module | What it adds | Program size |
 | --- | --- | --- |
-| `mldsa` | ML-DSA-65 keys and split backups. Always in: the firmware checks itself with it, and the secure chip's code uses it | |
+| `mldsa` | ML-DSA and ML-KEM keys and split backups. Always in (ML-KEM alone is 1.4 KB): the firmware checks itself with it, and the secure chip's code uses it | |
 | `rsa` | RSA keys, 2048 to 4096 bits | about 120 KB |
 | `piv` | PIV smart card | about 16 KB |
 | `openpgp` | OpenPGP card with the NIST curves | about 16 KB |
@@ -80,6 +80,6 @@ Every optional module multiplies the number of images, so leave out combinations
 
 `tools/modules.py test` takes every combination and runs the unit tests with each board's settings, then the whole firmware on an emulated Cortex-M33 (the version 5 program with stand-ins for pins and flash controller). `test_modules.py` uses each module that is in and checks that each one that isn't is refused.
 
-Version 3's ready-made images were also started one by one in an RP2350 simulator: each reports its modules, answers or refuses each card, makes a key, signs, and signs again after a restart (`pki-lab/mldsa-firmware/emulator/start.py` on the `main` branch). Version 5's ready-made images have no such simulator, so only the shared program was tested, not its hardware start-up.
+Version 3's ready-made images were also started one by one in an RP2350 simulator: each reports its modules, answers or refuses each card, makes a key, signs, and signs again after a restart (`tests/emulator/start.py`). Version 5's ready-made images have no such simulator, so only the shared program was tested, not its hardware start-up.
 
 No image has run on a real board.

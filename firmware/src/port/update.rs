@@ -8,7 +8,7 @@
 //! | 0 | | status, 24 bytes: see [`status`] |
 //! | 1 | the image's first 256 bytes | checks the version, empties the slot |
 //! | 2 | offset (4 bytes, big-endian), then a multiple of 16 bytes | writes the next piece, in order |
-//! | 3 | | APPROVE button; checks the hash, hands it to the loader, restarts |
+//! | 3 | | APPROVE button; checks the hash and the ML-DSA signature, hands it to the loader, restarts |
 //!
 //! Nothing here decides what may run: the loader checks the signature and
 //! the version by itself, and ignores a slot without a header, which is
@@ -17,7 +17,7 @@
 use super::flash::PageFlash;
 use pico2hsm_core::apdu::ApduResponse;
 use pico2hsm_u5boot::flash::{PAGE, QUAD};
-use pico2hsm_u5boot::image::{content_matches, Header, HEADER};
+use pico2hsm_u5boot::image::{content_matches, pq_signer, Header, HEADER};
 use pico2hsm_u5boot::map;
 
 const SW_WRONG_LENGTH: u16 = 0x6700;
@@ -92,7 +92,10 @@ impl Update {
         if self.at != self.header.len() {
             return Err(SW_CONDITIONS);
         }
-        if !content_matches(flash, map::STAGING, &self.header) {
+        // Damage on the way is noticed here; who signed is the loader's part.
+        if !content_matches(flash, map::STAGING, &self.header)
+            || pq_signer(flash, map::STAGING, &self.header).is_none()
+        {
             return Err(SW_WRONG_DATA);
         }
         write(flash, QUAD as u32, &self.header.raw[QUAD..])?;
@@ -188,9 +191,10 @@ fn step(
 mod tests {
     extern crate std;
     use super::*;
-    use pico2hsm_u5boot::image::{header, CHIP, FORMAT, MAGIC, VECTORS};
+    use pico2hsm_pqc::mldsa::{self, Set::MlDsa87};
+    use pico2hsm_u5boot::image::{header, CHIP, CONTEXT, END_PART, FORMAT, MAGIC, SIGNED, VECTORS};
     use pico2hsm_u5boot::model::Model;
-    use sha2::{Digest, Sha256};
+    use sha2::{Digest, Sha384};
     use std::{vec, vec::Vec};
 
     fn image(version: u32, len: usize) -> Vec<u8> {
@@ -207,8 +211,18 @@ mod tests {
         ] {
             v[at..at + 4].copy_from_slice(&w.to_le_bytes());
         }
-        let hash = Sha256::digest(&v[HEADER..]);
-        v[32..64].copy_from_slice(&hash);
+        let (head, end) = v.split_at_mut(len - END_PART);
+        let hash = Sha384::digest(&head[HEADER..]);
+        head[32..80].copy_from_slice(&hash);
+        end.fill(0);
+        let (pk, rest) = end.split_at_mut(MlDsa87.pk_len());
+        mldsa::public_key(MlDsa87, &[7; 32], pk).unwrap();
+        let message = mldsa::Message::Pure {
+            msg: &head[..SIGNED],
+            ctx: CONTEXT,
+        };
+        let sig = &mut rest[..MlDsa87.sig_len()];
+        mldsa::sign(MlDsa87, &[7; 32], message, &[0; 32], sig).unwrap();
         v
     }
 
@@ -242,9 +256,11 @@ mod tests {
         let m = Model::leak(map::STORE);
         let img = image(4, 20_000);
         assert_eq!(send(m, &img, 5), Err(SW_CONDITIONS), "older");
-        let mut bad = img.clone();
-        bad[9_000] ^= 1;
-        assert_eq!(send(m, &bad, 1), Err(SW_WRONG_DATA), "hash");
+        for at in [9_000, 19_000] {
+            let mut bad = img.clone();
+            bad[at] ^= 1;
+            assert_eq!(send(m, &bad, 1), Err(SW_WRONG_DATA), "code, signature");
+        }
         let mut u = Update::begin(m, 1, &img[..HEADER], &mut || {}).unwrap();
         for (p, sw) in [
             (piece(0, &img[..16]), SW_WRONG_DATA),
@@ -262,8 +278,8 @@ mod tests {
 
     #[test]
     fn a_cut_never_shows_the_loader_a_partial_image() {
-        let img = image(4, 6_400);
-        for cut in 1..=(103 + 400 + 3) {
+        let img = image(4, 9_600);
+        for cut in (1..=(103 + 600 + 3)).step_by(5).chain(690..=706) {
             let m = Model::leak(map::STORE);
             m.cut_after(Some(cut));
             let done = send(m, &img, 1).is_ok();

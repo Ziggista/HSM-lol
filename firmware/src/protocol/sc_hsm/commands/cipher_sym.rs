@@ -95,7 +95,7 @@ pub fn handle(
         _ => return ApduResponse::err(SW_CONDITIONS_NOT_SATISFIED),
     };
 
-    // An EC key and an ML-DSA seed have 32 bytes too.
+    // An EC key and a post-quantum seed can have as many bytes.
     if key_obj.key_type != crate::security::key_management::KeyType::Aes {
         return ApduResponse::err(SW_CONDITIONS_NOT_SATISFIED);
     }

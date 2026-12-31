@@ -12,6 +12,8 @@
 //! | `71`–`75`   | ECDSA, card hashes the input with SHA-1/224/256/384/512  |
 //! | `D5`        | pico2hsm extension: ML-DSA-65, input is the message      |
 //! | `D6`        | pico2hsm extension: ML-DSA-65, input is µ (64 bytes)     |
+//! | `D8`        | pico2hsm extension: ML-DSA-87, input is the message      |
+//! | `D9`        | pico2hsm extension: ML-DSA-87, input is µ (64 bytes)     |
 //! | `13 15 17 19` | pico2hsm extension: ECDSA, input is the hash           |
 //!
 //! The key's usage policy (tag 91 algorithm list, tag 90 use counter) is
@@ -114,7 +116,7 @@ pub(crate) fn compute_signature(
     }
 
     #[cfg(feature = "mldsa")]
-    if matches!(algo, 0xD5 | 0xD6) {
+    if crate::security::pq::signature(algo).is_some() {
         return super::pqc::sign(state, store, key_ref, algo, data);
     }
 

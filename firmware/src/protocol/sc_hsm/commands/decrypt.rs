@@ -14,6 +14,9 @@
 //! - `0x29` — ECDH K-256 (secp256k1)
 //! - `0x80` — ALGO_EC_DH (generic OpenSC code, response prefixed with `0x04`)
 //!
+//! With an ML-KEM key (P2 = `DA` ML-KEM-768, `DB` ML-KEM-1024) the data is
+//! the ciphertext and the response the 32-byte shared secret.
+//!
 //! RSA decryption is not yet implemented (requires an allocator).
 
 use pico2hsm_core::{
@@ -98,6 +101,11 @@ pub(crate) fn decipher(
 
     if data.is_empty() {
         return ApduResponse::err(SW_CONDITIONS_NOT_SATISFIED);
+    }
+
+    #[cfg(feature = "mldsa")]
+    if let Some(crate::security::pq::Kind::Kem(set)) = crate::security::pq::Kind::from_algo(algo) {
+        return super::pqc::decapsulate(state, store, set, key_ref, data);
     }
 
     // ---- RSA decryption (feature-gated) — checked BEFORE EC key lookup ------

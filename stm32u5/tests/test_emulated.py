@@ -14,13 +14,16 @@ import struct
 import pytest
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.asymmetric import ec, mldsa, padding, rsa
+from cryptography.hazmat.primitives.asymmetric import ec, mldsa, mlkem, padding, rsa
 from cryptography.hazmat.primitives.asymmetric.utils import Prehashed
 
 import image
 from device import PIN, SO_PIN, Dead, Device
 
-MLDSA, P256, P384, K256, RSA2048 = 0xD5, 0x13, 0x15, 0x19, 0x05
+MLDSA, P256, P384, K256, RSA2048 = 0xD8, 0x13, 0x15, 0x19, 0x05
+MLDSA65, MLKEM768, MLKEM1024 = 0xD5, 0xDA, 0xDB
+PQ = {MLDSA: (2592, mldsa.MLDSA87PublicKey), MLDSA65: (1952, mldsa.MLDSA65PublicKey),
+      MLKEM768: (1184, mlkem.MLKEM768PublicKey), MLKEM1024: (1568, mlkem.MLKEM1024PublicKey)}
 CURVES = {P256: ec.SECP256R1(), P384: ec.SECP384R1(), K256: ec.SECP256K1()}
 
 
@@ -64,8 +67,9 @@ def find(tlv, tag):
 
 def generate(d, key, algorithm):
     r = d.ok(0x00, 0x46, key, 0, bytes([0x5F, 0x29, 1, algorithm]))
-    if algorithm == MLDSA:
-        return mldsa.MLDSA65PublicKey.from_public_bytes(r[-1952:])
+    if algorithm in PQ:
+        size, kind = PQ[algorithm]
+        return kind.from_public_bytes(r[-size:])
     inner = find(r, b"\x7f\x49")
     if algorithm == RSA2048:
         num = lambda t: int.from_bytes(find(inner, t), "big")
@@ -74,10 +78,14 @@ def generate(d, key, algorithm):
 
 
 def check(d, key, algorithm, public):
-    """Sign something new and check it here."""
+    """Sign something new and check it here, or open a secret made here."""
     message = os.urandom(100)
-    if algorithm == MLDSA:
-        public.verify(d.ok(0x80, 0x68, key, MLDSA, message), message)
+    if algorithm in (MLKEM768, MLKEM1024):
+        secret, ct = public.encapsulate()
+        assert d.ok(0x80, 0x62, key, algorithm, ct) == secret
+        assert d.ok(0x80, 0x62, key, algorithm, bytes([ct[0] ^ 1]) + ct[1:]) != secret
+    elif algorithm in PQ:
+        public.verify(d.ok(0x80, 0x68, key, algorithm, message), message)
     elif algorithm == RSA2048:
         sig = d.ok(0x80, 0x68, key, 0x33, message)
         public.verify(sig, message, padding.PKCS1v15(), hashes.SHA256())
@@ -98,7 +106,7 @@ def clean(d):
 MODULES = os.environ.get("HSM_MODULES", "rsa").split("+")
 
 
-@pytest.mark.parametrize("algorithm", [MLDSA, P256, P384, K256, RSA2048])
+@pytest.mark.parametrize("algorithm", [MLDSA, MLDSA65, MLKEM768, MLKEM1024, P256, P384, K256, RSA2048])
 def test_keys_sign_and_survive_a_restart(algorithm):
     if (algorithm == RSA2048 and "rsa" not in MODULES) or (algorithm == K256 and "approved" in MODULES):
         pytest.skip("not in this build; test_modules.py checks that it is refused")
@@ -107,7 +115,9 @@ def test_keys_sign_and_survive_a_restart(algorithm):
         check(d, 1, algorithm, public)
         d.restart()
         d.select()
-        assert d.send(0x80, 0x68, 1, algorithm, bytes(32))[1] == 0x6982, "no PIN yet"
+        kem = algorithm in (MLKEM768, MLKEM1024)
+        use, data = (0x62, bytes({MLKEM768: 1088}.get(algorithm, 1568))) if kem else (0x68, bytes(32))
+        assert d.send(0x80, use, 1, algorithm, data)[1] == 0x6982, "no PIN yet"
         back(d)
         check(d, 1, algorithm, public)
         clean(d)
@@ -199,19 +209,19 @@ def test_a_power_cut_while_making_a_key_loses_nothing_else(part):
         finished = 0
         for n in range(1 + part, 400, 4):
             d.cut_after(n)
+            new = None
             try:
-                generate(d, 2, P384)
-                finished += 1
+                new = generate(d, 2, P384)
                 d.cut_after(0)
             except Dead:
-                assert finished == 0
-            else:
-                if finished == 2:
-                    break
-            if finished:
+                back(d)
+                check(d, 1, P256, old)
+                if new:  # the cut hit the stock of RSA keys, written in the background
+                    check(d, 2, P384, new)
                 continue
-            back(d)
-            check(d, 1, P256, old)
+            finished += 1
+            if finished == 2:
+                break
         assert finished == 2
         clean(d)
 
@@ -243,19 +253,21 @@ def test_a_key_moves_to_a_second_board_with_two_of_three_shares():
             assert a.send(0x80, 0x54, 0x62, 1)[1] == 0x6985
             return
         shares = [a.ok(0x80, 0x54, 0x62, x) for x in (1, 2, 3)]
-        public = generate(a, 1, MLDSA)
-        blob = a.ok(0x80, 0x72, 1, 0x92)
+        kinds = dict(enumerate(PQ, 1))
+        public = {k: generate(a, k, kind) for k, kind in kinds.items()}
+        blobs = {k: a.ok(0x80, 0x72, k, 0x92) for k in kinds}
         assert b.login(so=True) == 0x9000
         assert b.ok(0x80, 0x54, 0x63, 0, shares[2])[0] == 1
         assert b.ok(0x80, 0x54, 0x63, 0, shares[0])[0] == 0
-        b.ok(0x80, 0x74, 1, 0x93, blob)
-        check(b, 1, MLDSA, public)
+        for k, kind in kinds.items():
+            b.ok(0x80, 0x74, k, 0x93, blobs[k])
+            check(b, k, kind, public[k])
 
 
 # ─── Firmware updates ────────────────────────────────────────────────────────
 
 
-def some_image(security, key, size=20_000):
+def some_image(security, key, size=20_000 - image.END_PART):
     flat = bytearray(os.urandom(size))
     return image.seal(flat, key, security, 0x020300)
 
@@ -263,10 +275,10 @@ def some_image(security, key, size=20_000):
 @pytest.fixture(scope="module")
 def keys():
     """The test key, whose private half is not in the repository."""
-    path = os.environ.get("U5_BOOT_KEY", "/mnt/project-files/keys-test-only/u5-boot-key0.pem")
-    if not os.path.exists(path):
+    path = os.environ.get("U5_BOOT_KEY", "/mnt/project-files/keys-test-only/u5-boot-key0")
+    if not os.path.exists(path + ".seed"):
         pytest.skip("U5_BOOT_KEY not set")
-    return image.load_key(path), ec.generate_private_key(ec.SECP256R1())
+    return image.load_key(path), (ec.generate_private_key(ec.SECP256R1()), mldsa.MLDSA87PrivateKey.generate())
 
 
 def update(d, img, dropped=None):
@@ -295,7 +307,8 @@ def test_an_update_is_installed_and_never_undone(keys):
         officer(d)
         assert update(d, some_image(3, good)) == 0x9000 and d.version == 3
         # The loader refuses these by itself, whatever the firmware took in.
-        for img in (some_image(9, foreign), some_image(2, good)):
+        for img in (some_image(9, foreign), some_image(9, (good[0], foreign[1])),
+                    some_image(9, (foreign[0], good[1])), some_image(2, good)):
             officer(d)
             assert update(d, img) == 0x9000 and d.version == 3
         officer(d)
@@ -314,6 +327,9 @@ def test_a_damaged_or_partial_update_is_refused(keys):
         bad = bytearray(img)
         bad[9_000] ^= 1
         assert update(d, bytes(bad)) == 0x6A80, "the hash"
+        bad = bytearray(img)
+        bad[-5_000] ^= 1
+        assert update(d, bytes(bad)) == 0x6A80, "the ML-DSA signature"
         d.restart()
         assert d.version == 0
 

@@ -119,7 +119,7 @@ static APDU_BOX: pico2hsm_firmware::mailbox::Mailbox<4096> =
 /// Core1 → Core0: serialised response bytes (data + SW1 SW2), written in
 /// place by the dispatcher; wiped once core0 has sent them.
 #[cfg(rp)]
-static RESP_BOX: pico2hsm_firmware::mailbox::Mailbox<4098> =
+static RESP_BOX: pico2hsm_firmware::mailbox::Mailbox<{ pico2hsm_core::apdu::MAX_RESPONSE + 2 }> =
     pico2hsm_firmware::mailbox::Mailbox::new();
 /// Core1 → Core0: "`RESP_BOX` is ready" (wakes core0's async receiver).
 /// Uses RP2350 hardware spinlock 30.
@@ -128,7 +128,8 @@ static RESP_READY: Channel<SpinlockRawMutex<30>, (), 1> = Channel::new();
 
 /// A response taken from `RESP_BOX`; wiped and released when dropped.
 #[cfg(rp)]
-type Response = pico2hsm_firmware::mailbox::Taken<'static, 4098>;
+type Response =
+    pico2hsm_firmware::mailbox::Taken<'static, { pico2hsm_core::apdu::MAX_RESPONSE + 2 }>;
 
 /// Core1 → Core0: flash operation requests.
 /// Uses RP2350 hardware spinlock 27.
@@ -991,7 +992,7 @@ fn pool_slice(store_ptr: *mut pico2hsm_firmware::storage::BoardKeyStore) -> bool
 /// previous one before it sends the next APDU, so the wait is only for the
 /// moment core0 takes to drop it.  Core0 isn't told until `post_response`.
 #[cfg(rp)]
-fn fill_response(f: impl FnOnce(&mut heapless::Vec<u8, 4098>)) {
+fn fill_response(f: impl FnOnce(&mut pico2hsm_core::apdu::ResponseBytes)) {
     while RESP_BOX.is_full() {
         core::hint::spin_loop();
     }

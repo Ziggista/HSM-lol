@@ -2,13 +2,16 @@
 """Show the emulated board as a smart card to pcscd.
 
   emulator_bridge.py [--vpcd HOST:PORT] HSMSIM_COMMAND...
+  emulator_bridge.py [--vpcd HOST:PORT] --stm32u5
 
 Starts the emulator (`hsmsim`, pki-lab/mldsa-firmware/emulator), which takes
 `apdu HEX` lines and answers `ok CYCLES HEX`, and passes on what vsmartcard's
-vpcd driver sends.  Every button press is simulated, except while the file
+vpcd driver sends.  With --stm32u5 it is board version 5 in QEMU
+(stm32u5/tests/device.py; build and sign stm32u5/emu first).  Every button press is simulated, except while the file
 named in PICO2HSM_SIM_NOPRESS exists.  For tests only.
 """
 import os
+import pathlib
 import socket
 import subprocess
 import sys
@@ -17,12 +20,42 @@ import time
 ATR = bytes.fromhex("3BFE1800008131FE458031815448534D31738021408107FA")
 
 
+class Hsmsim:
+    def __init__(self, command):
+        self.p = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        print(self.p.stdout.readline().strip(), flush=True)
+
+    def say(self, line):
+        self.p.stdin.write(line + "\n")
+        self.p.stdin.flush()
+        return self.p.stdout.readline().split()
+
+    def button(self, pressing):
+        self.say(f"button {'on' if pressing else 'off'}")
+
+    def apdu(self, command):
+        line = self.say(f"apdu {command.hex()}")
+        if line[:1] != ["ok"]:
+            raise SystemExit(f"emulator: {line}")
+        return bytes.fromhex(line[2])
+
+
+class Stm32u5:
+    def __init__(self):
+        sys.path.insert(0, str(pathlib.Path(__file__).parents[2] / "stm32u5/tests"))
+        from device import Device
+        self.d = Device()
+        self.button = self.d.button
+
+    def apdu(self, command):
+        return self.d.ask(b"A", command, 120)
+
+
 def main():
     args, where = sys.argv[1:], "127.0.0.1:35963"
     if args[:1] == ["--vpcd"]:
         where, args = args[1], args[2:]
-    sim = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
-    print(sim.stdout.readline().strip(), flush=True)
+    sim = Stm32u5() if args == ["--stm32u5"] else Hsmsim(args)
     host, port = where.rsplit(":", 1)
     s = socket.create_connection((host, int(port)))
     f = s.makefile("rb")
@@ -34,16 +67,8 @@ def main():
             continue  # power off, power on, reset: the emulated board stays on
         else:
             start = time.time()
-            nobody = os.path.exists(os.environ.get("PICO2HSM_SIM_NOPRESS", ""))
-            sim.stdin.write(f"button {'off' if nobody else 'on'}\n")
-            sim.stdin.flush()
-            sim.stdout.readline()
-            sim.stdin.write(f"apdu {m.hex()}\n")
-            sim.stdin.flush()
-            line = sim.stdout.readline().split()
-            if line[:1] != ["ok"]:
-                raise SystemExit(f"emulator: {line}")
-            out = bytes.fromhex(line[2])
+            sim.button(not os.path.exists(os.environ.get("PICO2HSM_SIM_NOPRESS", "")))
+            out = sim.apdu(m)
             # Never the data: it can hold a PIN.
             print(f"{m[:4].hex()} {len(m)} bytes: {out[-2:].hex()}, {len(out) - 2} bytes, "
                   f"{time.time() - start:.1f} s", flush=True)

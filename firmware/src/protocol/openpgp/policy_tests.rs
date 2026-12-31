@@ -5,7 +5,7 @@ use super::*;
 use crate::protocol::sc_hsm::policy_tests::BlobStore;
 use pico2hsm_core::apdu::SW_OK;
 
-type Out = (u16, heapless::Vec<u8, 4098>);
+type Out = (u16, pico2hsm_core::apdu::ResponseBytes);
 
 fn send(pgp: &mut OpenPgp, store: &mut BlobStore, a: &[u8]) -> Out {
     let mut r = pgp.process_apdu_with_store(a, store);

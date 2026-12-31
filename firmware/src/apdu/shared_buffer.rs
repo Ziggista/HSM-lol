@@ -25,7 +25,7 @@ pub enum SharedBufState {
 /// dispatch, and serves chunks from here.
 pub struct SharedResponseBuffer {
     /// Raw overflow data.
-    pub data: [u8; 4096],
+    pub data: [u8; pico2hsm_core::apdu::MAX_RESPONSE],
     /// Number of valid bytes in `data`.
     pub len: usize,
     /// Byte offset for the next GET RESPONSE chunk.
@@ -38,7 +38,7 @@ impl SharedResponseBuffer {
     /// Create a new empty buffer.
     pub const fn new() -> Self {
         SharedResponseBuffer {
-            data: [0u8; 4096],
+            data: [0u8; pico2hsm_core::apdu::MAX_RESPONSE],
             len: 0,
             offset: 0,
             state: SharedBufState::Empty,
@@ -59,7 +59,7 @@ impl SharedResponseBuffer {
     /// `data` is the overflow portion (bytes beyond the first Le chunk).
     /// Sets state to `PendingResponse` with offset=0.
     pub fn store_response(&mut self, data: &[u8]) {
-        let n = data.len().min(4096);
+        let n = data.len().min(self.data.len());
         self.data[..n].copy_from_slice(&data[..n]);
         self.len = n;
         self.offset = 0;

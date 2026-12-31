@@ -55,8 +55,8 @@ pub fn handle(
         _ => return ApduResponse::err(SW_CONDITIONS_NOT_SATISFIED),
     };
 
-    // An ML-DSA key signs, and nothing else.
-    if key_obj.key_type == crate::security::key_management::KeyType::MlDsa {
+    // A post-quantum key does what it is made for, and nothing else.
+    if key_obj.key_type.is_post_quantum() {
         return ApduResponse::err(SW_CONDITIONS_NOT_SATISFIED);
     }
 
@@ -235,13 +235,15 @@ mod tests {
     }
 
     #[test]
-    fn an_ml_dsa_key_only_signs() {
+    fn post_quantum_keys_derive_nothing() {
         let (mut state, mut store) = make_state_and_store_with_sym_key(1);
-        store.obj.as_mut().unwrap().key_type = KmType::MlDsa;
-        let raw = derive_apdu(b"info");
-        let cmd = pico2hsm_core::apdu::ApduCommand::parse(&raw).unwrap();
-        let resp = handle(&mut state, &mut store, &cmd);
-        assert_eq!(resp.sw, SW_CONDITIONS_NOT_SATISFIED);
+        for kind in [KmType::MlDsa, KmType::MlKem] {
+            store.obj.as_mut().unwrap().key_type = kind;
+            let raw = derive_apdu(b"info");
+            let cmd = pico2hsm_core::apdu::ApduCommand::parse(&raw).unwrap();
+            let resp = handle(&mut state, &mut store, &cmd);
+            assert_eq!(resp.sw, SW_CONDITIONS_NOT_SATISFIED);
+        }
     }
 
     #[test]

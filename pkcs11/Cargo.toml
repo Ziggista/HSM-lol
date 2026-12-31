@@ -2,11 +2,11 @@
 # standard library and its own Cargo.lock.
 [package]
 name = "pico2hsm-pkcs11"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 rust-version = "1.77"
 license = "MIT"
-description = "PKCS#11 3.2 module for the ML-DSA-65 keys of a pico2hsm"
+description = "PKCS#11 3.2 module for the ML-DSA and ML-KEM keys of a pico2hsm"
 
 [lib]
 name = "pico2hsm_pkcs11"
@@ -18,6 +18,8 @@ pcsc = "2.9"
 pico2hsm-pqc = { path = "../pqc" }
 sha2 = "0.10"
 sha3 = "0.10"
+zeroize = "1.8"
+getrandom = "0.3"
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "warn"

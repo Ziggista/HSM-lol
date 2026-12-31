@@ -21,7 +21,7 @@ and OUT/index.json, which the web picker (picker/) reads.  Two kinds:
 `build` needs a clean checkout, `cryptography` 46+, arm-none-eabi-gcc, picotool
 (--picotool, PICOTOOL or the PATH; no signing needed) and two test keys that
 are kept out of git: HSM_RELEASE_SEED (32 bytes, signs the self-check) and
-HSM_U5_TEST_KEY (P-256, for version 5's bench images).
+HSM_U5_TEST_KEY (NAME of NAME.pem and NAME.seed, for version 5's bench images).
 
 The list itself is firmware/modules.toml; docs/MODULES.md explains it.
 """
