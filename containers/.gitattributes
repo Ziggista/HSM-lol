@@ -1,0 +1,3 @@
+# Linux reads these inside the image, so Windows must not change their line ends.
+* text eol=lf
+*.bin binary

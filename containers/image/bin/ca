@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+"""The CA in this container.  Root is key 1, the issuing CA is key 2 (ML-DSA-65).
+
+  ca sign [--purpose server] [--days 90]  < web.csr  > web.pem     certificate, then the issuing CA's
+  ca sign-ca [--days 1825]                < sub.csr  > sub.pem     another CA, signed by the root
+  ca revoke                               < web.pem                and publish a new revocation list
+  ca crl                                                           renew both lists (they last 30 days)
+  ca list
+  ca root                                                          print the root certificate
+"""
+import argparse
+import datetime as dt
+import fcntl
+import os
+import pathlib
+import subprocess
+import sys
+import tempfile
+
+from cryptography import x509
+from cryptography.hazmat.primitives.serialization import Encoding
+
+CA, PUBLIC = pathlib.Path("/state/ca"), pathlib.Path("/public")
+KEYS = {"root": 1, "issuing": 2}
+NAME, URL = os.environ.get("CA_NAME") or "Lab", (os.environ.get("CA_URL") or "").rstrip("/")
+
+
+def read_pem(load, what):
+    data = sys.stdin.buffer.read()
+    try:
+        load(data)
+    except ValueError:
+        sys.exit(f"give {what} in PEM form on standard input")
+    return data
+
+
+def tool(command, key, out, *args):
+    """One mldsa-ca.py command.  `out` appears whole or not at all."""
+    with tempfile.TemporaryDirectory(dir=CA) as d:
+        new = pathlib.Path(d, "out")
+        flag = "--pub" if command == "keygen" else "--out"
+        r = subprocess.run(["hsm-tool", command, "--key", str(key), flag, new, *map(str, args)],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        if r.returncode:
+            sys.exit(r.stderr.replace("press APPROVE on the device\n", "").strip())
+        os.rename(new, out)
+
+
+def where(signer):
+    if not URL:
+        return []
+    return ["--crl-url", f"{URL}/{signer}.crl", "--issuer-url", f"{URL}/{signer}.cer"]
+
+
+def publish():
+    def put(name, data):
+        new = PUBLIC / f".{name}"
+        new.write_bytes(data)
+        new.chmod(0o644)
+        new.rename(PUBLIC / name)
+    for ca in KEYS:
+        cert = x509.load_pem_x509_certificate((CA / f"{ca}.pem").read_bytes())
+        put(f"{ca}.cer", cert.public_bytes(Encoding.DER))
+        put(f"{ca}.pem", cert.public_bytes(Encoding.PEM))
+        put(f"{ca}.crl", x509.load_pem_x509_crl((CA / f"{ca}.crl").read_bytes()).public_bytes(Encoding.DER))
+
+
+def crl(ca, *revoke):
+    old = CA / f"{ca}.crl"
+    tool("crl", KEYS[ca], old, "--ca", CA / f"{ca}.pem",
+         *(["--previous", old] if old.exists() else []), *(x for f in revoke for x in ("--revoke", f)))
+
+
+def setup():
+    (CA / "issued").mkdir(parents=True, exist_ok=True)
+    steps = [("root.pub", "keygen", 1, []),
+             ("root.pem", "root", 1, ["--cn", f"{NAME} Root CA"]),
+             ("issuing.pub", "keygen", 2, []),
+             ("issuing.csr", "csr", 2, ["--cn", f"{NAME} Issuing CA"]),
+             ("issuing.pem", "intermediate", 1,
+              ["--ca", CA / "root.pem", "--csr", CA / "issuing.csr", *where("root")])]
+    for name, command, key, args in steps:
+        if not (CA / name).exists():
+            print(f"ca: making {name}", flush=True)
+            tool(command, key, CA / name, *args)
+    for ca in KEYS:
+        if not (CA / f"{ca}.crl").exists():
+            print(f"ca: making {ca}.crl", flush=True)
+            crl(ca)
+    publish()
+
+
+def issue(command, signer, args):
+    with tempfile.TemporaryDirectory(dir=CA) as d:
+        csr, out = pathlib.Path(d, "csr"), pathlib.Path(d, "cert")
+        csr.write_bytes(read_pem(x509.load_pem_x509_csr, "a certificate request"))
+        tool(command, KEYS[signer], out, "--ca", CA / f"{signer}.pem", "--csr", csr, *where(signer), *args)
+        pem = out.read_bytes()
+        serial = x509.load_pem_x509_certificate(pem).serial_number
+        os.rename(out, CA / "issued" / f"{serial:x}.pem")
+    sys.stdout.buffer.write(pem if signer == "root" else pem + (CA / "issuing.pem").read_bytes())
+
+
+def revoke():
+    cert = x509.load_pem_x509_certificate(read_pem(x509.load_pem_x509_certificate, "the certificate"))
+    ours = CA / "issued" / f"{cert.serial_number:x}.pem"
+    if not ours.exists() or x509.load_pem_x509_certificate(ours.read_bytes()) != cert:
+        sys.exit("this CA did not issue that certificate")
+    signer = next(ca for ca in KEYS
+                  if x509.load_pem_x509_certificate((CA / f"{ca}.pem").read_bytes()).subject == cert.issuer)
+    crl(signer, ours)
+    publish()
+    print(f"revoked; {signer}.crl is published")
+
+
+def show():
+    gone = {r.serial_number for ca in KEYS for r in x509.load_pem_x509_crl((CA / f"{ca}.crl").read_bytes())}
+    now = dt.datetime.now(dt.timezone.utc)
+    for f in sorted((CA / "issued").iterdir(), key=os.path.getmtime):
+        c = x509.load_pem_x509_certificate(f.read_bytes())
+        state = "revoked" if c.serial_number in gone else "expired" if c.not_valid_after_utc < now else "valid"
+        print(f"{c.serial_number:x}  {state:7}  until {c.not_valid_after_utc:%Y-%m-%d}  {c.subject.rfc4514_string()}")
+
+
+def main():
+    if os.environ.get("HSM_MODE") != "ca":
+        sys.exit("this container is not in CA mode")
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("sign")
+    p.add_argument("--purpose", action="append")
+    p.add_argument("--days", default="90")
+    p = sub.add_parser("sign-ca")
+    p.add_argument("--days", default="1825")
+    for name in ("setup", "revoke", "crl", "list", "root"):
+        sub.add_parser(name)
+    a = ap.parse_args()
+    CA.mkdir(exist_ok=True)
+    lock = open(CA / ".lock", "w")
+    fcntl.flock(lock, fcntl.LOCK_EX)  # one command at a time
+    if a.cmd == "sign":
+        issue("issue", "issuing", ["--days", a.days, *(x for p in a.purpose or ["server"] for x in ("--purpose", p))])
+    elif a.cmd == "sign-ca":
+        issue("intermediate", "root", ["--days", a.days])
+    elif a.cmd == "crl":
+        for ca in KEYS:
+            crl(ca)
+        publish()
+        print("both lists renewed")
+    elif a.cmd == "root":
+        sys.stdout.write((CA / "root.pem").read_text())
+    else:
+        {"setup": setup, "revoke": revoke, "list": show}[a.cmd]()
+
+
+main()
