@@ -1,0 +1,6 @@
+Designator,Qty,Value,Manufacturer part,JLCPCB part,Package
+"C1,C2,C3,C4",4,100nF,CL05B104KA5NNNC,C1525,C_0402_1005Metric
+C5,1,10uF,CL10A106KP8NNNC,C19702,C_0603_1608Metric
+"R1,R2",2,10k,0402WGF1002TCE,C25744,R_0402_1005Metric
+R3,1,4.7k,0402WGF4701TCE,C25900,R_0402_1005Metric
+J1,1,"2x6 pin header, 2.54 mm, pins down",,,through hole
