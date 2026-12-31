@@ -15,6 +15,8 @@ tools/python/build/
 # Signing keys under any name (primary, backup, per-slot): never commit.
 ec_firmware_signing_key*.pem
 *.pem
+# The build marker (HSM_MARKER_FILE).
+*.marker
 ec_firmware_signing_key*.pub
 tools/m33bench/target/
 /picker/images/
