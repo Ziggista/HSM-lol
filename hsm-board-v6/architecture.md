@@ -6,7 +6,7 @@ Family 6 is ["Large" rev C](../hsm-board-v5c/README.md) with a new main chip, ST
 
 ## Summary
 
-**The board can be built, but don't draw it yet.** One planned part of the design doesn't work today: the chip's own encryption of outside memory freezes the chip in the mode we need.
+**The board can be built, and Ziggista chose on 31 December 2026 to draw it now,** without testing on ST's board first. My advice was to test first, because one planned part of the design doesn't work today: the chip's own encryption of outside memory freezes the chip in the mode we need.
 
 | Question | Answer |
 | --- | --- |
@@ -282,9 +282,11 @@ Worked out from [rev C's prices](../hsm-board-v5c/README.md#price), swapping onl
 
 **One-off: ST's test board is about A$266 with GST, before postage** (STM32H7S78-DK, US$157.31, 361 at Mouser). It costs more than family 6 saves.
 
-## Tests before drawing the board
+## Tests
 
-**Use ST's STM32H7S78-DK.** It has the same family of chip and a memory chip already fitted. The cheaper NUCLEO-H7S3L8 (US$53.01, about A$90) has no memory chip, so it can only do tests 3, 4 and 7.
+**With the board drawn first, these run on our own first boards.** A failure in test 1 then costs a board run, and a failure in tests 3, 4 or 7 costs firmware work. Buying ST's board while ours is being drawn would still give the answers before anything is ordered.
+
+**If a test board is bought, use ST's STM32H7S78-DK.** It has the same family of chip and a memory chip already fitted. The cheaper NUCLEO-H7S3L8 (US$53.01, about A$90) has no memory chip, so it can only do tests 3, 4 and 7.
 
 The DK's chip has two fast ports and a faster, 16-line memory. **So its speeds will flatter ours.** Test 2 has to be slowed to 8 lines at 133 MHz.
 
@@ -299,7 +301,7 @@ The DK's chip has two fast ports and a faster, 16-line memory. **So its speeds w
 | 7 | New loader | Under 48 KB, starts in under 2 s | Shrink it |
 | 8 | Closed and back to Open with the password, on a spare chip | Works twice | Stay in Open, test keys only |
 
-**Test 1 decides whether family 6 goes ahead.** Tests 5 and 6 decide only threshold signing. Do test 8 last, because a mistake can lock the board's chip for good.
+**Test 1 decides whether family 6 works at all.** Tests 5 and 6 decide only threshold signing. Do test 8 last, because a mistake can lock the board's chip for good.
 
 ## Risks
 
@@ -317,11 +319,11 @@ The DK's chip has two fast ports and a faster, 16-line memory. **So its speeds w
 
 | Thread | Can start |
 | --- | --- |
-| Run tests 1 to 8 on ST's board | When the board is bought |
+| Draw the board and get real quotes | **Now.** Ordering still needs Ziggista's go-ahead |
+| Run tests 1 to 8 | On our first boards, or sooner on ST's board if one is bought |
 | Design the storage and counters in the SE052F | Now. Family 5a gains from it too |
 | Software-sealed pages for threshold signing, on a PC first | Now |
-| Port the loader and chip drivers | After test 1 |
-| Draw the board and get real quotes | **After tests 1 to 4** |
+| Port the loader and chip drivers | Now, but it can't be proven until a board exists |
 
 ## Sources
 
