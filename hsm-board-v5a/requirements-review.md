@@ -26,7 +26,7 @@ The largest piece of new work is firmware. Today a PC program builds the certifi
 | Basic screen | Yes | A 2.4 to 2.8 inch colour screen on the box. No HDMI: an outside monitor is one more thing to trust |
 | Simple two-character commands | Yes | [Draft list](#commands) |
 | RJ45 serial, Cisco pinout, low profile | Yes | A sunk jack, wired like a Cisco console port. [Details](#serial) |
-| Or USB-C to serial | Do both | A USB-to-serial chip costs about US$2 and gets its own line to the front desk chip |
+| Or USB-C to serial | Do both | The PC's USB-C cable also shows up as a serial port. That is done in software, with no extra chip or socket |
 | Sub CA export and import by serial and print | Yes, with limits | [Details](#sub-ca-on-paper) |
 | 4 for you, 4 for someone else | Yes | Order 10 bare boards and have 8 assembled. Bring up one or two before locking any |
 
@@ -36,7 +36,7 @@ The largest piece of new work is firmware. Today a PC program builds the certifi
 flowchart LR
   PC[PC, USB-C] --- F
   KB[Keyboard, USB-C] --- F
-  SER[RJ45 and USB-C serial, printer] --- F
+  SER[RJ45 serial, printer] --- F
   F[Front desk<br/>ESP32-P4] --- V[Vault<br/>STM32U5A5]
   F --- X[(64 MB flash)]
   V -. checks at power-on .-> X
@@ -93,6 +93,22 @@ This is Ziggista's idea: one chip with four times the room, with the data split 
 The chip is a 64 MB Winbond W25Q512JV: 3,885 in stock at JLCPCB, US$8.30. 64 MB is also the most the front desk chip supports.
 
 **What it can't fix is the whole chip dying,** or the box being lost. One chip has one power pin and one controller. Two chips would cover the first case. Backups outside the box are still needed for both, and the CA keys still need their backup shares.
+
+### Parts removed, and parts kept
+
+Ziggista asked to drop parts where software can do the job properly.
+
+| Part | Decision | Why |
+| --- | --- | --- |
+| USB keyboard chip (MAX3421E) | **Removed** | The front desk chip has a second USB port |
+| USB-to-serial chip (CP2102N) and its socket | **Removed** | The PC cable can carry the smart card and a serial port together |
+| Boot ROM chip | **Never added** | The start-up code inside each chip does this |
+| TPM | **Never added** | The vault checks the flash itself |
+| Second and third flash chips | **Never added** | One chip repairs itself in software |
+| SE052F security chip | Kept | It counts wrong PINs in certified hardware. Doing that only in our own untested firmware would be a step down |
+| RS-232 level chip (MAX3232) | Kept | A real console port needs higher voltages than software can make |
+| PIN keys and APPROVE | Kept | Touch pads drawn on the board could replace them, but a real press is harder to trigger by accident |
+| Front desk chip | Kept | Putting USB back on the vault would remove a chip, but it would also remove the big flash and put USB next to the keys |
 
 ### Weak points
 
@@ -158,7 +174,7 @@ The jack copies [Cisco's console pinout](https://www.cisco.com/c/en/us/support/d
 - **Low profile:** I read "Lenovo low profile" as the slim jack used in thin laptops. A [sunk jack](https://www.link-pp.com/products/4383.html) stands 8.5 mm above the board and sits in a cut-out. JLCPCB lists some but had none in stock, so plan to buy these separately and solder them by hand.
 - **Signal levels:** real RS-232, through a MAX3232 (US$1.11, 23,507 in stock at JLCPCB).
 - **Label it CONSOLE** and add surge protection. Someone will plug it into a network switch.
-- **USB-C to serial:** a CP2102N (US$1.78, 66,622 in stock at JLCPCB).
+- **USB-C to serial:** built into the PC's USB-C port in software. The RJ45 port still works if USB doesn't.
 - **What the serial port may do:** show status, take in requests and certificates, and send out certificates and logs. Approving anything still happens on the box.
 
 ## Sub CA on paper
@@ -203,7 +219,7 @@ Over serial, only `HE`, `ST`, `LK`, `LG`, `XC` and sending in a request or certi
 
 | Part | New work |
 | --- | --- |
-| Board | Version 5's vault circuit, plus the front desk chip, 64 MB flash, two more USB-C sockets, both serial paths, keypad and larger screen. About 100 × 80 mm, 4 layers |
+| Board | Version 5's vault circuit, plus the front desk chip, 64 MB flash, one more USB-C socket, both serial paths, keypad and larger screen. About 100 × 80 mm, 4 layers |
 | Pins | The vault gives up USB and serial and gains the link, screen and keypad. The pin map still has to be drawn up and checked |
 | Vault firmware | Link to the front desk, flash check, screen and keypad |
 | Front desk firmware | All new: self-repairing storage, USB, keyboard, commands, serial and building certificates |
@@ -224,11 +240,11 @@ Estimates in Australian dollars, before shipping, GST and cases. The board isn't
 | Front desk chips (9 at 8.39) | 75 | 75 |
 | 64 MB flash (9 at 8.30) and parts around the front desk chip (estimate) | 95 | 95 |
 | SE052F security chips (9) | 69 | 69 |
-| Other parts, sockets, keypad (estimate) | 131 | 131 |
+| Other parts, sockets, keypad (estimate) | 109 | 109 |
 | Screens (9, estimate) | 90 | 90 |
-| **Total, US$** | **765** | **861** |
-| **Total, A$** | **about 1,180** | **about 1,325** |
-| **Each, A$** | **about 145** | **about 165** |
+| **Total, US$** | **743** | **839** |
+| **Total, A$** | **about 1,145** | **about 1,290** |
+| **Each, A$** | **about 145** | **about 160** |
 
 - Board prices and PCBWay's assembly price are from both makers' own calculators today. JLCPCB's assembly is worked out from its [published fees](https://jlcpcb.com/help/article/pcb-assembly-price) for its Economic service. If the board needs its Standard service, add about US$75.
 - PCBWay's parts prices are my estimate. It quotes parts only after files are uploaded.
