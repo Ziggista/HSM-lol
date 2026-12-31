@@ -26,7 +26,7 @@ part('J4','Connector:USB_C_Receptacle_USB2.0_14P','TYPE-C-31-M-12','Connector_US
 part('U11','HSM:USBLC6-2SC6','USBLC6-2SC6','Package_TO_SOT_SMD:SOT-23-6','USBLC6-2SC6','C7519',12.4,19.0,0,{1:'SER_DP',2:G,3:'SER_DM',4:'SER_DM',5:'VBUS_SER',6:'SER_DP'})
 r('R81','5.1k',11.0,15.4,0,'SER_CC1',G); r('R82','5.1k',11.0,22.7,0,'SER_CC2',G)
 part('U8','HSM5A:CH340C','CH340C','Package_SO:SOIC-16_3.9x9.9mm_P1.27mm','CH340C','C84681',22.4,18.0,90,{1:G,2:'CH_TX',3:'CH_RX',4:V,5:'SER_DP',6:'SER_DM',16:V})
-r('R83','1k',29.6,15.0,90,'CH_TX','SER_RX'); r('R84','1k',30.8,15.0,90,'SER_TX','CH_RX'); c('C81','100nF',16.2,22.6,90,V); c('C82','100nF',22.0,13.4,0,V)
+r('R83','1k',29.6,15.0,90,'CH_TX','SER_RX'); r('R84','1k',30.8,15.0,90,'SER_TX','CH_RX'); c('C81','100nF',16.2,22.6,90,V); c('C82','100nF',15.7,15.0,90,V)
 # clock and coin cell. Two plain double diodes, one half of each used, feed the battery pin from 3.3 V or the cell, whichever is higher, and never charge the cell. R47 limits the current if D9 fails
 c6=P['C6']; P['C6']=(*c6[:8],{'1':'VBAT','2':G},c6[9])
 part('BT1','Device:Battery_Cell','CR2032','Battery:BatteryHolder_Keystone_3034_1x20mm','','',17.6,36.6,0,{1:'BATT',2:G},False)
@@ -37,9 +37,9 @@ def c20(ref,x,y,a): part(ref,'Device:C','20pF',C0,'0402CG200J500NT','C1554',x,y,
 c20('C47',44.9,41.35,'LSE_OUT'); c20('C48',50.1,39.4,'LSE_IN')
 # NXP W72 signing chip. JP5 is open when the board arrives, so the 3.3 V rail can be measured before this chip gets any power. Leave U10 off for a box without it
 WV='W72_3V3'; WX,WY=56.0,7.6
-part('U10','HSM:MCXW727','MCXW727AMFTBT','hsm:NXP_SOT619-17_HVQFN48','MCXW727AMFTBT','C49310187',WX,WY,0,{**{k:WV for k in(4,6,15,21,29,34)},1:'W_MISO',46:'W_CS',48:'W_SCK',47:'W_MOSI',10:'W_BOOT',43:'W_IRQ',23:'W_RST',8:'W_DIO',9:'W_CLK',24:'W_NMI',16:'W_CORE',41:'W_CORE',22:'W_SYS',19:G,49:G})
+part('U10','HSM:MCXW727','MCXW727AMFTBT','hsm:NXP_SOT619-17_HVQFN48','MCXW727AMFTBT','C49310187',WX,WY,0,{32:'W_XA',33:'W_XB',**{k:WV for k in(4,6,15,21,29,34)},1:'W_MISO',46:'W_CS',48:'W_SCK',47:'W_MOSI',10:'W_BOOT',43:'W_IRQ',23:'W_RST',8:'W_DIO',9:'W_CLK',24:'W_NMI',16:'W_CORE',41:'W_CORE',22:'W_SYS',19:G,49:G})
 w=lambda ref,val,dx,dy,rot,n: c(ref,val,round(WX+dx,2),round(WY+dy,2),rot,n)
-w('C20','100nF',-7.1,2.1,180,WV); w('C21','100nF',-7.1,.3,180,WV); w('C22','4.7uF',-1.9,-6.1,270,WV); w('C23','1uF',2.9,-6.1,270,WV); w('C24','100nF',7.5,-1.3,0,WV); w('C25','100nF',7.5,1.1,0,WV)
+w('C20','100nF',-7.1,2.1,180,WV); w('C21','100nF',-7.1,.3,180,WV); w('C22','4.7uF',-1.9,-6.1,270,WV); w('C23','1uF',2.9,-6.1,270,WV); w('C24','100nF',7.5,-1.3,0,WV); w('C25','100nF',7.5,3.9,0,WV)
 w('C26','4.7uF',-.5,-6.1,270,'W_CORE'); w('C27','1uF',.9,6.1,90,'W_CORE'); w('C28','100nF',-.5,6.1,90,'W_CORE'); w('C29','4.7uF',4.4,-6.1,270,'W_SYS')
 c('C30','10uF',67.0,12.6,0,WV); c('C31','100nF',67.2,6.0,0,'W_RST')
 r('R91','10k',67.2,1.6,0,WV,'W_NMI'); r('R92','4.7k',44.5,5.1,0,'W_BOOT',G); r('R93','10k',63.5,13.2,0,WV,'W_IRQ'); r('R94','10k',44.5,10.4,0,WV,'W_CS'); r('R95','10k',67.2,4.2,0,WV,'W_RST')
@@ -48,14 +48,28 @@ part('JP5','Jumper:SolderJumper_2_Open','W72 POWER',JO,'','',67.2,9.6,180,{1:V,2
 part('J8','Connector:Conn_01x05_Pin','W72 DEBUG','Connector_PinHeader_2.54mm:PinHeader_1x05_P2.54mm_Vertical','','',75.6,13.8,0,{1:WV,2:'W_DIO',3:'W_CLK',4:'W_RST',5:G},False)
 # measuring holes for a logic analyser, on the W72's and SE052F's wires
 part('J9','Connector:Conn_01x06_Pin','W72 WIRES','Connector_PinHeader_2.54mm:PinHeader_1x06_P2.54mm_Vertical','','',33.4,12.85,90,{1:'W_CS',2:'W_SCK',3:'W_MISO',4:'W_MOSI',5:'W_IRQ',6:G},False)
-part('J10','Connector:Conn_01x03_Pin','SE052F WIRES','Connector_PinHeader_2.54mm:PinHeader_1x03_P2.54mm_Vertical','','',57.4,16.9,90,{1:'SE_SDA',2:'SE_SCL',3:G},False)
+part('J10','Connector:Conn_01x05_Pin','SE052F WIRES','Connector_PinHeader_2.54mm:PinHeader_1x05_P2.54mm_Vertical','','',53.25,16.5,90,{1:V,2:'SE_SDA',3:'SE_SCL',4:G,5:'SPARE'},False)
 def tp(ref,name,x,y,n): part(ref,'HSM:TESTPAD',name,TP,'','',x,y,0,{1:n},False)
 tp('TP3','W72 1.8V',72.3,12.2,'W_SYS'); tp('TP4','W72 1.1V',72.3,9.3,'W_CORE'); tp('TP5','3.3V',80.6,13.4,V); tp('TP6','GND',80.6,10.2,G)
-tp('TP1','CASE SWITCH',5.2,10.0,'CASE'); tp('TP2','CASE GND',7.74,10.0,G)
+part('J11','Connector:Conn_01x02_Pin','CASE SWITCH','Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical','','',54.4,45.9,90,{1:'CASE',2:G},False)
+# empty place for the W72's 32 MHz crystal, in case its security part turns out to need one. The W72 has its own load capacitors
+part('Y3','Device:Crystal_GND24','32MHz, leave off','Crystal:Crystal_SMD_3225-4Pin_3.2x2.5mm','','',63.2,9.0,0,{1:'W_XA',2:G,3:'W_XB',4:G},False)
 # keys, on their own board. Each BAV99 splits one column pin into two lines, so 3 column pins and 4 row pins read up to 24 keys. A lines: column low, read rows. B lines: row low, read columns
-for i in(1,2,3): dd(f'D{4+i}',9.4+5.6*i,8.6,270,{1:f'K{i}A',2:f'K{i}B',3:f'COL{i}'} if i<3 else {1:'K3A',3:'COL3'})
-KEYPINS={1:G,2:'K1A',3:'K1B',4:'K2A',5:'K2B',6:'K3A',7:'ROW1',8:'ROW2',9:'ROW3',10:'ROW4',11:'BTN_OK',12:G}
+for i in(1,2,3): dd(f'D{4+i}',16.0+3.8*i,23.75,270,{1:f'K{i}A',2:f'K{i}B',3:f'COL{i}'} if i<3 else {1:'K3A',3:'COL3'})
+KEYPINS={1:G,2:'K1A',3:'K1B',4:'K2A',5:'K2B',6:'K3A',7:'KROW1',8:'KROW2',9:'KROW3',10:'KROW4',11:'KBTN_OK',12:G}
 part('J7','Connector_Generic:Conn_01x12','KEYS','Connector_PinHeader_2.54mm:PinHeader_1x12_P2.54mm_Vertical','','',9.0,2.6,90,KEYPINS,False)
+# DIP switch. 1 to 5 cut the key board's rows and OK off from the main chip; 6 to 8 are spare settings, read through U12. SW2 is APPROVE on this board and works with the keys off
+part('SW4','Switch:SW_DIP_x08','1-5 KEYS, 6-8 SET','Button_Switch_SMD:SW_DIP_SPSTx08_Slide_KingTek_DSHP08TS_W7.62mm_P1.27mm','DSHP08TSGET','C40738',22.6,9.2,90,{1:'KROW1',2:'KROW2',3:'KROW3',4:'KROW4',5:'KBTN_OK',6:G,7:G,8:G,9:'SET3',10:'SET2',11:'SET1',12:'BTN_OK',13:'ROW4',14:'ROW3',15:'ROW2',16:'ROW1'})
+part('SW2','Switch:SW_Push','APPROVE','Button_Switch_SMD:SW_Push_1P1T_XKB_TS-1187A','TS-1187A-B-A-B','C318884',12.6,9.2,0,{1:'BTN_OK',2:G})
+part('SW3','Switch:SW_Push','RESET','Button_Switch_SMD:SW_Push_1P1T_XKB_TS-1187A','TS-1187A-B-A-B','C318884',4.75,9.2,0,{1:'NRST',2:G})
+# debug lights, on an expander on the screen's I2C wires, address 0x20. Its pin 16 goes to the SE052F row for a later chip, and pin 20 is grounded to mark this board, rev C, for the firmware. The main chip has no free pins. The chip has pull-ups on its inputs, so the settings need none
+part('U12','Interface_Expansion:PCA9555PW','TCA9555PWR','Package_SO:TSSOP-24_4.4x7.8mm_P0.65mm','TCA9555PWR','C465732',36.6,19.3,90,{2:G,3:G,21:G,12:G,24:V,22:'SCR_SCL',23:'SCR_SDA',**{4+i:f'L{i}' for i in range(8)},13:'SET1',14:'SET2',15:'SET3',16:'SPARE',20:G})
+c('C83','100nF',30.9,21.6,90,V)
+for i in range(8):
+    x=round(30.6+1.6*i,2); part(f'D{11+i}','Device:LED','RED',LD,'KT-0603R','C2286',x,9.3,90,{1:f'LK{i}',2:V}); r(f'R{101+i}','1k',x,6.55,90,f'L{i}',f'LK{i}')
+# two lights that need no firmware: 3.3 V, and the W72's supply behind JP5
+part('D19','Device:LED','GREEN',LD,'KT-0603G','C12624',71.8,6.1,0,{1:G,2:'LW'}); r('R109','1k',71.8,4.8,0,WV,'LW')
+part('D20','Device:LED','GREEN',LD,'KT-0603G','C12624',71.8,3.4,0,{1:G,2:'LP'}); r('R110','1k',71.8,2.1,0,V,'LP')
 # screen, plugged in above the coin cell and the backup chips. JP1 and JP2 set which of its first two pins is ground
 part('J3','Connector:Conn_01x04_Pin','SCREEN','Connector_PinSocket_2.54mm:PinSocket_1x04_P2.54mm_Vertical','','',31.2,45.9,90,{1:'SCR_P1',2:'SCR_P2',3:'SCR_SCL',4:'SCR_SDA'},False)
 JP='Jumper:SolderJumper-3_P1.3mm_Bridged12_RoundedPad1.0x1.5mm'

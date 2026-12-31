@@ -15,6 +15,7 @@ The pictures are drawings, not photos. [All views](renders/).
 - **The W72 is soldered straight on the main board.** There is one, fitted by the factory. There is no daughter board, slot or room for a second one.
 - **Keycaps and case are yours to 3D print.** Standard MX caps fit too.
 - The two lights are now small parts fitted by the factory.
+- **Switches, buttons and debug lights** were added on 31 December. See [below](#switches-buttons-and-debug-lights).
 
 The main chip, 64 MB flash, both backup chips, SE052F, clock, coin cell and both USB-C ports are unchanged.
 
@@ -22,11 +23,13 @@ The main chip, 64 MB flash, both backup chips, SE052F, clock, coin cell and both
 
 | 5 boxes, with GST and spares, without case or keycaps | Total A$ | A$ a box |
 | --- | --- | --- |
-| **JLCPCB, all chips fitted, W72 included** | **748** | **150** |
-| PCBWay, all chips fitted, W72 included (estimate) | 925 | 185 |
+| **JLCPCB, all chips fitted, W72 included** | **773** | **155** |
+| PCBWay, the same (estimate, before the switches and lights) | 925 | 185 |
 | Rev B at JLCPCB, for comparison, with a W72 board and bought keycaps | 880 | 176 |
 
-**JLCPCB is about A$177 cheaper for 5 boxes,** A$35 a box. The W72 is about A$18 of each box.
+**JLCPCB is about A$150 cheaper for 5 boxes,** A$30 a box, before PCBWay's price for the switches and lights. The W72 is about A$18 of each box.
+
+The switches, buttons and lights add about A$5 a box at JLCPCB: about US$8 of parts, US$6.18 in fees for two new kinds of part, and US$1 for soldering, for all 5. These come from its live part prices, not a new quote.
 
 Putting the keys on the same board would save about A$3 a box more, but the board would be bigger and a mistake would cost the whole box.
 
@@ -34,13 +37,13 @@ Putting the keys on the same board would save about A$3 a box more, but the boar
 | --- | --- | --- |
 | Main boards, 4 layers, gold finish | 25.10 | 62.04 |
 | Key boards, 2 layers, plain solder finish | 2.00 | 5.00 |
-| Fitting the parts, with fees | 46.92 | 89.26 |
+| Fitting the parts, with fees | 54.10 | 89.26 |
 | Main chips | 94.02 (7, Avnet) | 117 (6, Mouser's price) |
 | SE052F security chips | 39.92 (its own pre-order) | 39.92 (assumed the same) |
 | W72 chips, 6 at DigiKey's 8.11 | 48.66 | 48.66 |
 | Fitting the W72 (estimate) | 3.60 | 3 |
-| All other fitted parts | 66.87 | 66.87 (assumed the same) |
-| **Total, before shipping and GST** | **327** | **432** |
+| All other fitted parts | 74.87 | 66.87 (before the switches and lights) |
+| **Total, before shipping and GST** | **342** | **432** |
 
 The rest, in A$ and the same for both: shipping 63, screens 58, switches 33, and 40 for pins, sockets, coin cells, spacers and postage. US$1 is taken as A$1.54.
 
@@ -48,16 +51,16 @@ The rest, in A$ and the same for both: shipping 63, screens 58, switches 33, and
 
 | A$ with GST | Total | Each |
 | --- | --- | --- |
-| 5 main boards, W72 fitted, with sockets, coin cells and all shipping | 654 | 131 |
+| 5 main boards, W72 fitted, with sockets, coin cells and all shipping | 679 | 136 |
 | 2 key boards with switches (the 5-board minimum leaves 3 bare spares) | 18 | 9 |
 | 2 screens | 22 | 11 |
-| **Total** | **694** | |
+| **Total** | **719** | |
 
-A full box is A$151 and a main board alone is A$131. A main board without keys needs a button between `OK` and `GND` for APPROVE.
+A full box is A$156 and a main board alone is A$136. A main board without keys uses its own `APPROVE` button.
 
 **How firm this is**
 
-- The files were uploaded to JLCPCB's quote page with an account signed in. It showed US$132.71 for 5 fitted main boards and US$2.00 for 5 key boards. The main chip, SE052F and W72 aren't in that figure. JLCPCB can't quote the first two until they are bought, and the W72 was added to the parts list afterwards. I added their prices and a US$3.09 fee each.
+- The files were uploaded to JLCPCB's quote page with an account signed in. It showed US$132.71 for 5 fitted main boards and US$2.00 for 5 key boards. The main chip, SE052F, W72, and the later switches and lights aren't in that figure. JLCPCB can't quote the first two until they are bought, and the W72 was added to the parts list afterwards. I added their prices and a US$3.09 fee each.
 - JLCPCB had only 3 W72 chips (C49310187, US$6.92) on 31 December, so they have to be bought in before the order, like the main chip.
 - Nothing was ordered or put in the cart at either maker.
 - PCBWay's figures are looser. Its public [calculator](https://www.pcbway.com/orderonline.aspx) priced the boards and the fitting from sizes and part counts, with no files uploaded. It prices parts only after an upload, so those three rows are my estimate.
@@ -65,6 +68,25 @@ A full box is A$151 and a main board alone is A$131. A main board without keys n
 - Shipping, pins, sockets, coin cell parts and postage are allowances.
 
 **More cuts you could make,** per box: a 0.96 inch screen saves about A$4, 32 MB of flash saves about A$8, and a lead-free solder finish in place of gold saves about A$4. I'd keep the gold, because the W72 and SE052F have fine pads underneath.
+
+## Switches, buttons and debug lights
+
+| On the board | What it does |
+| --- | --- |
+| DIP switches 1 to 4 | Connect the key board's four rows. All four off turns the 20 keys off |
+| DIP switch 5 | Connects the key board's `OK` key |
+| DIP switches 6 to 8 | Spare settings that the firmware can read |
+| `APPROVE` button | The same as the `OK` key, and still works with all DIP switches off. It goes straight to the main chip |
+| `RESET` button | Restarts the main chip, which also repeats its self-tests |
+| Lights 0 to 7, red | Debug lights. The firmware sets them over the screen's two wires, so they stay dark until it runs |
+| `ON` and `W72`, green | Show 3.3 V and the W72's supply. They need no firmware |
+
+- Set the DIP switches before joining the boards, because their lower edge sits just behind the keys.
+- **A DIP switch isn't a security control.** Anyone holding the board can flip it.
+- **Firmware rule for the lights:** never show anything that comes from a key or PIN, and keep one pattern for the error state. Anything plugged in at the screen socket can also change these lights, so they prove nothing.
+- The main chip had no free pins, so the lights hang on a TCA9555 expander at I2C address 0x20.
+
+Two places are left empty on purpose. One is for a 32 MHz crystal next to the W72, in case its security part needs it. The other is the row `3V3 SDA SCL GND EN`, where a later post-quantum chip could be wired in. `CASE SWITCH` is now a 2-pin row.
 
 ## Joining the boards
 
@@ -99,7 +121,7 @@ Both processors have SWD, the two-wire version of JTAG. It stops, steps, sets br
 | W72 | SWD on `W72 DEBUG`. The inside of its security part stays closed. Its wires to the main chip are on the row `CS CLK MISO MOSI RDY GND` | SWD. Bridging `LOADER` starts NXP's own loader instead, untested |
 | Both backup chips | No debug port. A test clip fits over their legs | Through the main chip, with our firmware or a loader written for this board |
 | 64 MB flash | No debug port, and no test holes, because extra copper would spoil its fast wires | Through the main chip, with our firmware or a loader written for this board |
-| SE052F | None, by design. Its wires are on `SDA SCL GND` | Can't be read or loaded |
+| SE052F | None, by design. Its wires are on `3V3 SDA SCL GND EN`. `EN` goes to the expander, not to this chip | Can't be read or loaded |
 | CH340C serial chip | None. Its function is fixed | None |
 
 - One 3.3 V probe with loose wires fits both rows, such as the Raspberry Pi Debug Probe. It hasn't been tried with either chip here.
@@ -115,6 +137,7 @@ Every supply pin was compared with the [data sheet](https://www.nxp.com/docs/en/
 
 | W72 pins | Connected to | Limit |
 | --- | --- | --- |
+| 32, 33 (32 MHz crystal) | An empty crystal position | |
 | 4, 6, 15, 21, 29, 34 | 3.3 V, after `W72 POWER` | 3.63 V, and 3.6 V on pin 34 |
 | 16, 41 (core) | Each other and their capacitors. The chip makes this itself | 1.26 V |
 | 22 (VDD_SYS) | 4.7 uF and its test point only. The chip makes 1.8 V here | 1.98 V |
@@ -170,10 +193,10 @@ Everything else matches [rev A's pin map](../hsm-board-v5a/README.md#pin-map). T
 | Check | Result |
 | --- | --- |
 | KiCad circuit check, both boards | 0 errors |
-| KiCad board check, main board, with the test holes | 0 unconnected, 0 spacing errors, circuit and board match. 6 warnings: 4 printed lines at the USB sockets, and the outlines I removed from the two test rows |
+| KiCad board check, main board, with the switches and lights | 0 unconnected, 0 spacing errors, circuit and board match. 9 warnings: 5 printed lines that touch another line or the board's edge, and the outlines I removed from four pin rows |
 | KiCad board check, key board | 0 errors, 0 warnings |
-| Keys, in a model of both boards joined | All 20 keys read as their own place, and all 190 pairs read correctly. Three at once can misread |
-| JLCPCB placement preview | Every part it could show sits on its pads the right way round, including the 64 MB flash. The main chip and SE052F can't be shown, so their angles are from rev A. The W72 was added after this preview and hasn't been checked. No fitted part moved when the test holes were added |
+| Keys, in a model of both boards joined | With DIP switches 1 to 5 on, all 20 keys read as their own place, and all 190 pairs read correctly. Three at once can misread |
+| JLCPCB placement preview | Every part it could show sits on its pads the right way round, including the 64 MB flash. The main chip and SE052F can't be shown, so their angles are from rev A. The W72, DIP switch, expander, extra buttons and lights were added after this preview, so their angles haven't been checked there |
 
 **Not checked:** anything on a real board, how both boards fit your case, and whether the W72's own security part runs without the 32 MHz crystal, which is left off as on version 4.
 

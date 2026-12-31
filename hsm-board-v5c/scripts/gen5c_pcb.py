@@ -116,7 +116,7 @@ nets={}
 for p in pads:
     if p[0][0]!='/' and p[0] not in(): continue
     if p[0] in('/VLX','/VDD11','/OSC_IN','/OSC_OUT','/USB_DP','/USB_DM','/CC1','/CC2','/VBUS','/VBUS_USB'): continue
-    if p[0]==WV and (p[7],p[8]) not in(('J8','1'),('JP5','2')): continue   # the rest reach the island by vias
+    if p[0]==WV and (p[7],p[8]) not in(('J8','1'),('JP5','2'),('R109','1')): continue   # the rest reach the island by vias
     nets.setdefault(p[0],[]).append(p)
 links=[]
 for n,ps in nets.items():

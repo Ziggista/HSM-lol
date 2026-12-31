@@ -10,7 +10,8 @@ def load(f):
     vals={kids(c,'ref')[0][1]:kids(c,'value')[0][1] for c in kids(kids(parse(open(f).read()),'components')[0],'comp')}
     return r,vals
 m,_=load(sys.argv[1]); p,name=load(sys.argv[2])
-wire={p['J1',str(i)]:m['J7',str(i)] for i in range(1,13)}   # pin for pin across the join
+through={m['SW4',str(i)]:m['SW4',str(17-i)] for i in range(1,6)}   # switches 1 to 5 on
+wire={p['J1',str(i)]:through.get(m['J7',str(i)],m['J7',str(i)]) for i in range(1,13)}   # pin for pin across the join
 pin={v:k[1] for k,v in m.items() if k[0]=='U1'}
 key={name[r]:(wire[p[r,'1']],wire[p[r,'2']]) for r,n in p if r[:2]=='SW' and r!='SW1' and n=='1'}; app=key.pop('APPROVE')
 di=[]   # (anode, cathode): BAV99 is pin 1 to pin 3 to pin 2
