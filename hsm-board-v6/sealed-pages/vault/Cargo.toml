@@ -1,0 +1,11 @@
+[package]
+name = "vault"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "Memory pages kept outside the chip under encryption, with replay refused"
+
+[dependencies]
+aes-gcm = { version = "0.10", default-features = false, features = ["aes", "zeroize"] }
+zeroize = { version = "1.9", default-features = false }
