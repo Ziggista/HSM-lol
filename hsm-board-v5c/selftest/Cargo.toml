@@ -1,0 +1,11 @@
+# The self-test for "Large" rev C.  Build: ./build.sh
+[workspace]
+members = ["core", "fw"]
+resolver = "2"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+debug = false

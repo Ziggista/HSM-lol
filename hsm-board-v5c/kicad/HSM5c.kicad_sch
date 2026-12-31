@@ -22267,7 +22267,7 @@
 			)
 		)
 	)
-	(text "Switches 1 to 5 connect the key board, 6 to 8 are spare. SW2 is APPROVE on this board"
+	(text "Switches: 1 to 5 key board, 6 to 8 spare. SW2 is APPROVE"
 		(exclude_from_sim no)
 		(at 10.16 421.64 0)
 		(effects

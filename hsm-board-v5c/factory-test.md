@@ -1,11 +1,11 @@
 # Factory test plan, "Large" rev C
 
-**Draft. The self-test firmware isn't written, and none of this has run on a real board.** The aim is that every function is tested before a box is closed, with a plain PASS or FAIL.
+**Draft. The [self-test firmware](selftest/) is written and builds, but has never run on a real board.** Its checks were tried on a PC against simulated chips, good and faulty. The aim is that every function is tested before a box is closed, with a plain PASS or FAIL.
 
 ## Short version
 
 1. **The factory checks the soldering** by camera and by X-ray for chips with hidden pads. A flying probe can add checks for shorts, gaps and wrong small parts.
-2. **The factory loads our self-test firmware** and runs it. Green light means pass, red means fail, and the serial port says which part failed.
+2. **The factory loads our self-test firmware** and runs it. A steady green light means everything passed, blinking green means something wasn't tested yet, and red means a failure. The serial port says which part failed.
 3. **You load the real firmware at home** and make all keys there. The factory never gets a key, a signing key or the real firmware.
 
 For the first 5 boards, do step 2 yourself. A self-test that has never run on a good board can't tell a bad board from a bad test. Use the factory for step 2 once 5 boards have passed at home.
@@ -21,12 +21,15 @@ For the first 5 boards, do step 2 yourself. A self-test that has never run on a 
 | `SERIAL USB` | The report arrives through it | Factory |
 | 64 MB flash | Reads its ID, then writes, reads and erases test blocks at full speed on all 4 data lines | Factory, self-test |
 | Both backup chips | The same, one at a time, so swapped wires show up | Factory, self-test |
-| SE052F | Answers, gives its ID and random bytes. **Its keys aren't changed** | Factory, self-test |
-| W72 | Answers over its wires, pulls its ready line, signs a test message with a throwaway key | Factory, after its own firmware is loaded |
+| SE052F | Restarts its link and answers with its description, and obeys its reset wire. **Its keys aren't touched.** Its random numbers aren't tested here | Factory, self-test |
+| W72 wiring | NXP's built-in loader answers over its wires, and its ready line idles high. This works only while the W72 is blank and `W72 POWER` is bridged | Factory, self-test |
+| W72 signing | Signs a test message with a throwaway key | You, after loading its own firmware |
 | W72 supply | `1.8V` is 1.71 to 1.98 V, `1.1V` is 1.0 to 1.15 V | Factory, with a meter |
-| Lights | Green, then red | Factory, by eye |
+| Lights | Green, then red, then the 8 debug lights, and both power lights | Factory, by eye |
+| DIP switches 6 to 8 | The report shows which are on | Factory |
+| RESET button | Pressing it starts the report again | Factory |
 | BOOT button | Used to load the self-test | Factory |
-| Key wires | A test plug in the 12-hole row joins the wires in a known pattern | Factory, with a plug you supply |
+| Key wires, DIP switches 1 to 5 | With all 5 on, a test plug in the 12-hole row joins the wires in a known pattern | Factory, with a plug you supply |
 | Screen socket and power order | A screen shows `0O 1I 8B` and a full white page | Factory with a screen you supply, or you |
 | Coin cell and clock | Clock keeps time with USB unplugged | You, after fitting the holder |
 | Case switch | Joining `CASE` and `GND` changes the reading | You or factory |
@@ -34,23 +37,30 @@ For the first 5 boards, do step 2 yourself. A self-test that has never run on a 
 
 ## What the operator does
 
-About 5 minutes a board, my guess.
+About 5 minutes a board, my guess. The PC needs Python with `pyserial`, and STM32CubeProgrammer or `dfu-util`.
 
-1. Measure `3V3` to `GND`. Stop if it is under 100 ohm.
-2. Hold BOOT, plug `PC` into the computer, let go. Run `load-test.bat`.
-3. Plug in `SERIAL USB`, the test plug and the test screen. Press RESET in the test window, or unplug and plug in again.
-4. Measure `3V3`, `1.8V` and `1.1V`.
-5. Watch both lights and the screen, and answer the questions in the test window.
-6. The window shows **PASS** or **FAIL** with the part's name, and saves a report under the chip's serial number.
+1. Measure `3V3` to `GND` with nothing plugged in. Stop if it is under 100 ohm.
+2. Switch DIP 1 to 5 on. Fit the test plug, test screen and coin cell.
+3. Hold BOOT, plug `PC` into the computer, let go. Run `load-test.bat` in [`selftest/`](selftest/) and type `ERASE`.
+4. When it says so, unplug, then plug in **both** USB cables without holding BOOT.
+5. Measure `3V3`, `1.8V` and `1.1V`.
+6. Press Enter. Watch the lights and the screen, and answer the four questions.
+7. Unplug both cables for 10 seconds, plug in again and run `python selftest.py`. This proves the coin cell.
+8. The window shows **PASS**, **NOT FINISHED** or **FAIL** with each part's name, and saves a report under the chip's own number.
+
+At home, with the key board fitted instead of the test plug, run `python selftest.py --keys` and press every key, then open and close the case switch. Without that step the case switch counts as not tested, so the best a factory run can show is **NOT FINISHED** with only `case-switch` left.
+
+The test plug joins `1A R1 3A`, `1B R2`, `2A R3`, `2B R4` and `OK GND`.
 
 ## What has to be made first
 
-- [ ] Self-test firmware for the main chip, and a small one for the W72
-- [ ] `load-test.bat` and the test window
+- [x] Self-test firmware for the main chip. The W72 needs none for the wiring test
+- [x] `load-test.bat` and the test program
+- [ ] **Try all of it on the first real board.** Limits such as 200 ppm for the crystals and 3.15 to 3.45 V are my choices
 - [ ] The test plug for the key row, and one spare screen
 - [ ] Photos and a short video of a good board being tested. JLCPCB prefers a video
 - [ ] `W72 POWER` bridged by the factory after its supply passes on the first board. It arrives open, and the W72 can't be tested that way
-- [ ] A way to load the W72. Today that needs a debug probe on `W72 DEBUG`
+- [ ] A way to load the W72's real firmware. Today that needs a debug probe on `W72 DEBUG`
 
 ## What the factories offer
 

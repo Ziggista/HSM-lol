@@ -204,7 +204,7 @@ Everything else matches [rev A's pin map](../hsm-board-v5a/README.md#pin-map). T
 
 - Main board: [circuit](schematic.pdf), [KiCad project](kicad/)
 - Key board: [circuit](keys/schematic.pdf), [KiCad project](keys/)
-- [Factory test plan](factory-test.md), a draft
+- [Factory test plan](factory-test.md), a draft, and its [self-test firmware and PC program](selftest/), never run on a real board
 - [Factory files](fab/): board files for both, and the main board's parts lists and placement
 - [3D files for a case](case/)
 - [Scripts](scripts/): `design5c.py` and `keys5c.py` list the parts, nets and positions. `s1.sh`, `s2.sh`, `s3.sh` and `k.sh` run the rest, and `s4.sh` redoes the labels, checks and board files without rerouting.

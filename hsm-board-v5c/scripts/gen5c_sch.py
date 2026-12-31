@@ -62,7 +62,7 @@ text('SE052F secure chip, I2C2. Reset is open-drain: never drive it high',g(60),
 text('Main storage: 64 MB flash, OCTOSPI port 1',g(60),g(95)); place('U7',g(70),g(103)); row(['R70','C70'],86,103)
 text('Keys, on their own board. 3 columns, split by diodes, and 4 rows. APPROVE has a pin of its own',g(4),g(108)); row(['D5','D6','D7'],8,113,9)
 place('J7',g(14),g(124))
-text('Switches 1 to 5 connect the key board, 6 to 8 are spare. SW2 is APPROVE on this board',g(4),g(166)); place('SW4',g(14),g(178)); place('SW2',g(28),g(176)); place('SW3',g(28),g(184))
+text('Switches: 1 to 5 key board, 6 to 8 spare. SW2 is APPROVE',g(4),g(166)); place('SW4',g(14),g(178)); place('SW2',g(28),g(176)); place('SW3',g(28),g(184))
 text('Debug lights on the screen wires, I2C address 0x20, and two power lights',g(40),g(166)); place('U12',g(52),g(182)); row(['C83'],62,176); row([f'D{i}' for i in range(11,19)],68,174,6); row([f'R{i}' for i in range(101,109)],68,184,6); row(['D19','R109','D20','R110'],68,194,6)
 text('Screen, 3.3 V I2C. JP1 and JP2 swap its first two pins',g(114),g(80)); place('J3',g(118),g(85)); place('JP1',g(128),g(85)); place('JP2',g(140),g(85))
 text('One pin for both lights: low green, high red, floating off',g(34),g(108)); row(['D1','R41','D2','R42'],37,113,6)
