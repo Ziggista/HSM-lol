@@ -44,8 +44,8 @@ Checked 31 December 2026. **These are worked-out prices, not binding quotes.** B
 | 10 screens, bought in Australia | 117 | 117 |
 | Jacks, sockets, pins, spacers and local postage (allowance) | 70 | 70 |
 | 10 coin cell holders and CR2032 cells (allowance) | 30 | 30 |
-| Keypad parts for 8 boxes, [listed below](#keypad) | 370 | 370 |
-| **Total** | **about 1,900** | **about 2,200** |
+| Keypad parts for 8 boxes, [listed below](#keypad) | 310 | 310 |
+| **Total** | **about 1,840** | **about 2,140** |
 
 Cases aren't included, because none is designed for this board yet.
 
@@ -113,13 +113,13 @@ The factory fits 90 parts of 31 kinds. **You solder five parts by hand:** the co
 
 | Parts for 8 boxes | A$ | Source |
 | --- | --- | --- |
-| 180 switches, in 4 packs of 45 | 116 | [Centre Com](https://www.centrecom.com.au/keyboard-switches), Akko Botany, A$29 a pack |
+| 180 switches, in 18 packs of 10 | 54 | [SwitchKeys](https://www.switchkeys.com.au/products/gateron-milky-yellow-switches), Gateron Milky Yellow, A$3 a pack, listed 24 December. Fallback: [PC Case Gear](https://www.pccasegear.com/products/60557/kailh-box-red-switch-set-110-pack-ducky), 110 Kailh Box Red for A$29 |
 | 190 plug-in sockets | 40 | [DIYKEY](https://diykey.net/en-au/products/kailh-new-mx-hot-swap-socket), A$0.20 each, 460 left. [Core Electronics](https://core-electronics.com.au/kailh-switch-sockets-for-mx-compatible-mechanical-keys-20-pack.html) has 20 for A$8.95 |
 | 180 clear-top keycaps, for paper labels | 81 | [MechStock](https://www.mechstock.com.au/products/1u-relegendable-keycap-for-mx-switches), A$4.50 for 10, 20 packs left |
 | 10 ribbon cables, 30 cm | 50 | [Core Electronics](https://core-electronics.com.au/gpio-ribbon-cable-2x10-idc-cable-20-pins-12-long.html), A$5.20 each, less at 10 |
 | Cable headers, lights, resistors, screen sockets, spacers | 40 | Allowance |
 | Postage from several shops | 40 | Allowance |
-| **Total** | **about 370** | about A$46 a box |
+| **Total** | **about 310** | about A$39 a box |
 
 JLCPCB had no stock of the socket on 31 December, so it can't fit them for you.
 
