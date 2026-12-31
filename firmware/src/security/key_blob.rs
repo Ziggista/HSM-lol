@@ -23,7 +23,8 @@
 //! | 12   | EC: `LV(a) LV(b) LV(p) LV(order) LV(G) LV(d) LV(Q)`             |
 //! | 15   | AES: the key; the size field is in BYTES                        |
 //!
-//! ML-DSA-65 keys (type D5) have a format of their own, `mldsa_blob`.
+//! Post-quantum keys (types D5, D8, DA, DB) have a format of their own,
+//! `pq_blob`.
 //!
 //! Everything else the firmware stores (Ed25519, X25519, brainpool, BIP32
 //! masters, data objects) has no CardContact encoding:
@@ -46,9 +47,6 @@ pub const KEY_TYPE_RSA_CRT: u8 = 6;
 pub const KEY_TYPE_EC: u8 = 12;
 /// Key type code: AES.
 pub const KEY_TYPE_AES: u8 = 15;
-/// Key type code: ML-DSA-65 seed.  A pico2hsm extension; a SmartCard-HSM
-/// refuses it.
-pub const KEY_TYPE_MLDSA65: u8 = 0xD5;
 
 /// Default algorithm of an RSA key: id-TA-RSA-v1-5-SHA-256 (0.4.0.127.0.7.2.2.2.1.2).
 pub const OID_RSA_V15_SHA256: &[u8] = &[0x04, 0x00, 0x7F, 0x00, 0x07, 0x02, 0x02, 0x02, 0x01, 0x02];

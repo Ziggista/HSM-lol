@@ -4,12 +4,12 @@ fn main() {
     println!("cargo:rerun-if-changed=../test-boot-key.hex");
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
     let k = fs::read_to_string("../test-boot-key.hex").unwrap();
-    let k: Vec<u8> = (0..64)
+    let k: Vec<u8> = (0..112)
         .map(|i| u8::from_str_radix(&k[2 * i..2 * i + 2], 16).unwrap())
         .collect();
     fs::write(
         out.join("keys.rs"),
-        format!("const KEYS: [[u8; 64]; 1] = [{k:?}];\n"),
+        format!("const KEYS: [[u8; 112]; 1] = [{k:?}];\n"),
     )
     .unwrap();
     // QEMU's mps2-an505.  As much RAM as the STM32U5A5 has.

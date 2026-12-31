@@ -4,8 +4,9 @@
 use crate::Rv;
 use cryptoki_sys::*;
 use pcsc::{Card, Context, Disposition, Protocols, ShareMode};
-use pico2hsm_pqc::mldsa::{PK_LEN, SIG_LEN};
+use pico2hsm_pqc::{mldsa, mlkem};
 use std::ffi::CStr;
+use zeroize::Zeroizing;
 
 const AID: [u8; 11] = [
     0xE8, 0x2B, 0x06, 0x01, 0x04, 0x01, 0x81, 0xC3, 0x1F, 0x02, 0x01,
@@ -39,6 +40,38 @@ fn pcsc_error(e: pcsc::Error) -> CK_RV {
         // Somebody else reset the card: the login is gone.
         E::ResetCard | E::UnpoweredCard => CKR_USER_NOT_LOGGED_IN,
         _ => CKR_DEVICE_ERROR,
+    }
+}
+
+/// The kinds of key this module knows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Sign(mldsa::Set),
+    Kem(mlkem::Set),
+}
+
+impl Kind {
+    /// Every kind has a public key of its own length.
+    pub fn of_public_key(len: usize) -> Option<Self> {
+        let sign = mldsa::Set::of_public_key(len).map(Self::Sign);
+        sign.or_else(|| mlkem::Set::of_public_key(len).map(Self::Kem))
+    }
+
+    pub fn public_key_len(self) -> usize {
+        match self {
+            Self::Sign(s) => s.pk_len(),
+            Self::Kem(s) => s.ek_len(),
+        }
+    }
+
+    /// The device's ID for making and using such a key.
+    pub fn algorithm(self) -> u8 {
+        match self {
+            Self::Sign(mldsa::Set::MlDsa65) => 0xD5,
+            Self::Sign(mldsa::Set::MlDsa87) => 0xD8,
+            Self::Kem(mlkem::Set::MlKem768) => 0xDA,
+            Self::Kem(mlkem::Set::MlKem1024) => 0xDB,
+        }
     }
 }
 
@@ -117,12 +150,29 @@ impl Commands<'_> {
             a.extend(data);
         }
         a.extend([0, 0]);
-        let mut buf = vec![0u8; 8192];
-        let r = self.0.transmit(&a, &mut buf);
-        a.fill(0); // may hold the PIN
-        let r = r.map_err(pcsc_error)?;
-        let (body, sw) = r.split_at(r.len().checked_sub(2).ok_or(CKR_DEVICE_ERROR)?);
-        Ok((u16::from_be_bytes([sw[0], sw[1]]), body.to_vec()))
+        // `buf` and `all` may hold a decapsulated secret, `a` the PIN.
+        let mut buf = Zeroizing::new(vec![0u8; 8192]);
+        let mut all = Zeroizing::new(Vec::with_capacity(8192));
+        loop {
+            let r = self.0.transmit(&a, &mut buf);
+            a.fill(0);
+            let r = r.map_err(pcsc_error)?;
+            let (body, sw) = r.split_at(r.len().checked_sub(2).ok_or(CKR_DEVICE_ERROR)?);
+            all.extend_from_slice(body);
+            match sw {
+                // An ML-DSA-87 signature comes in two parts: GET RESPONSE.
+                [0x61, _] if all.len() < 8192 && !body.is_empty() => {
+                    a = vec![0x00, 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00];
+                }
+                [0x61, _] => return Err(CKR_DEVICE_ERROR),
+                sw => {
+                    return Ok((
+                        u16::from_be_bytes([sw[0], sw[1]]),
+                        std::mem::take(&mut *all),
+                    ))
+                }
+            }
+        }
     }
 
     fn command(&self, cla: u8, ins: u8, p1: u8, p2: u8, data: &[u8]) -> Rv<Vec<u8>> {
@@ -165,28 +215,30 @@ impl Commands<'_> {
         Ok(refs.map(|c| c[1]).collect())
     }
 
-    /// The public key, or `None` for a key that is not ML-DSA-65.
-    pub fn public_key(&self, key: u8) -> Rv<Option<Box<[u8; PK_LEN]>>> {
+    /// The public key, or `None` for a key that is not post-quantum.
+    pub fn public_key(&self, key: u8) -> Rv<Option<(Kind, Vec<u8>)>> {
         match self.send(0x80, 0x54, 0x60, key, &[])? {
-            (0x9000, r) => r.into_boxed_slice().try_into().map(Some).or(Ok(None)),
+            (0x9000, r) => Ok(Kind::of_public_key(r.len()).map(|kind| (kind, r))),
             (0x6985 | 0x6A82, _) => Ok(None),
             (sw, _) => Err(refused(sw)),
         }
     }
 
-    /// `algorithm`: D5, a key of the main chip; D7, a key in the W72.
-    pub fn generate(&self, key: u8, algorithm: u8, allow_hash: bool) -> Rv<Box<[u8; PK_LEN]>> {
-        let mut data = vec![0x5F, 0x29, 1, algorithm];
+    /// `w72`: a key in the W72, which has ML-DSA-65 only.
+    pub fn generate(&self, key: u8, kind: Kind, w72: bool, allow_hash: bool) -> Rv<Vec<u8>> {
+        let algorithm = kind.algorithm();
+        let mut data = vec![0x5F, 0x29, 1, if w72 { 0xD7 } else { algorithm }];
         if allow_hash {
-            data.extend([0x91, 2, 0xD5, 0xD6]);
+            data.extend([0x91, 2, algorithm, algorithm + 1]);
         }
-        let r = match self.send(0x00, 0x46, key, 0, &data)? {
+        let mut r = match self.send(0x00, 0x46, key, 0, &data)? {
             (0x9000, r) => r,
             (0x6581, _) => return Err(CKR_DEVICE_MEMORY),
+            (0x6A80 | 0x6A81, _) => return Err(CKR_MECHANISM_INVALID), // firmware without it
             (sw, _) => return Err(refused(sw)),
         };
-        let at = r.len().checked_sub(PK_LEN).ok_or(CKR_DEVICE_ERROR)?;
-        r[at..].try_into().map(Box::new).map_err(|_| CKR_DEVICE_ERROR)
+        let at = r.len().checked_sub(kind.public_key_len());
+        Ok(r.split_off(at.ok_or(CKR_DEVICE_ERROR)?))
     }
 
     pub fn delete(&self, key: u8) -> Rv<()> {
@@ -198,17 +250,31 @@ impl Commands<'_> {
 
     /// Sign `message`, or with `hashed` its 64-byte representative µ.  Waits
     /// for APPROVE.
-    pub fn sign(&self, key: u8, message: &[u8], hashed: bool) -> Rv<Box<[u8; SIG_LEN]>> {
-        let algorithm = if hashed { 0xD6 } else { 0xD5 };
+    pub fn sign(&self, key: u8, set: mldsa::Set, message: &[u8], hashed: bool) -> Rv<Vec<u8>> {
+        let algorithm = Kind::Sign(set).algorithm() + u8::from(hashed);
         match self.send(0x80, 0x68, key, algorithm, message)? {
-            (0x9000, r) => r
-                .into_boxed_slice()
-                .try_into()
-                .map_err(|_| CKR_DEVICE_ERROR),
+            (0x9000, r) if r.len() == set.sig_len() => Ok(r),
+            (0x9000, _) => Err(CKR_DEVICE_ERROR),
             // The key may not sign a hash, so the message is too long for it.
             (0x6985, _) if hashed => Err(CKR_DATA_LEN_RANGE),
             (sw, _) => Err(refused(sw)),
         }
+    }
+
+    /// The secret in `ciphertext`.  Waits for APPROVE.
+    pub fn decapsulate(
+        &self,
+        key: u8,
+        set: mlkem::Set,
+        ciphertext: &[u8],
+    ) -> Rv<Zeroizing<Vec<u8>>> {
+        let algorithm = Kind::Kem(set).algorithm();
+        let secret = self.command(0x80, 0x62, key, algorithm, ciphertext)?;
+        let secret = Zeroizing::new(secret);
+        if secret.len() != mlkem::SECRET_LEN {
+            return Err(CKR_DEVICE_ERROR);
+        }
+        Ok(secret)
     }
 
     pub fn random(&self, out: &mut [u8]) -> Rv<()> {
@@ -247,7 +313,9 @@ impl Commands<'_> {
     pub fn label(&self) -> Option<String> {
         let t = self.read([0x2F, 0x03])?;
         // SEQUENCE { INTEGER version, OCTET STRING serial, .., [0] label, .. }
-        let (0x30, body, _) = tlv(&t)? else { return None };
+        let (0x30, body, _) = tlv(&t)? else {
+            return None;
+        };
         let mut rest = body;
         while let Some((tag, value, more)) = tlv(rest) {
             if tag == 0x80 {
@@ -266,7 +334,10 @@ pub fn tlv(d: &[u8]) -> Option<(u8, &[u8], &[u8])> {
     let (n, d) = match n {
         0..=0x7F => (usize::from(n), d),
         0x81 => (usize::from(*d.first()?), &d[1..]),
-        0x82 => (usize::from(*d.first()?) << 8 | usize::from(*d.get(1)?), &d[2..]),
+        0x82 => (
+            usize::from(*d.first()?) << 8 | usize::from(*d.get(1)?),
+            &d[2..],
+        ),
         _ => return None,
     };
     Some((tag, d.get(..n)?, &d[n..]))

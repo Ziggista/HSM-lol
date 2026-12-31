@@ -8,8 +8,6 @@
 //! of `&mut dyn HsmProtocol` and calls `handles_aid` at SELECT time to
 //! route subsequent commands to the correct implementation.
 
-use heapless::Vec;
-
 /// A pluggable HSM protocol implementation.
 ///
 /// Implementations must be `no_std` compatible and must never allocate.
@@ -23,7 +21,7 @@ pub trait HsmProtocol {
     ///
     /// The implementation MUST NOT panic. If an unrecoverable internal error
     /// occurs, return `SW_CONDITIONS_NOT_SATISFIED` (0x6985).
-    fn process_apdu(&mut self, apdu: &[u8]) -> Vec<u8, 4098>;
+    fn process_apdu(&mut self, apdu: &[u8]) -> crate::apdu::ResponseBytes;
 
     /// Returns `true` if this protocol implementation handles the given AID.
     ///

@@ -21,11 +21,11 @@ format = 1
 id = "mldsa"
 code = 0x01
 feature = "mldsa"
-name = "ML-DSA-65"
+name = "Post-quantum keys"
 group = "Keys"
-about = "Post-quantum certificate keys, and splitting a backup into shares (2 of 3, for example)."
+about = "ML-DSA keys for certificates, ML-KEM keys for encryption, and splitting a backup into shares (2 of 3, for example)."
 always = true
-why = "The firmware checks itself with ML-DSA at every start, and the secure chip's code uses it too."
+why = "The firmware checks itself with ML-DSA at every start and protects backup shares with ML-KEM."
 
 [[module]]
 id = "rsa"
@@ -126,7 +126,7 @@ steps = [
 steps = [
   "Lock a new chip first, with a loader built for your own key: docs/STM32U5.md. The last step of that can't be undone.",
   "On a board in use, see whether every stored key stays in reach: `python3 tools/python/mldsa-ca.py modules --want {want}`",
-  "Unpack the ZIP and sign it on an offline computer: `python3 stm32u5/image.py make hsm-u5.elf hsm.bin --key KEY.pem --security 1 --release {version}`",
+  "Unpack the ZIP and sign it on an offline computer: `python3 stm32u5/image.py make hsm-u5.elf hsm.bin --key KEY --security 1 --release {version}` (KEY.pem and KEY.seed are your two key files)",
   "Send `hsm.bin` as update commands (`python3 stm32u5/image.py split hsm.bin` prints them). They need the SO-PIN and a press of APPROVE. There is no ready-made tool to send them yet.",
 ]
 

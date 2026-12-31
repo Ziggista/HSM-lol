@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **ML-DSA-87, ML-KEM-1024 and ML-KEM-768 keys**, with backup, in the SC-HSM
+  applet, `mldsa-ca.py` and the PKCS#11 driver. ML-DSA-87 is the default for new
+  keys. ML-DSA-65 keys and their backups work as before.
+- DKEK shares can be sealed with P-384 and ML-KEM-1024. New holder keys are of
+  this kind; the older ones still work.
+- `mldsa-ca.py decapsulate`, and `issue --public-key` for ML-KEM certificates.
 - **Modules.** `firmware/modules.toml` lists the optional parts;
   `tools/modules.py` builds and tests every combination for the two custom
   boards, and `picker/` is a web page to choose and download one
@@ -16,6 +22,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The firmware's own signature is ML-DSA-87 (`tools/sign-firmware.py`). A release
+  key's seed stays the same, its public key and fingerprint change.
+- **The version 5 loader wants an ML-DSA-87 signature beside the P-256 one.** An
+  owner's key is two files (`stm32u5/image.py new-key`), and the image format is
+  2. Loader and image have to be built together.
+- ML-KEM comes from mlkem-native, in place of the `ml-kem` crate. It needs half
+  the stack for ML-KEM-1024.
 - **More SC-HSM keys without PIV or OpenPGP.** The key cap counts only the
   applets in the build: up to 53 instead of 24 on the 2 MB boards, 138
   instead of 109 on 4 MB. Builds with both keep their cap. Moving to a build

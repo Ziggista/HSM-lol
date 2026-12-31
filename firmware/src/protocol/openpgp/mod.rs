@@ -621,7 +621,7 @@ impl OpenPgp {
         &mut self,
         apdu: &[u8],
         store: &mut dyn crate::storage::KeyStore,
-    ) -> Vec<u8, 4098> {
+    ) -> pico2hsm_core::apdu::ResponseBytes {
         let resp = match ApduCommand::parse(apdu) {
             Ok(cmd) => self.dispatch_with_store(&cmd, store),
             Err(_) => ApduResponse::err(SW_INS_NOT_SUPPORTED),
@@ -870,7 +870,7 @@ impl OpenPgp {
 }
 
 impl HsmProtocol for OpenPgp {
-    fn process_apdu(&mut self, apdu: &[u8]) -> Vec<u8, 4098> {
+    fn process_apdu(&mut self, apdu: &[u8]) -> pico2hsm_core::apdu::ResponseBytes {
         let resp = match ApduCommand::parse(apdu) {
             Ok(cmd) => self.dispatch(&cmd),
             Err(_) => ApduResponse::err(SW_INS_NOT_SUPPORTED),
@@ -935,14 +935,14 @@ impl super::applets::Applet for OpenPgp {
     fn select(&mut self) -> ApduResponse {
         build_openpgp_fci(self)
     }
-    fn apdu(&mut self, raw: &[u8]) -> Vec<u8, 4098> {
+    fn apdu(&mut self, raw: &[u8]) -> pico2hsm_core::apdu::ResponseBytes {
         self.process_apdu(raw)
     }
     fn apdu_with_store(
         &mut self,
         raw: &[u8],
         store: &mut dyn crate::storage::KeyStore,
-    ) -> Vec<u8, 4098> {
+    ) -> pico2hsm_core::apdu::ResponseBytes {
         self.process_apdu_with_store(raw, store)
     }
     fn load(&mut self, store: &mut dyn crate::storage::KeyStore) {

@@ -1,12 +1,12 @@
-# PKCS#11 driver for the ML-DSA-65 keys
+# PKCS#11 driver for the post-quantum keys
 
-`pico2hsm_pkcs11` lets standard software use the board's ML-DSA-65 signing
-keys: those in the main chip, and those in board version 4's W72. Written for
+`pico2hsm_pkcs11` lets standard software use the board's ML-DSA signing
+keys and ML-KEM keys: those in the main chip, and those in board version 4's W72. Written for
 running an issuing CA.
 
 | Keys | Driver |
 |---|---|
-| ML-DSA-65 | this one |
+| ML-DSA-87, ML-DSA-65, ML-KEM-1024, ML-KEM-768 | this one |
 | RSA, P-256, P-384 | OpenSC's `opensc-pkcs11`, as for any SmartCard-HSM |
 
 A separate driver, not a change to OpenSC: the ML-DSA commands are this
@@ -18,7 +18,7 @@ with post-quantum keys to build on.
 - The private key. The driver has no way to ask for it.
 - The user PIN check, with its limited attempts.
 - The press: a board with an APPROVE button waits for one press for **every**
-  signature, whatever software asks. A missed press gives
+  signature and every decapsulation, whatever software asks. A missed press gives
   `CKR_FUNCTION_REJECTED`. `mldsa-ca.py touch --key N off` turns this off for
   one key, with the SO-PIN and a press. An automatic CA needs that, and then
   whoever controls the computer while it is logged in can sign.
@@ -41,7 +41,8 @@ Needs `libpcsclite-dev` and `pcscd` on Linux. The result is
 
 Make a key, with OpenSC 0.27 or later:
 
-    pkcs11-tool --module $M --login --keypairgen --key-type ML-DSA-65 --id 02 --label issuing-ca
+    pkcs11-tool --module $M --login --keypairgen --key-type ML-DSA-87 --id 02 --label issuing-ca
+    pkcs11-tool --module $M --login --keypairgen --key-type ML-KEM-1024 --id 03 --label files
 
 The ID's first byte is the board's key number, the same as `mldsa-ca.py --key`
 (there in decimal).
@@ -71,6 +72,17 @@ the time, so the board is its alone):
 `pin=-` reads the PIN from standard input. OpenBao then keeps it in its own
 encrypted storage.
 
+ML-KEM with the same OpenSSL set-up. The first command needs only the public key
+and runs anywhere; the second runs on the board and waits for APPROVE:
+
+    openssl pkey -in "pkcs11:object=files;type=private" -pubout -out files.pub
+    openssl pkeyutl -encap -pubin -inkey files.pub -out ciphertext -secret secret
+    openssl pkeyutl -decap -inkey "pkcs11:object=files;type=private" -in ciphertext -secret secret
+
+Programs call `C_DecapsulateKey`, which is in the 3.2 function list
+(`C_GetInterface`). It gives a session object whose 32-byte `CKA_VALUE` the
+program reads: the board keeps the key, the program gets the secret.
+
 ## Settings (environment)
 
 | Variable | Effect |
@@ -81,10 +93,14 @@ encrypted storage.
 
 ## Limits
 
-- ML-DSA-65 only, "pure", with an empty context: what certificates use.
+- ML-DSA is "pure", with an empty context: what certificates use.
 - A key made without `PICO2HSM_ALLOW_HASH=1` signs up to 4,000 bytes. That is
   enough for certificates, but a revocation list passes it at roughly 100
-  entries. Decide when making the key. W72 keys can never sign a hash.
+  entries. Decide when making the key. W72 keys are ML-DSA-65 and can
+  never sign a hash.
+- A damaged ML-KEM ciphertext gives another secret and no error, as FIPS 203
+  asks. The program notices when what it decrypts makes no sense.
+- `pkcs11-tool` 0.27.1 makes ML-KEM keys but has no command to use them.
 - Keys show only after login, since the board gives public keys only then.
 - No certificates are stored: one with ML-DSA is larger than a file on the
   board can be. Keep them in files or in the CA software.
@@ -94,9 +110,8 @@ encrypted storage.
 
 `cargo test`, and against a whole board without hardware:
 
-- `virtual_board` in `firmware/src/sim_tests.rs`: the firmware's code on the
-  PC, with a simulated W72, seen by pcscd as a smart card. Needs vsmartcard's
-  `vpcd`.
-- `tests/emulator_bridge.py`: the same for the real firmware image in the
-  emulator (no W72 there).
-- `tests/run.sh`: keys, signatures, refusals and a small CA against either.
+- `tests/emulator_bridge.py`: the real firmware image in the RP2350 emulator, or
+  with `--stm32u5` board version 5 in QEMU, seen by pcscd as a smart card. Needs
+  vsmartcard's `vpcd`. There is no W72 in either.
+- `tests/run.sh`: keys, signatures, ML-KEM (also through `kem.py`),
+  refusals and a small CA against it.

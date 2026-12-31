@@ -281,26 +281,31 @@ pub(crate) mod contract {
     }
 
     fn signer(s: &mut dyn MlDsaSigner) {
-        use pico2hsm_pqc::mldsa::{verify, Message, PK_LEN, SIG_LEN};
-        // The firmware can check 65 only; 44 and 87 need their own vectors.
-        let set = ParameterSet::MlDsa65;
-        if !s.supports(set) {
-            return;
-        }
-        let mut blob = [0u8; 8192];
-        let blob = &mut blob[..s.max_blob_len()];
-        let (mut pk, mut sig) = ([0u8; PK_LEN], [0u8; SIG_LEN]);
-        let n = s.generate(set, blob, &mut pk).unwrap();
-        s.sign(set, &blob[..n], b"abc", b"ctx", &mut sig).unwrap();
-        let m = Message::Pure {
-            msg: b"abc",
-            ctx: b"ctx",
-        };
-        assert!(verify(&pk, m, &sig));
-        // A changed blob signs nothing that this key's certificate covers.
-        blob[n / 2] ^= 1;
-        if s.sign(set, &blob[..n], b"abc", b"ctx", &mut sig).is_ok() {
-            assert!(!verify(&pk, m, &sig));
+        use pico2hsm_pqc::mldsa::{verify, Message, Set, MAX_PK_LEN, MAX_SIG_LEN};
+        // The firmware can't check 44: it would need vectors of its own.
+        for (set, check) in [
+            (ParameterSet::MlDsa65, Set::MlDsa65),
+            (ParameterSet::MlDsa87, Set::MlDsa87),
+        ] {
+            if !s.supports(set) {
+                continue;
+            }
+            let mut blob = [0u8; 8192];
+            let blob = &mut blob[..s.max_blob_len()];
+            let (mut pk, mut sig) = ([0u8; MAX_PK_LEN], [0u8; MAX_SIG_LEN]);
+            let (pk, sig) = (&mut pk[..check.pk_len()], &mut sig[..check.sig_len()]);
+            let n = s.generate(set, blob, pk).unwrap();
+            s.sign(set, &blob[..n], b"abc", b"ctx", sig).unwrap();
+            let m = Message::Pure {
+                msg: b"abc",
+                ctx: b"ctx",
+            };
+            assert!(verify(check, pk, m, sig));
+            // A changed blob signs nothing that this key's certificate covers.
+            blob[n / 2] ^= 1;
+            if s.sign(set, &blob[..n], b"abc", b"ctx", sig).is_ok() {
+                assert!(!verify(check, pk, m, sig));
+            }
         }
     }
 

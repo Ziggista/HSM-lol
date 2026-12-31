@@ -54,7 +54,10 @@ fn has_data(feature: &str, state: &ScHsmState, store: &mut dyn KeyStore) -> bool
             .any(|m| ty.iter().any(|t| *t as u8 == m.key_type))
     };
     match feature {
-        "mldsa" => holds(&[KeyType::MlDsa65]),
+        "mldsa" => state
+            .key_index
+            .iter()
+            .any(|m| KeyType::is_post_quantum(m.key_type)),
         "rsa" => holds(&[
             KeyType::RsaPrivate2048,
             KeyType::RsaPrivate3072,

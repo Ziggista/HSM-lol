@@ -2,22 +2,18 @@
 
 #![allow(non_snake_case)]
 
-use crate::card::{Device, MAX_MESSAGE};
+use crate::card::{Device, Kind, MAX_MESSAGE};
 use crate::{table, Rv};
 use cryptoki_sys::*;
-use pico2hsm_pqc::mldsa::{self, PK_LEN, SIG_LEN};
+use pico2hsm_pqc::mldsa::{self, Set::*};
+use pico2hsm_pqc::mlkem::{self, Set::*};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::ffi::{c_void, CString};
 use std::io::IsTerminal;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Mutex, MutexGuard};
-
-const PK_SIZE: CK_ULONG = PK_LEN as CK_ULONG;
-/// AlgorithmIdentifier of ML-DSA-65 (RFC 9881: no parameters), as DER.
-const ALGORITHM: [u8; 13] = [
-    0x30, 0x0B, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03, 0x12,
-];
+use zeroize::Zeroizing;
 
 // --- State -----------------------------------------------------------------
 
@@ -28,6 +24,17 @@ struct Module {
     slots: Vec<Slot>,
     sessions: BTreeMap<CK_SESSION_HANDLE, Session>,
     last_session: CK_SESSION_HANDLE,
+    secrets: Vec<Secret>,
+}
+
+/// What ML-KEM gave: a session object, here and not on the device.
+struct Secret {
+    session: CK_SESSION_HANDLE,
+    handle: CK_OBJECT_HANDLE,
+    key_type: CK_KEY_TYPE,
+    id: Vec<u8>,
+    label: String,
+    value: Zeroizing<Vec<u8>>,
 }
 
 /// A reader.  Slot ID = place in the list, for as long as the module lives.
@@ -46,7 +53,8 @@ struct Slot {
 struct Key {
     number: u8,
     handle: CK_OBJECT_HANDLE,
-    public: Box<[u8; PK_LEN]>,
+    kind: Kind,
+    public: Vec<u8>,
     id: Vec<u8>,
     label: String,
 }
@@ -152,7 +160,7 @@ impl Module {
             Err(CKR_DEVICE_REMOVED) => {
                 s.forget();
                 s.device = None;
-                self.sessions.retain(|_, x| x.slot != slot);
+                self.end_sessions(slot);
             }
             Err(CKR_USER_NOT_LOGGED_IN) if s.logged_in => {
                 s.forget();
@@ -161,6 +169,12 @@ impl Module {
             _ => {}
         }
         r
+    }
+
+    fn end_sessions(&mut self, slot: usize) {
+        self.sessions.retain(|_, s| s.slot != slot);
+        let sessions = &self.sessions;
+        self.secrets.retain(|x| sessions.contains_key(&x.session));
     }
 
     /// Without a session there is no reason to hold the device.
@@ -174,6 +188,20 @@ impl Module {
 
     fn session(&mut self, h: CK_SESSION_HANDLE) -> Rv<&mut Session> {
         self.sessions.get_mut(&h).ok_or(CKR_SESSION_HANDLE_INVALID)
+    }
+
+    /// A secret of the session's slot, by its handle.
+    fn secret(&mut self, h: CK_SESSION_HANDLE, object: CK_OBJECT_HANDLE) -> Rv<Option<usize>> {
+        let slot = self.session(h)?.slot;
+        let here = |s: &Secret| {
+            self.sessions
+                .get(&s.session)
+                .is_some_and(|x| x.slot == slot)
+        };
+        Ok(self
+            .secrets
+            .iter()
+            .position(|s| s.handle == object && here(s)))
     }
 
     /// The session's slot and the key an object handle means.
@@ -221,15 +249,16 @@ impl Slot {
             for number in c.keys()? {
                 if let Some(k) = known.iter().find(|k| k.number == number) {
                     keys.push(k.clone());
-                } else if let Some(public) = c.public_key(number)? {
+                } else if let Some((kind, public)) = c.public_key(number)? {
                     seen += 2;
                     let (id, label) = c
                         .read_name(number)
                         .and_then(|f| parse_name(&f, &public))
-                        .unwrap_or_else(|| (vec![number], format!("ML-DSA key {number}")));
+                        .unwrap_or_else(|| (vec![number], default_label(kind, number)));
                     keys.push(Key {
                         number,
                         handle: seen,
+                        kind,
                         public,
                         id,
                         label,
@@ -244,21 +273,35 @@ impl Slot {
     }
 }
 
+fn default_label(kind: Kind, number: u8) -> String {
+    match kind {
+        Kind::Sign(_) => format!("ML-DSA key {number}"),
+        Kind::Kem(_) => format!("ML-KEM key {number}"),
+    }
+}
+
 // --- The name file: "P2N1" | SHA-256 of the public key, 16 bytes | ID length
 // | ID | label.  The hash ties it to the key: after `mldsa-ca.py keygen` in
 // the same place, the old name no longer counts.
 
 const NAME_MAGIC: &[u8; 4] = b"P2N1";
 
-fn name_file(public: &[u8; PK_LEN], id: &[u8], label: &str) -> Rv<Vec<u8>> {
+fn name_file(public: &[u8], id: &[u8], label: &str) -> Rv<Vec<u8>> {
     if id.is_empty() || id.len() > 64 || label.len() > 128 {
         return Err(CKR_ATTRIBUTE_VALUE_INVALID);
     }
     let hash = Sha256::digest(public);
-    Ok([NAME_MAGIC, &hash[..16], &[id.len() as u8], id, label.as_bytes()].concat())
+    Ok([
+        NAME_MAGIC,
+        &hash[..16],
+        &[id.len() as u8],
+        id,
+        label.as_bytes(),
+    ]
+    .concat())
 }
 
-fn parse_name(file: &[u8], public: &[u8; PK_LEN]) -> Option<(Vec<u8>, String)> {
+fn parse_name(file: &[u8], public: &[u8]) -> Option<(Vec<u8>, String)> {
     let rest = file.strip_prefix(NAME_MAGIC)?;
     let rest = rest.strip_prefix(&Sha256::digest(public)[..16])?;
     let (&n, rest) = rest.split_first()?;
@@ -337,26 +380,50 @@ fn version(major: u8, minor: u8) -> CK_VERSION {
 
 // --- Attributes ------------------------------------------------------------
 
-fn public_key_info(public: &[u8; PK_LEN]) -> Vec<u8> {
-    let bits = (PK_LEN + 1) as u16;
-    let all = ALGORITHM.len() as u16 + 4 + bits;
+/// SubjectPublicKeyInfo (RFC 9881, RFC 9935: an algorithm without parameters).
+fn public_key_info(kind: Kind, public: &[u8]) -> Vec<u8> {
+    let oid = match kind {
+        Kind::Sign(s) => s.oid(),
+        Kind::Kem(s) => s.oid(),
+    };
+    let n = oid.len() as u8;
+    let bits = (public.len() + 1) as u16;
+    let all = u16::from(n) + 4 + 4 + bits;
     let mut d = vec![0x30, 0x82];
     d.extend(all.to_be_bytes());
-    d.extend(ALGORITHM);
+    d.extend([0x30, n + 2, 0x06, n]);
+    d.extend(oid);
     d.extend([0x03, 0x82]);
     d.extend(bits.to_be_bytes());
     d.push(0);
-    d.extend(public.iter());
+    d.extend(public);
     d
+}
+
+/// CKA_KEY_TYPE, the mechanism, and CKA_PARAMETER_SET.
+fn numbers(kind: Kind) -> (CK_KEY_TYPE, CK_MECHANISM_TYPE, CK_ULONG) {
+    let (key_type, mechanism, set) = match kind {
+        Kind::Sign(MlDsa65) => (CKK_ML_DSA, CKM_ML_DSA, CKP_ML_DSA_65),
+        Kind::Sign(MlDsa87) => (CKK_ML_DSA, CKM_ML_DSA, CKP_ML_DSA_87),
+        Kind::Kem(MlKem768) => (CKK_ML_KEM, CKM_ML_KEM, CKP_ML_KEM_768),
+        Kind::Kem(MlKem1024) => (CKK_ML_KEM, CKM_ML_KEM, CKP_ML_KEM_1024),
+    };
+    (key_type, mechanism, set as CK_ULONG)
 }
 
 /// The value of an attribute of one of a key's two objects.
 fn attribute(k: &Key, private: bool, t: CK_ATTRIBUTE_TYPE) -> Rv<Vec<u8>> {
-    let class = if private { CKO_PRIVATE_KEY } else { CKO_PUBLIC_KEY };
+    let class = if private {
+        CKO_PRIVATE_KEY
+    } else {
+        CKO_PUBLIC_KEY
+    };
+    let (key_type, mechanism, set) = numbers(k.kind);
+    let signs = matches!(k.kind, Kind::Sign(_));
     Ok(match t {
         CKA_CLASS => number(class),
-        CKA_KEY_TYPE => number(CKK_ML_DSA),
-        CKA_PARAMETER_SET => number(CKP_ML_DSA_65 as CK_ULONG),
+        CKA_KEY_TYPE => number(key_type),
+        CKA_PARAMETER_SET => number(set),
         CKA_ID => k.id.clone(),
         CKA_LABEL => k.label.clone().into_bytes(),
         // Both objects need a login (see `Slot::look`).
@@ -365,28 +432,63 @@ fn attribute(k: &Key, private: bool, t: CK_ATTRIBUTE_TYPE) -> Rv<Vec<u8>> {
         // The device doesn't say where a key was made: it can come from a backup.
         CKA_LOCAL => flag(false),
         CKA_KEY_GEN_MECHANISM => number(CK_UNAVAILABLE_INFORMATION),
-        CKA_ALLOWED_MECHANISMS => number(CKM_ML_DSA),
-        CKA_PUBLIC_KEY_INFO => public_key_info(&k.public),
+        CKA_ALLOWED_MECHANISMS => number(mechanism),
+        CKA_PUBLIC_KEY_INFO => public_key_info(k.kind, &k.public),
         CKA_START_DATE | CKA_END_DATE | CKA_SUBJECT => Vec::new(),
         CKA_VALUE | CKA_SEED if private => return Err(CKR_ATTRIBUTE_SENSITIVE),
-        CKA_VALUE => k.public.to_vec(),
-        CKA_SIGN | CKA_SENSITIVE | CKA_ALWAYS_SENSITIVE if private => flag(true),
-        CKA_SIGN_RECOVER | CKA_DECRYPT | CKA_UNWRAP | CKA_DECAPSULATE | CKA_EXTRACTABLE
-        | CKA_WRAP_WITH_TRUSTED | CKA_ALWAYS_AUTHENTICATE
+        CKA_VALUE => k.public.clone(),
+        CKA_SENSITIVE | CKA_ALWAYS_SENSITIVE if private => flag(true),
+        CKA_SIGN if private => flag(signs),
+        CKA_DECAPSULATE if private => flag(!signs),
+        CKA_SIGN_RECOVER
+        | CKA_DECRYPT
+        | CKA_UNWRAP
+        | CKA_EXTRACTABLE
+        | CKA_WRAP_WITH_TRUSTED
+        | CKA_ALWAYS_AUTHENTICATE
             if private =>
         {
             flag(false)
         }
         // A key of the main chip leaves it in an encrypted backup.
         CKA_NEVER_EXTRACTABLE if private => flag(false),
-        CKA_VERIFY if !private => flag(true),
-        CKA_VERIFY_RECOVER | CKA_ENCRYPT | CKA_WRAP | CKA_ENCAPSULATE | CKA_TRUSTED
-            if !private =>
-        {
-            flag(false)
-        }
+        CKA_VERIFY if !private => flag(signs),
+        CKA_ENCAPSULATE if !private => flag(!signs),
+        CKA_VERIFY_RECOVER | CKA_ENCRYPT | CKA_WRAP | CKA_TRUSTED if !private => flag(false),
         _ => return Err(CKR_ATTRIBUTE_TYPE_INVALID),
     })
+}
+
+fn secret_attribute(s: &Secret, t: CK_ATTRIBUTE_TYPE) -> Rv<Zeroizing<Vec<u8>>> {
+    Ok(Zeroizing::new(match t {
+        CKA_CLASS => number(CKO_SECRET_KEY),
+        CKA_KEY_TYPE => number(s.key_type),
+        CKA_ID => s.id.clone(),
+        CKA_LABEL => s.label.clone().into_bytes(),
+        CKA_VALUE => s.value.to_vec(),
+        CKA_VALUE_LEN => number(s.value.len() as CK_ULONG),
+        CKA_PRIVATE | CKA_DESTROYABLE | CKA_EXTRACTABLE => flag(true),
+        CKA_KEY_GEN_MECHANISM => number(CK_UNAVAILABLE_INFORMATION),
+        CKA_START_DATE | CKA_END_DATE => Vec::new(),
+        // The program uses the value itself: this module has nothing to do with it.
+        CKA_TOKEN
+        | CKA_MODIFIABLE
+        | CKA_COPYABLE
+        | CKA_LOCAL
+        | CKA_SENSITIVE
+        | CKA_ALWAYS_SENSITIVE
+        | CKA_NEVER_EXTRACTABLE
+        | CKA_ENCRYPT
+        | CKA_DECRYPT
+        | CKA_SIGN
+        | CKA_VERIFY
+        | CKA_WRAP
+        | CKA_UNWRAP
+        | CKA_DERIVE
+        | CKA_TRUSTED
+        | CKA_WRAP_WITH_TRUSTED => flag(false),
+        _ => return Err(CKR_ATTRIBUTE_TYPE_INVALID),
+    }))
 }
 
 /// A template as (type, value) pairs.
@@ -400,7 +502,11 @@ unsafe fn template<'a>(
     // SAFETY: by the caller's promise, here and below.
     let list = unsafe { slice(p, n) }?;
     list.iter()
-        .map(|a| Ok((a.type_, unsafe { slice(a.pValue.cast::<u8>(), a.ulValueLen) }?)))
+        .map(|a| {
+            Ok((a.type_, unsafe {
+                slice(a.pValue.cast::<u8>(), a.ulValueLen)
+            }?))
+        })
         .collect()
 }
 
@@ -434,6 +540,7 @@ pub unsafe extern "C" fn C_Initialize(args: *mut c_void) -> CK_RV {
             slots: Vec::new(),
             sessions: BTreeMap::new(),
             last_session: 0,
+            secrets: Vec::new(),
         });
         Ok(())
     })
@@ -465,8 +572,8 @@ pub unsafe extern "C" fn C_GetInfo(info: *mut CK_INFO) -> CK_RV {
                 cryptokiVersion: version(3, 2),
                 manufacturerID: text("pico2hsm"),
                 flags: 0,
-                libraryDescription: text("ML-DSA keys of a pico2hsm"),
-                libraryVersion: version(0, 1),
+                libraryDescription: text("Post-quantum keys of a pico2hsm"),
+                libraryVersion: version(0, 2),
             },
         )
     })
@@ -617,9 +724,7 @@ pub unsafe extern "C" fn C_GetTokenInfo(id: CK_SLOT_ID, info: *mut CK_TOKEN_INFO
         let open = m.sessions.values().filter(|s| s.slot == i).count();
         let writable = m.sessions.values().filter(|s| s.slot == i && s.writable);
         let writable = writable.count();
-        let r = m.device(i, |s| {
-            s.device()?.run(|c| Ok((c.label(), c.attempts()?)))
-        });
+        let r = m.device(i, |s| s.device()?.run(|c| Ok((c.label(), c.attempts()?))));
         m.release(i);
         let (label, attempts) = r?;
         let mut flags = CKF_RNG | CKF_LOGIN_REQUIRED | CKF_TOKEN_INITIALIZED;
@@ -633,7 +738,7 @@ pub unsafe extern "C" fn C_GetTokenInfo(id: CK_SLOT_ID, info: *mut CK_TOKEN_INFO
         let mut token: CK_TOKEN_INFO = CK_TOKEN_INFO {
             label: text(label.as_deref().unwrap_or("pico2hsm")),
             manufacturerID: text("pico2hsm"),
-            model: text("ML-DSA-65"),
+            model: text("ML-DSA ML-KEM"),
             flags,
             ulMaxSessionCount: CK_EFFECTIVELY_INFINITE as CK_ULONG,
             ulSessionCount: open as CK_ULONG,
@@ -664,7 +769,16 @@ pub unsafe extern "C" fn C_GetMechanismList(
 ) -> CK_RV {
     call(|m| {
         m.slot(id)?;
-        give(&[CKM_ML_DSA_KEY_PAIR_GEN, CKM_ML_DSA], list, count)
+        give(
+            &[
+                CKM_ML_DSA_KEY_PAIR_GEN,
+                CKM_ML_DSA,
+                CKM_ML_KEM_KEY_PAIR_GEN,
+                CKM_ML_KEM,
+            ],
+            list,
+            count,
+        )
     })
 }
 
@@ -675,17 +789,21 @@ pub unsafe extern "C" fn C_GetMechanismInfo(
 ) -> CK_RV {
     call(|m| {
         m.slot(id)?;
-        let flags = match mechanism {
-            CKM_ML_DSA_KEY_PAIR_GEN => CKF_HW | CKF_GENERATE_KEY_PAIR,
-            CKM_ML_DSA => CKF_HW | CKF_SIGN | CKF_VERIFY,
+        let (small, large) = (MlDsa65.pk_len(), MlDsa87.pk_len());
+        let (kem_small, kem_large) = (MlKem768.ek_len(), MlKem1024.ek_len());
+        let (flags, min, max) = match mechanism {
+            CKM_ML_DSA_KEY_PAIR_GEN => (CKF_GENERATE_KEY_PAIR, small, large),
+            CKM_ML_DSA => (CKF_SIGN | CKF_VERIFY, small, large),
+            CKM_ML_KEM_KEY_PAIR_GEN => (CKF_GENERATE_KEY_PAIR, kem_small, kem_large),
+            CKM_ML_KEM => (CKF_ENCAPSULATE | CKF_DECAPSULATE, kem_small, kem_large),
             _ => return Err(CKR_MECHANISM_INVALID),
         };
         write(
             info,
             CK_MECHANISM_INFO {
-                ulMinKeySize: PK_SIZE,
-                ulMaxKeySize: PK_SIZE,
-                flags,
+                ulMinKeySize: min as CK_ULONG,
+                ulMaxKeySize: max as CK_ULONG,
+                flags: CKF_HW | flags,
             },
         )
     })
@@ -722,6 +840,7 @@ pub unsafe extern "C" fn C_OpenSession(
 pub unsafe extern "C" fn C_CloseSession(h: CK_SESSION_HANDLE) -> CK_RV {
     call(|m| {
         let s = m.sessions.remove(&h).ok_or(CKR_SESSION_HANDLE_INVALID)?;
+        m.secrets.retain(|x| x.session != h);
         m.release(s.slot);
         Ok(())
     })
@@ -730,7 +849,7 @@ pub unsafe extern "C" fn C_CloseSession(h: CK_SESSION_HANDLE) -> CK_RV {
 pub unsafe extern "C" fn C_CloseAllSessions(id: CK_SLOT_ID) -> CK_RV {
     call(|m| {
         m.slot(id)?;
-        m.sessions.retain(|_, s| s.slot != id as usize);
+        m.end_sessions(id as usize);
         m.release(id as usize);
         Ok(())
     })
@@ -840,6 +959,9 @@ pub unsafe extern "C" fn C_Logout(h: CK_SESSION_HANDLE) -> CK_RV {
         for s in m.sessions.values_mut().filter(|s| s.slot == slot) {
             (s.found, s.sign, s.verify) = (None, None, None);
         }
+        let sessions = &m.sessions;
+        m.secrets
+            .retain(|x| sessions.get(&x.session).is_some_and(|s| s.slot != slot));
         Ok(())
     })
 }
@@ -867,6 +989,13 @@ pub unsafe extern "C" fn C_FindObjectsInit(
                 if wanted.iter().all(fits) {
                     found.push(k.handle + CK_OBJECT_HANDLE::from(!private));
                 }
+            }
+        }
+        for x in &m.secrets {
+            let here = m.sessions.get(&x.session).is_some_and(|s| s.slot == slot);
+            let fits = |&(t, v): &(_, &[u8])| secret_attribute(x, t).is_ok_and(|x| **x == *v);
+            if here && wanted.iter().all(fits) {
+                found.push(x.handle);
             }
         }
         m.session(h)?.found = Some(found);
@@ -909,7 +1038,11 @@ pub unsafe extern "C" fn C_GetAttributeValue(
     n: CK_ULONG,
 ) -> CK_RV {
     call(|m| {
-        let (_, key) = m.object(h, object)?;
+        let secret = m.secret(h, object)?;
+        let key = match secret {
+            Some(_) => None,
+            None => Some(m.object(h, object)?.1),
+        };
         if attributes.is_null() {
             return Err(CKR_ARGUMENTS_BAD);
         }
@@ -918,8 +1051,12 @@ pub unsafe extern "C" fn C_GetAttributeValue(
         for i in 0..usize::try_from(n).map_err(|_| CKR_ARGUMENTS_BAD)? {
             // SAFETY: the caller's template has n entries.
             let a = unsafe { &mut *attributes.add(i) };
-            let r = attribute(&key, object & 1 == 0, a.type_)
-                .and_then(|v| give(&v, a.pValue.cast::<u8>(), &mut a.ulValueLen));
+            let value = match (secret, &key) {
+                (Some(i), _) => secret_attribute(&m.secrets[i], a.type_),
+                (None, Some(k)) => attribute(k, object & 1 == 0, a.type_).map(Zeroizing::new),
+                (None, None) => Err(CKR_OBJECT_HANDLE_INVALID),
+            };
+            let r = value.and_then(|v| give(&v, a.pValue.cast::<u8>(), &mut a.ulValueLen));
             if let Err(e) = r {
                 a.ulValueLen = CK_UNAVAILABLE_INFORMATION;
                 result = Err(e);
@@ -974,6 +1111,10 @@ pub unsafe extern "C" fn C_SetAttributeValue(
 /// Erases the key on the device, for good.
 pub unsafe extern "C" fn C_DestroyObject(h: CK_SESSION_HANDLE, object: CK_OBJECT_HANDLE) -> CK_RV {
     call(|m| {
+        if let Some(i) = m.secret(h, object)? {
+            m.secrets.remove(i); // wiped as it goes
+            return Ok(());
+        }
         let slot = may_write(m, h)?;
         let (_, key) = m.object(h, object)?;
         if object & 1 == 1 {
@@ -984,7 +1125,7 @@ pub unsafe extern "C" fn C_DestroyObject(h: CK_SESSION_HANDLE, object: CK_OBJECT
             s.device()?.run(|c| {
                 // Never erase a key that took this one's place.
                 match c.public_key(key.number)? {
-                    Some(p) if p == key.public => c.delete(key.number),
+                    Some((_, p)) if p == key.public => c.delete(key.number),
                     _ => Err(CKR_OBJECT_HANDLE_INVALID),
                 }
             })?;
@@ -995,7 +1136,11 @@ pub unsafe extern "C" fn C_DestroyObject(h: CK_SESSION_HANDLE, object: CK_OBJECT
 }
 
 /// What a new key's template may say, and the ID and label in it.
-fn new_key_template(list: &[(CK_ATTRIBUTE_TYPE, &[u8])], names: &mut Names) -> Rv<()> {
+fn new_key_template(
+    key_type: CK_KEY_TYPE,
+    list: &[(CK_ATTRIBUTE_TYPE, &[u8])],
+    names: &mut Names,
+) -> Rv<()> {
     let yes = |v: &[u8]| match v {
         [CK_FALSE] => Ok(false),
         [_] => Ok(true),
@@ -1014,16 +1159,28 @@ fn new_key_template(list: &[(CK_ATTRIBUTE_TYPE, &[u8])], names: &mut Names) -> R
                 true
             }
             CKA_PARAMETER_SET => {
-                names.set = true;
-                v == number(CKP_ML_DSA_65 as CK_ULONG)
+                let kind = KINDS.into_iter().find(|k| {
+                    let (t, _, set) = numbers(*k);
+                    t == key_type && v == number(set)
+                });
+                let same = names.kind.is_none() || names.kind == kind;
+                names.kind = kind;
+                same && kind.is_some()
             }
-            CKA_KEY_TYPE => v == number(CKK_ML_DSA),
+            CKA_KEY_TYPE => v == number(key_type),
+            CKA_SIGN | CKA_VERIFY => key_type == CKK_ML_DSA || !yes(v)?,
+            CKA_ENCAPSULATE | CKA_DECAPSULATE => key_type == CKK_ML_KEM || !yes(v)?,
             CKA_TOKEN => {
                 names.token |= yes(v)?;
                 yes(v)?
             }
             CKA_SENSITIVE => yes(v)?,
-            CKA_EXTRACTABLE | CKA_DECRYPT | CKA_ENCRYPT | CKA_UNWRAP | CKA_WRAP | CKA_DERIVE
+            CKA_EXTRACTABLE
+            | CKA_DECRYPT
+            | CKA_ENCRYPT
+            | CKA_UNWRAP
+            | CKA_WRAP
+            | CKA_DERIVE
             | CKA_ALWAYS_AUTHENTICATE => !yes(v)?,
             // The rest has one value here and does no harm.
             _ => true,
@@ -1040,8 +1197,15 @@ struct Names {
     id: Option<Vec<u8>>,
     label: Option<String>,
     token: bool,
-    set: bool,
+    kind: Option<Kind>,
 }
+
+const KINDS: [Kind; 4] = [
+    Kind::Sign(MlDsa65),
+    Kind::Sign(MlDsa87),
+    Kind::Kem(MlKem768),
+    Kind::Kem(MlKem1024),
+];
 
 pub unsafe extern "C" fn C_GenerateKeyPair(
     h: CK_SESSION_HANDLE,
@@ -1059,27 +1223,36 @@ pub unsafe extern "C" fn C_GenerateKeyPair(
             return Err(CKR_ARGUMENTS_BAD);
         }
         // SAFETY: not null; the caller's templates.
-        if unsafe { (*mechanism).mechanism } != CKM_ML_DSA_KEY_PAIR_GEN {
-            return Err(CKR_MECHANISM_INVALID);
-        }
+        let key_type = match unsafe { (*mechanism).mechanism } {
+            CKM_ML_DSA_KEY_PAIR_GEN => CKK_ML_DSA,
+            CKM_ML_KEM_KEY_PAIR_GEN => CKK_ML_KEM,
+            _ => return Err(CKR_MECHANISM_INVALID),
+        };
         let mut names = Names::default();
-        new_key_template(&unsafe { template(public, n_public) }?, &mut names)?;
-        new_key_template(&unsafe { template(private, n_private) }?, &mut names)?;
-        if !names.set {
-            return Err(CKR_TEMPLATE_INCOMPLETE);
-        }
+        new_key_template(
+            key_type,
+            &unsafe { template(public, n_public) }?,
+            &mut names,
+        )?;
+        new_key_template(
+            key_type,
+            &unsafe { template(private, n_private) }?,
+            &mut names,
+        )?;
+        let kind = names.kind.ok_or(CKR_TEMPLATE_INCOMPLETE)?;
         if !names.token {
             return Err(CKR_TEMPLATE_INCONSISTENT); // the device has no temporary keys
         }
         // PKCS#11 has no attribute for these two.
-        let algorithm = match option("PICO2HSM_NEW_KEYS").as_deref() {
-            None | Some("main") => 0xD5,
-            Some("w72") => 0xD7,
+        let w72 = match option("PICO2HSM_NEW_KEYS").as_deref() {
+            None | Some("main") => false,
+            Some("w72") => true,
             Some(_) => return Err(CKR_ARGUMENTS_BAD),
         };
-        let allow_hash = option("PICO2HSM_ALLOW_HASH").is_some_and(|v| v != "0");
-        if allow_hash && algorithm == 0xD7 {
-            return Err(CKR_TEMPLATE_INCONSISTENT); // the W72 signs no hash
+        let signs = matches!(kind, Kind::Sign(_));
+        let allow_hash = signs && option("PICO2HSM_ALLOW_HASH").is_some_and(|v| v != "0");
+        if w72 && (allow_hash || kind != Kind::Sign(MlDsa65)) {
+            return Err(CKR_TEMPLATE_INCONSISTENT); // the W72 has ML-DSA-65, and signs no hash
         }
         m.device(slot, |s| {
             s.look()?;
@@ -1092,16 +1265,15 @@ pub unsafe extern "C" fn C_GenerateKeyPair(
                     .find(|k| !taken.contains(k))
                     .ok_or(CKR_DEVICE_MEMORY)?;
                 let id = names.id.unwrap_or_else(|| vec![number]);
-                let label = names
-                    .label
-                    .unwrap_or_else(|| format!("ML-DSA key {number}"));
-                name_file(&[0; PK_LEN], &id, &label)?; // refuse before making the key
-                let public = c.generate(number, algorithm, allow_hash)?;
+                let label = names.label.unwrap_or_else(|| default_label(kind, number));
+                name_file(&[], &id, &label)?; // refuse before making the key
+                let public = c.generate(number, kind, w72, allow_hash)?;
                 let key = Key {
                     number,
                     handle,
                     id,
                     label,
+                    kind,
                     public,
                 };
                 let file = name_file(&key.public, &key.id, &key.label)?;
@@ -1148,11 +1320,25 @@ unsafe fn plain_mldsa(mechanism: *const CK_MECHANISM) -> Rv<()> {
     Ok(())
 }
 
-fn begin(m: &mut Module, h: CK_SESSION_HANDLE, object: CK_OBJECT_HANDLE) -> Rv<Operation> {
-    let (_, key) = m.object(h, object).map_err(|e| match e {
+/// The key an operation names; `kem`: it has to be ML-KEM, or else ML-DSA.
+fn key_for(
+    m: &mut Module,
+    h: CK_SESSION_HANDLE,
+    object: CK_OBJECT_HANDLE,
+    kem: bool,
+) -> Rv<(usize, Key)> {
+    let (slot, key) = m.object(h, object).map_err(|e| match e {
         CKR_OBJECT_HANDLE_INVALID => CKR_KEY_HANDLE_INVALID,
         e => e,
     })?;
+    if matches!(key.kind, Kind::Kem(_)) != kem {
+        return Err(CKR_KEY_TYPE_INCONSISTENT);
+    }
+    Ok((slot, key))
+}
+
+fn begin(m: &mut Module, h: CK_SESSION_HANDLE, object: CK_OBJECT_HANDLE) -> Rv<Operation> {
+    let (_, key) = key_for(m, h, object, false)?;
     Ok(Operation {
         key,
         data: Vec::new(),
@@ -1186,7 +1372,7 @@ pub unsafe extern "C" fn C_SignInit(
 }
 
 /// FIPS 204 µ for pure ML-DSA with an empty context.
-fn representative(public: &[u8; PK_LEN], message: &[u8]) -> [u8; 64] {
+fn representative(public: &[u8], message: &[u8]) -> [u8; 64] {
     use sha3::digest::{ExtendableOutput, Update, XofReader};
     let mut tr = [0u8; 64];
     let mut mu = [0u8; 64];
@@ -1215,11 +1401,15 @@ fn finish_sign(
         s.sign = None;
         return Err(CKR_ARGUMENTS_BAD);
     }
+    let Kind::Sign(set) = op.key.kind else {
+        return Err(CKR_KEY_TYPE_INCONSISTENT);
+    };
+    let size = set.sig_len() as CK_ULONG;
     // Asking for the size, or too little room, leaves the operation as it was.
     // SAFETY: not null.
     let room = unsafe { len.read() };
-    if out.is_null() || room < SIG_LEN as CK_ULONG {
-        write(len, SIG_LEN as CK_ULONG)?;
+    if out.is_null() || room < size {
+        write(len, size)?;
         return if out.is_null() {
             Ok(())
         } else {
@@ -1237,10 +1427,10 @@ fn finish_sign(
         let d = s.device()?;
         tell_to_press();
         if data.len() <= MAX_MESSAGE {
-            d.run(|c| c.sign(key.number, &data, false))
+            d.run(|c| c.sign(key.number, set, &data, false))
         } else {
             let mu = representative(&key.public, &data);
-            d.run(|c| c.sign(key.number, &mu, true))
+            d.run(|c| c.sign(key.number, set, &mu, true))
         }
     })?;
     // The key may have been replaced since it was listed.
@@ -1298,9 +1488,11 @@ fn update(op: Option<&mut Operation>, data: &[u8]) -> Rv<()> {
 // --- Verifying, on the PC --------------------------------------------------
 
 fn verify(key: &Key, data: &[u8], sig: &[u8]) -> bool {
-    let message = mldsa::Message::Pure { msg: data, ctx: &[] };
-    sig.try_into()
-        .is_ok_and(|sig| mldsa::verify(&key.public, message, sig))
+    let message = mldsa::Message::Pure {
+        msg: data,
+        ctx: &[],
+    };
+    matches!(key.kind, Kind::Sign(set) if mldsa::verify(set, &key.public, message, sig))
 }
 
 pub unsafe extern "C" fn C_VerifyInit(
@@ -1332,7 +1524,7 @@ fn finish_verify(m: &mut Module, h: CK_SESSION_HANDLE, more: &[u8], sig: &[u8]) 
     let op = m.session(h)?.verify.take();
     let mut op = op.ok_or(CKR_OPERATION_NOT_INITIALIZED)?;
     op.data.extend_from_slice(more);
-    if sig.len() != SIG_LEN {
+    if !matches!(op.key.kind, Kind::Sign(set) if sig.len() == set.sig_len()) {
         return Err(CKR_SIGNATURE_LEN_RANGE);
     }
     if !verify(&op.key, &op.data, sig) {
@@ -1349,7 +1541,11 @@ pub unsafe extern "C" fn C_Verify(
     sig_len: CK_ULONG,
 ) -> CK_RV {
     // SAFETY: the caller's message and signature.
-    call(|m| finish_verify(m, h, unsafe { slice(data, n) }?, unsafe { slice(sig, sig_len) }?))
+    call(|m| {
+        finish_verify(m, h, unsafe { slice(data, n) }?, unsafe {
+            slice(sig, sig_len)
+        }?)
+    })
 }
 
 pub unsafe extern "C" fn C_VerifyUpdate(
@@ -1371,6 +1567,169 @@ pub unsafe extern "C" fn C_VerifyFinal(
 ) -> CK_RV {
     // SAFETY: the caller's signature.
     call(|m| finish_verify(m, h, &[], unsafe { slice(sig, sig_len) }?))
+}
+
+// --- ML-KEM ----------------------------------------------------------------
+
+/// # Safety
+/// `mechanism` is null or a mechanism.
+unsafe fn plain_mlkem(mechanism: *const CK_MECHANISM) -> Rv<()> {
+    // SAFETY: by the caller's promise.
+    let mech = unsafe { mechanism.as_ref() }.ok_or(CKR_ARGUMENTS_BAD)?;
+    match mech.mechanism {
+        CKM_ML_KEM if mech.ulParameterLen == 0 => Ok(()),
+        CKM_ML_KEM => Err(CKR_MECHANISM_PARAM_INVALID),
+        _ => Err(CKR_MECHANISM_INVALID),
+    }
+}
+
+/// What the template of a secret may say.  It is a session object whose value
+/// the program reads: nothing on the device could use it.
+fn secret_template(list: &[(CK_ATTRIBUTE_TYPE, &[u8])]) -> Rv<Secret> {
+    let mut s = Secret {
+        session: 0,
+        handle: 0,
+        key_type: CKK_GENERIC_SECRET,
+        id: Vec::new(),
+        label: String::new(),
+        value: Zeroizing::new(Vec::new()),
+    };
+    for &(t, v) in list {
+        let fits = match t {
+            CKA_CLASS => v == number(CKO_SECRET_KEY),
+            CKA_KEY_TYPE => {
+                let known = [CKK_GENERIC_SECRET, CKK_AES, CKK_HKDF];
+                let found = known.into_iter().find(|k| v == number(*k));
+                s.key_type = found.unwrap_or(s.key_type);
+                found.is_some()
+            }
+            CKA_VALUE_LEN => v == number(mlkem::SECRET_LEN as CK_ULONG),
+            CKA_ID => {
+                s.id = v.to_vec();
+                true
+            }
+            CKA_LABEL => {
+                s.label = as_text(v)?;
+                true
+            }
+            CKA_TOKEN | CKA_SENSITIVE => v == [CK_FALSE],
+            CKA_EXTRACTABLE => v != [CK_FALSE],
+            CKA_VALUE => false,
+            // What it may be used for is up to the program that reads it.
+            _ => true,
+        };
+        if !fits {
+            return Err(CKR_TEMPLATE_INCONSISTENT);
+        }
+    }
+    Ok(s)
+}
+
+fn keep(
+    m: &mut Module,
+    h: CK_SESSION_HANDLE,
+    slot: usize,
+    s: Secret,
+    out: *mut CK_ULONG,
+) -> Rv<()> {
+    m.slots[slot].seen += 2;
+    let handle = m.slots[slot].seen;
+    write(out, handle)?;
+    m.secrets.push(Secret {
+        session: h,
+        handle,
+        ..s
+    });
+    Ok(())
+}
+
+/// On the PC: it takes only the public key.
+pub unsafe extern "C" fn C_EncapsulateKey(
+    h: CK_SESSION_HANDLE,
+    mechanism: *mut CK_MECHANISM,
+    object: CK_OBJECT_HANDLE,
+    attributes: *mut CK_ATTRIBUTE,
+    n: CK_ULONG,
+    out: *mut CK_BYTE,
+    len: *mut CK_ULONG,
+    secret: *mut CK_OBJECT_HANDLE,
+) -> CK_RV {
+    call(|m| {
+        // SAFETY: the caller's mechanism and template.
+        unsafe { plain_mlkem(mechanism) }?;
+        let (slot, key) = key_for(m, h, object, true)?;
+        if object & 1 == 0 {
+            return Err(CKR_KEY_FUNCTION_NOT_PERMITTED);
+        }
+        let mut s = secret_template(&unsafe { template(attributes, n) }?)?;
+        let Kind::Kem(set) = key.kind else {
+            return Err(CKR_KEY_TYPE_INCONSISTENT);
+        };
+        let mut ct = vec![0u8; set.ct_len()];
+        // SAFETY: `len` is null or the caller's.
+        let room = unsafe { len.as_ref() }.copied().unwrap_or(0);
+        if out.is_null() || room < ct.len() as CK_ULONG {
+            return give(&ct, out, len); // the size, or CKR_BUFFER_TOO_SMALL
+        }
+        if secret.is_null() {
+            return Err(CKR_ARGUMENTS_BAD);
+        }
+        let mut random = Zeroizing::new([0u8; mlkem::RND_LEN]);
+        getrandom::fill(&mut random[..]).map_err(|_| CKR_FUNCTION_FAILED)?;
+        let value = mlkem::encapsulate(set, &key.public, &random, &mut ct);
+        let value = value.map_err(|_| CKR_FUNCTION_FAILED)?;
+        s.value.extend_from_slice(&value[..]);
+        give(&ct, out, len)?;
+        keep(m, h, slot, s, secret)
+    })
+}
+
+/// On the device, after APPROVE.  A damaged ciphertext gives another secret
+/// and no error: ML-KEM works like that.
+pub unsafe extern "C" fn C_DecapsulateKey(
+    h: CK_SESSION_HANDLE,
+    mechanism: *mut CK_MECHANISM,
+    object: CK_OBJECT_HANDLE,
+    attributes: *mut CK_ATTRIBUTE,
+    n: CK_ULONG,
+    ciphertext: *mut CK_BYTE,
+    len: CK_ULONG,
+    secret: *mut CK_OBJECT_HANDLE,
+) -> CK_RV {
+    call(|m| {
+        // SAFETY: the caller's mechanism, template and ciphertext.
+        unsafe { plain_mlkem(mechanism) }?;
+        let (slot, key) = key_for(m, h, object, true)?;
+        if object & 1 == 1 {
+            return Err(CKR_KEY_FUNCTION_NOT_PERMITTED);
+        }
+        let mut s = secret_template(&unsafe { template(attributes, n) }?)?;
+        let ct = unsafe { slice(ciphertext, len) }?;
+        let Kind::Kem(set) = key.kind else {
+            return Err(CKR_KEY_TYPE_INCONSISTENT);
+        };
+        if ct.len() != set.ct_len() {
+            return Err(CKR_ENCRYPTED_DATA_LEN_RANGE);
+        }
+        if secret.is_null() {
+            return Err(CKR_ARGUMENTS_BAD);
+        }
+        if !m.slots[slot].logged_in {
+            return Err(CKR_USER_NOT_LOGGED_IN);
+        }
+        s.value = m.device(slot, |s| {
+            let d = s.device()?;
+            tell_to_press();
+            d.run(|c| {
+                // Never answer with a key that took this one's place.
+                match c.public_key(key.number)? {
+                    Some((_, p)) if p == key.public => c.decapsulate(key.number, set, ct),
+                    _ => Err(CKR_KEY_HANDLE_INVALID),
+                }
+            })
+        })?;
+        keep(m, h, slot, s, secret)
+    })
 }
 
 pub unsafe extern "C" fn C_GenerateRandom(
@@ -1395,11 +1754,12 @@ pub unsafe extern "C" fn C_GenerateRandom(
 mod tests {
     use super::*;
 
-    fn key() -> Key {
+    fn key(kind: Kind) -> Key {
         Key {
             number: 3,
             handle: 2,
-            public: Box::new([7; PK_LEN]),
+            kind,
+            public: vec![7; kind.public_key_len()],
             id: vec![3],
             label: "ca".into(),
         }
@@ -1407,55 +1767,115 @@ mod tests {
 
     #[test]
     fn a_name_counts_only_for_its_own_key() {
-        let file = name_file(&[7; PK_LEN], &[1, 2], "Lab Issuing CA é").unwrap();
-        let (id, label) = parse_name(&file, &[7; PK_LEN]).unwrap();
+        let file = name_file(&[7; 1952], &[1, 2], "Lab Issuing CA é").unwrap();
+        let (id, label) = parse_name(&file, &[7; 1952]).unwrap();
         assert_eq!((&id[..], &label[..]), (&[1, 2][..], "Lab Issuing CA é"));
-        assert!(parse_name(&file, &[8; PK_LEN]).is_none());
+        assert!(parse_name(&file, &[8; 1952]).is_none());
         for n in 0..file.len() - "Lab Issuing CA é".len() {
-            assert!(parse_name(&file[..n], &[7; PK_LEN]).is_none());
+            assert!(parse_name(&file[..n], &[7; 1952]).is_none());
         }
-        assert!(name_file(&[7; PK_LEN], &[], "x").is_err());
-        assert!(name_file(&[7; PK_LEN], &[0; 65], "x").is_err());
+        assert!(name_file(&[7; 1952], &[], "x").is_err());
+        assert!(name_file(&[7; 1952], &[0; 65], "x").is_err());
     }
 
     #[test]
     fn private_values_are_never_given() {
-        for t in [CKA_VALUE, CKA_SEED] {
-            assert_eq!(attribute(&key(), true, t), Err(CKR_ATTRIBUTE_SENSITIVE));
+        for k in KINDS.map(key) {
+            for t in [CKA_VALUE, CKA_SEED] {
+                assert_eq!(attribute(&k, true, t), Err(CKR_ATTRIBUTE_SENSITIVE));
+            }
+            assert_eq!(attribute(&k, false, CKA_VALUE).unwrap(), k.public);
         }
-        assert_eq!(attribute(&key(), false, CKA_VALUE).unwrap(), [7; PK_LEN]);
+    }
+
+    #[test]
+    fn a_key_does_only_what_its_kind_can() {
+        for k in KINDS.map(key) {
+            let signs = matches!(k.kind, Kind::Sign(_));
+            assert_eq!(attribute(&k, true, CKA_SIGN).unwrap(), flag(signs));
+            assert_eq!(attribute(&k, false, CKA_VERIFY).unwrap(), flag(signs));
+            assert_eq!(attribute(&k, true, CKA_DECAPSULATE).unwrap(), flag(!signs));
+            assert_eq!(attribute(&k, false, CKA_ENCAPSULATE).unwrap(), flag(!signs));
+            assert_eq!(Kind::of_public_key(k.public.len()), Some(k.kind));
+        }
     }
 
     #[test]
     fn a_public_key_info_has_right_lengths() {
-        let d = public_key_info(&[7; PK_LEN]);
-        let (0x30, body, []) = crate::card::tlv(&d).unwrap() else {
-            panic!()
-        };
-        let (0x30, _, rest) = crate::card::tlv(body).unwrap() else {
-            panic!()
-        };
-        let (0x03, bits, []) = crate::card::tlv(rest).unwrap() else {
-            panic!()
-        };
-        assert_eq!(bits.len(), 1 + PK_LEN);
+        for k in KINDS.map(key) {
+            let d = public_key_info(k.kind, &k.public);
+            let (0x30, body, []) = crate::card::tlv(&d).unwrap() else {
+                panic!()
+            };
+            let (0x30, _, rest) = crate::card::tlv(body).unwrap() else {
+                panic!()
+            };
+            let (0x03, bits, []) = crate::card::tlv(rest).unwrap() else {
+                panic!()
+            };
+            assert_eq!(bits.len(), 1 + k.public.len());
+        }
     }
 
     #[test]
     fn a_reader_name_holds_the_serial() {
-        assert_eq!(serial("pico2hsm HSM (E6614C775B5E3C2B) 00 00"), "E6614C775B5E3C2B");
+        assert_eq!(
+            serial("pico2hsm HSM (E6614C775B5E3C2B) 00 00"),
+            "E6614C775B5E3C2B"
+        );
         assert_eq!(serial("Virtual PCD 00 00"), "0");
     }
 
     #[test]
-    fn only_a_65_token_key_can_be_made() {
-        let set = number(CKP_ML_DSA_65 as CK_ULONG);
-        let wrong = number(CKP_ML_DSA_87 as CK_ULONG);
-        let t = |list: &[(CK_ATTRIBUTE_TYPE, &[u8])]| new_key_template(list, &mut Names::default());
-        assert!(t(&[(CKA_PARAMETER_SET, &set), (CKA_TOKEN, &[1])]).is_ok());
-        assert!(t(&[(CKA_PARAMETER_SET, &wrong)]).is_err());
-        assert!(t(&[(CKA_EXTRACTABLE, &[1])]).is_err());
-        assert!(t(&[(CKA_SENSITIVE, &[0])]).is_err());
-        assert!(t(&[(CKA_TOKEN, &[0])]).is_err());
+    fn only_token_keys_of_a_known_set_can_be_made() {
+        let try_it = |key_type, list: &[(CK_ATTRIBUTE_TYPE, &[u8])]| {
+            let mut names = Names::default();
+            new_key_template(key_type, list, &mut names).map(|()| names.kind)
+        };
+        for k in KINDS {
+            let (key_type, _, set) = numbers(k);
+            let set = number(set);
+            let list: [(_, &[u8]); 2] = [(CKA_PARAMETER_SET, &set), (CKA_TOKEN, &[1])];
+            assert_eq!(try_it(key_type, &list), Ok(Some(k)));
+        }
+        let (dsa, set_44) = (CKK_ML_DSA, number(CKP_ML_DSA_44 as CK_ULONG));
+        assert!(try_it(dsa, &[(CKA_PARAMETER_SET, &set_44)]).is_err());
+        assert!(try_it(dsa, &[(CKA_EXTRACTABLE, &[1])]).is_err());
+        assert!(try_it(dsa, &[(CKA_SENSITIVE, &[0])]).is_err());
+        assert!(try_it(dsa, &[(CKA_TOKEN, &[0])]).is_err());
+        assert!(try_it(dsa, &[(CKA_DECAPSULATE, &[1])]).is_err());
+        assert!(try_it(CKK_ML_KEM, &[(CKA_SIGN, &[1])]).is_err());
+        let two: [&[u8]; 2] = [&number(2), &number(3)];
+        let list = two.map(|v| (CKA_PARAMETER_SET, v));
+        assert!(try_it(dsa, &list).is_err(), "public and private differ");
+    }
+
+    #[test]
+    fn a_secret_is_a_readable_session_object() {
+        let (class, kind, len) = (
+            number(CKO_SECRET_KEY),
+            number(CKK_GENERIC_SECRET),
+            number(32),
+        );
+        let mut s = secret_template(&[
+            (CKA_CLASS, &class),
+            (CKA_KEY_TYPE, &kind),
+            (CKA_TOKEN, &[0]),
+            (CKA_SENSITIVE, &[0]),
+            (CKA_EXTRACTABLE, &[1]),
+            (CKA_VALUE_LEN, &len),
+        ])
+        .unwrap();
+        s.value.extend([9; 32]);
+        assert_eq!(**secret_attribute(&s, CKA_VALUE).unwrap(), [9; 32]);
+        assert_eq!(**secret_attribute(&s, CKA_VALUE_LEN).unwrap(), len);
+        for bad in [
+            (CKA_TOKEN, &[1][..]),
+            (CKA_SENSITIVE, &[1]),
+            (CKA_EXTRACTABLE, &[0]),
+        ] {
+            assert!(secret_template(&[bad]).is_err());
+        }
+        assert!(secret_template(&[(CKA_VALUE_LEN, &number(16))]).is_err());
     }
 }

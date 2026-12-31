@@ -960,7 +960,7 @@ Derives a new asymmetric key pair from a stored master key (EC or symmetric) usi
 |---|---|
 | `9000` | Success |
 | `6982` | PIN not verified |
-| `6985` | No MSE key selected, or an ML-DSA key |
+| `6985` | No MSE key selected, or a post-quantum key |
 | `6A82` | Source key not found |
 | `6A80` | Empty data |
 
@@ -1650,7 +1650,7 @@ K_mac = SHA-256(DKEK || 00 00 00 02)      AES-256 key
 | Offset | Length | Field |
 |---|---|---|
 | 0 | 8 | KCV — must match the importing device's |
-| 8 | 1 | key type: `5` RSA, `6` RSA-CRT, `12` EC, `15` AES (`0xD5` ML-DSA-65 has its own layout, §3.33) |
+| 8 | 1 | key type: `5` RSA, `6` RSA-CRT, `12` EC, `15` AES (`0xD5`, `0xD8`, `0xDA` and `0xDB`, the post-quantum keys, have their own layout, §3.33) |
 | 9 | 2 + o | default algorithm OID (DER content octets) |
 | … | 2 + m | allowed algorithm IDs (tag `91` list; empty = all algorithms valid for the key type) |
 | … | 2 + a | access conditions (unused by CardContact: empty) |
@@ -1709,18 +1709,29 @@ reproduces the reference blobs byte for byte.
 
 ---
 
-### 3.33 ML-DSA-65 and the T-of-N DKEK split (feature `mldsa`)
+### 3.33 ML-DSA, ML-KEM and the T-of-N DKEK split (feature `mldsa`)
 
 pico2hsm extensions; the algorithm bytes and commands are this project's own,
-so OpenSC does not know them. LIST KEYS reports an ML-DSA key (`CC xx`) but it
+so OpenSC does not know them. LIST KEYS reports a post-quantum key (`CC xx`) but it
 has no private key descriptor (`C4xx` answers `6A82`).
+
+| Algorithm | Key | Public key | Signature or ciphertext | For a hash (µ) |
+|---|---|---|---|---|
+| `D8` | ML-DSA-87 | 2592 bytes | 4627 bytes | `D9` |
+| `D5` | ML-DSA-65 | 1952 bytes | 3309 bytes | `D6` |
+| `DB` | ML-KEM-1024 | 1568 bytes | 1568 bytes | |
+| `DA` | ML-KEM-768 | 1184 bytes | 1088 bytes | |
+
+Use `D8` and `DB` for new keys. `D7` makes an ML-DSA-65 key inside board
+version 4's W72.
 
 | Command | Data | Auth | Response |
 |---|---|---|---|
-| `00 46 <ref> 00` | `5F 29 01 D5`, then optional `D4` / `90` / `91` / `92` attributes | user PIN | `7F49 { 06 OID, 86 public key }` |
-| `80 68 <ref> D5` | the message, up to about 4,000 bytes | user PIN | signature, 3309 bytes |
-| `80 68 <ref> D6` | µ, 64 bytes: SHAKE256(SHAKE256(pk, 64) \|\| 00 00 \|\| message, 64) | user PIN | signature |
-| `80 54 60 <ref>` | — | user PIN | public key, 1952 bytes |
+| `00 46 <ref> 00` | `5F 29 01 <algorithm>`, then optional `D4` / `90` / `91` / `92` attributes | user PIN | `7F49 { 06 OID, 86 public key }` |
+| `80 68 <ref> D8` / `D5` | the message, up to about 4,000 bytes | user PIN | signature; an ML-DSA-87 one comes in two parts (`61xx`, GET RESPONSE) |
+| `80 68 <ref> D9` / `D6` | µ, 64 bytes: SHAKE256(SHAKE256(pk, 64) \|\| 00 00 \|\| message, 64) | user PIN | signature |
+| `80 62 <ref> DB` / `DA` | an ML-KEM ciphertext | user PIN | the secret, 32 bytes. A damaged ciphertext gives another secret and no error, as FIPS 203 asks |
+| `80 54 60 <ref>` | — | user PIN | public key of any of these keys |
 | `80 54 48 <check>` | — | none; PIN or SO-PIN for check 1 | state of the three storage copies; check 1 repairs first |
 | `80 54 64 00` | — | none | self-test status (`APPROVED_MODE.md`), then the SHA-256 of the release key |
 | `80 54 65 <ref>` | none, or `01` = no press needed, `00` = needed | SO-PIN | the setting; a change needs a press |
@@ -1728,30 +1739,33 @@ has no private key descriptor (`C4xx` answers `6A82`).
 | `80 54 67 00` | — | none | boot keys: version `01`, flags (bit 0 secure boot, bit 1 layout must be signed), valid slots, invalid slots, slot that signed the running image or `FF`, rollback version, fingerprint 0, fingerprint 1 |
 | `80 54 67 <80+slot>` | that key's fingerprint, 32 bytes | SO-PIN and a press | the same, after retiring the key for good; `6985` unless the other key signed the running image, `6D00` without `retire-boot-key` |
 | `80 54 61 00` | `T N`, 2 <= T <= N <= 8 | SO-PIN | — (starts a new random DKEK) |
-| `80 54 62 <x>` | a holder's key, 1249 bytes | SO-PIN | share x sealed for that key, 1222 bytes; each share and each key once |
+| `80 54 62 <x>` | a holder's key, 1665 or 1249 bytes | SO-PIN | share x sealed for that key, 1734 or 1222 bytes; each share and each key once |
 | `80 54 62 <x>` | — | SO-PIN | share x in clear, 56 bytes; `6985` with `approved-mode` |
-| `80 54 68 00` | — | SO-PIN | a new key for shares sent to this device, 1249 bytes; good for this session, and the last one made counts |
+| `80 54 68 <version>` | — | SO-PIN | a new key for shares sent to this device: `02` 1665 bytes, `00` the older kind of 1249 bytes; good for this session, and the last one made counts |
 | `80 54 63 01` | a share sealed for that key | SO-PIN | number of shares still missing |
 | `80 54 63 00` | a share in clear | SO-PIN | the same; `6985` with `approved-mode` |
 
-`D6` signs a hash the device can't check, so it works only with a key made with
-`D6` in its algorithm list (`91 02 D5 D6`); otherwise the answer is `6985`.
+`D9` and `D6` sign a hash the device can't check, so they work only with a key
+made with that byte in its algorithm list (`91 02 D8 D9`); otherwise the answer
+is `6985`.
 
-WRAP and UNWRAP (`80 72`, `80 74`) carry an ML-DSA key as
+WRAP and UNWRAP (`80 72`, `80 74`) carry these keys as
 
-`KCV(8) | D5 | 02 | salt(32) | KWP(K, seed(32) | key flags(1) | policy)`
+`KCV(8) | algorithm | 02 | salt(32) | KWP(K, seed | key flags(1) | policy)`
 
-where KWP is AES-256 key wrap with padding (SP 800-38F), K = HKDF-SHA256(salt,
-DKEK, "pico2hsm ML-DSA-65 key wrap") and policy is the key's `A5` template or
-nothing. A SmartCard-HSM can't read it.
+where KWP is AES-256 key wrap with padding (SP 800-38F), the seed has 32
+bytes for ML-DSA and 64 for ML-KEM, K = HKDF-SHA384(salt, DKEK, "pico2hsm
+ML-DSA-87 key wrap"), or whichever name fits, and policy is the key's `A5`
+template or nothing. ML-DSA-65 keeps HKDF-SHA256, so its older backups still
+open. A SmartCard-HSM can't read any of them.
 
 The new DKEK takes
 effect when the last share has been issued; `61` and `63` never replace a DKEK
 (`6985`). A split in progress is dropped at a reset or a new SELECT. Share
 layout: `pqc/src/shamir.rs`.
 
-A sealed share is encrypted under keys agreed with P-256 and with ML-KEM-768
-together, so it stays closed unless both are broken (layout:
+A sealed share is encrypted under keys agreed with P-384 and with ML-KEM-1024
+(version 1: P-256 and ML-KEM-768) together, so it stays closed unless both are broken (layout:
 `security/share_box.rs`). A key that is damaged or already used in this split is
 refused, and the share can still be issued.
 
@@ -1831,8 +1845,9 @@ SC-HSM AlgorithmId bytes used in MSE SET (tag `0x80`) and directly in INS=0x68 P
 | `0x80` | ECDH generic (ALGO_EC_DH) | Any EC | OpenSC generic; response has `0x04` prefix |
 | `0x10` / `0x11` | AES-CBC encrypt / decrypt | AES | Usage-policy IDs (CIPHER P2 is pico2hsm's own) |
 | `0x18` | AES-CMAC | AES | Usage-policy ID |
-| `0xD5` | ML-DSA-65, input is the message; also the keygen algorithm | `MlDsa65` | pico2hsm ID; empty context, hedged (§3.33) |
-| `0xD6` | ML-DSA-65, input is µ (64 bytes) | `MlDsa65` | pico2hsm ID (§3.33) |
+| `0xD5` / `0xD8` | ML-DSA-65 / -87, input is the message; also the keygen algorithm | `MlDsa65`, `MlDsa87` | pico2hsm ID; empty context, hedged (§3.33) |
+| `0xD6` / `0xD9` | ML-DSA-65 / -87, input is µ (64 bytes) | `MlDsa65`, `MlDsa87` | pico2hsm ID (§3.33) |
+| `0xDA` / `0xDB` | ML-KEM-768 / -1024 decapsulation (DECIPHER); also the keygen algorithm | `MlKem768`, `MlKem1024` | pico2hsm ID (§3.33) |
 | `0x92` | WRAP | Any | Usage-policy ID for EXPORT KEY |
 | `0x82` | AES-128 keygen | Symmetric | GENERATE SYMMETRIC KEY only |
 | `0x83` | AES-192 keygen | Symmetric | |
@@ -1866,6 +1881,9 @@ SC-HSM key slot ID conventions and corresponding internal types.
 | `Aes192` | `0x83` | 24 bytes | — |
 | `Aes256` | `0x84` | 32 bytes | — |
 | `MlDsa65` | `0xD5` | 32 bytes (FIPS 204 seed) | not stored; 1952 bytes, computed |
+| `MlDsa87` | `0xD8` | 32 bytes (FIPS 204 seed) | not stored; 2592 bytes, computed |
+| `MlKem768` | `0xDA` | 64 bytes (FIPS 203 seed d, z) | not stored; 1184 bytes, computed |
+| `MlKem1024` | `0xDB` | 64 bytes (FIPS 203 seed d, z) | not stored; 1568 bytes, computed |
 
 ---
 

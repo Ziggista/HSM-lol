@@ -2,8 +2,8 @@
 //!
 //! - [`early`]: known-answer tests of what the key store needs (hashes,
 //!   MACs, AES modes, KDFs, DRBG), before it opens.
-//! - [`firmware_intact`]: the ML-DSA-65 signature over the firmware image.
-//! - [`late`]: ECDSA, ECDH, ML-DSA-65; on core1, before the first command.
+//! - [`firmware_intact`]: the ML-DSA-87 signature over the firmware image.
+//! - [`late`]: ECDSA, ECDH, ML-DSA, ML-KEM; on core1, before the first command.
 //! - [`rsa_ready`]: RSA, before its first use (a signature takes long).
 //!
 //! The first failure puts the device in the error state: every command is
@@ -14,6 +14,8 @@ use core::sync::atomic::{AtomicU32, AtomicU8, Ordering};
 
 use pico2hsm_core::error::CryptoError;
 use pico2hsm_core::key::{KeyId, KeyMaterial, KeyType};
+#[cfg(feature = "mldsa")]
+use pico2hsm_pqc::{mldsa, mlkem};
 use sha2::{Digest, Sha256, Sha384, Sha512};
 
 use super::{asymmetric, drbg::HmacDrbg, kdf, symmetric};
@@ -107,7 +109,8 @@ const fn hex<const N: usize>(s: &str) -> [u8; N] {
 
 // Answers from hashlib, OpenSSL (through Python's `cryptography`) and, for
 // the DRBG, an independent implementation; ECDSA from RFC 6979 A.2.5 and
-// the ML-DSA key from NIST ACVP keyGen FIPS204, ML-DSA-65, test 26.
+// the ML-DSA keys from NIST ACVP keyGen FIPS204, tests 26 (ML-DSA-65) and 65
+// (ML-DSA-87, one that signs `M` at the first try).
 const K: [u8; 32] = hex("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f");
 const M: &[u8; 32] = b"pico2hsm power-on self-test.....";
 const SHA256_OUT: [u8; 32] =
@@ -134,20 +137,36 @@ const RSA_KEY: &[u8] = include_bytes!("selftest/rsa2048_public_test_key.der");
 #[cfg(feature = "rsa")]
 const RSA_SHA256_OF_SIG: [u8; 32] =
     hex("c26d4168207de40aa66ddf7cb614cfed62684f2dabe77947f570943a72029827");
+/// Parameter set, seed, SHA-256 of the public key and of the signature.
 #[cfg(feature = "mldsa")]
-const MLDSA_SEED: [u8; 32] =
-    hex("a991fd42b071d49c48ae3e75c647459e0daad1e1ba356a04801912d3294bcff8");
-#[cfg(feature = "mldsa")]
-const MLDSA_SHA256_OF_PK: [u8; 32] =
-    hex("b1a7d0d2f0d7a04b9d5ffccd9bd578864dab4a01cdd7f70a05cd1f4f0672e43a");
-#[cfg(feature = "mldsa")]
-const MLDSA_SHA256_OF_SIG: [u8; 32] =
-    hex("1959f8835d0053e8a653ef6ef27eefcd60e71340f77648b89e23dddf34649830");
+const MLDSA: [(mldsa::Set, [u8; 32], [u8; 32], [u8; 32]); 2] = [
+    (
+        mldsa::Set::MlDsa65,
+        hex("a991fd42b071d49c48ae3e75c647459e0daad1e1ba356a04801912d3294bcff8"),
+        hex("b1a7d0d2f0d7a04b9d5ffccd9bd578864dab4a01cdd7f70a05cd1f4f0672e43a"),
+        hex("1959f8835d0053e8a653ef6ef27eefcd60e71340f77648b89e23dddf34649830"),
+    ),
+    (
+        mldsa::Set::MlDsa87,
+        hex("231dffd4ef00d4fced694de9f513288ace987c08dd67fab12d69ede84cddbbdd"),
+        hex("154cac3eced862025adbaee8c86b2f4aad7230d2e5dacb87b74c9b71bb9bbafc"),
+        hex("48a72ae8d49f917322af7fec547d5aa278c9c6146e21a8b04672648816fa76ab"),
+    ),
+];
 
-/// See `share_box::mlkem_digest`; checked against OpenSSL.
+/// SHA-256 of encapsulation key, ciphertext and secret, see [`mlkem`];
+/// checked against OpenSSL.
 #[cfg(feature = "mldsa")]
-const MLKEM_SHA256: [u8; 32] =
-    hex("521871050c375f96b3aa17a13338bd397eaa4adaf3a88644aea04259fb07d834");
+const MLKEM: [(mlkem::Set, [u8; 32]); 2] = [
+    (
+        mlkem::Set::MlKem768,
+        hex("521871050c375f96b3aa17a13338bd397eaa4adaf3a88644aea04259fb07d834"),
+    ),
+    (
+        mlkem::Set::MlKem1024,
+        hex("ef2e9926ed7a161bdcc85caaecb88965f23004edc74082472b4aa0b64569c342"),
+    ),
+];
 
 fn key() -> Option<KeyMaterial> {
     Some(KeyMaterial {
@@ -232,18 +251,51 @@ fn ecdh() -> Option<()> {
 #[cfg(feature = "mldsa")]
 #[inline(never)]
 fn mldsa() -> Option<()> {
-    use pico2hsm_pqc::mldsa::{public_key, sign, verify, Message, PK_LEN, SIG_LEN};
-    let mut pk = [0u8; PK_LEN];
-    let mut sig = [0u8; SIG_LEN];
+    use mldsa::{public_key, sign, verify, Message, MAX_PK_LEN, MAX_SIG_LEN};
+    let mut pk = [0u8; MAX_PK_LEN];
+    let mut sig = [0u8; MAX_SIG_LEN];
     let msg = Message::Pure { msg: M, ctx: &[] };
-    public_key(&MLDSA_SEED, &mut pk).ok()?;
-    let keygen = Sha256::digest(pk)[..] == MLDSA_SHA256_OF_PK;
-    crate::WATCHDOG_HEARTBEAT.fetch_add(1, Ordering::Relaxed);
-    sign(&MLDSA_SEED, msg, &[0; 32], &mut sig).ok()?;
-    let signed = Sha256::digest(sig)[..] == MLDSA_SHA256_OF_SIG;
-    let good = verify(&pk, msg, &sig);
-    sig[100] ^= 1;
-    (keygen && signed && good && !verify(&pk, msg, &sig)).then_some(())
+    for (set, seed, pk_hash, sig_hash) in &MLDSA {
+        let (pk, sig) = (&mut pk[..set.pk_len()], &mut sig[..set.sig_len()]);
+        public_key(*set, seed, pk).ok()?;
+        let keygen = Sha256::digest(&*pk)[..] == *pk_hash;
+        crate::WATCHDOG_HEARTBEAT.fetch_add(1, Ordering::Relaxed);
+        sign(*set, seed, msg, &[0; 32], sig).ok()?;
+        let signed = Sha256::digest(&*sig)[..] == *sig_hash;
+        let good = verify(*set, pk, msg, sig);
+        sig[100] ^= 1;
+        if !(keygen && signed && good && !verify(*set, pk, msg, sig)) {
+            return None;
+        }
+    }
+    Some(())
+}
+
+/// Key from a seed, encapsulation with fixed randomness, decapsulation, and
+/// rejection of a damaged ciphertext.
+#[cfg(feature = "mldsa")]
+#[inline(never)]
+fn mlkem() -> Option<()> {
+    let seed: [u8; mlkem::SEED_LEN] = core::array::from_fn(|i| i as u8);
+    let mut ek = [0u8; mlkem::MAX_EK_LEN];
+    let mut ct = [0u8; mlkem::MAX_CT_LEN];
+    for (set, digest) in &MLKEM {
+        let (ek, ct) = (&mut ek[..set.ek_len()], &mut ct[..set.ct_len()]);
+        mlkem::public_key(*set, &seed, ek).ok()?;
+        let k = mlkem::encapsulate(*set, ek, &[0x3C; 32], ct).ok()?;
+        let h = Sha256::new()
+            .chain_update(&*ek)
+            .chain_update(&*ct)
+            .chain_update(&k[..])
+            .finalize();
+        let good = *mlkem::decapsulate(*set, &seed, ct).ok()? == *k;
+        ct[7] ^= 1;
+        let rejected = *mlkem::decapsulate(*set, &seed, ct).ok()? != *k;
+        if !(h[..] == *digest && good && rejected) {
+            return None;
+        }
+    }
+    Some(())
 }
 
 fn run(tests: &[(Test, fn() -> Option<()>)]) -> bool {
@@ -285,9 +337,7 @@ pub fn late() -> bool {
         #[cfg(feature = "mldsa")]
         (Test::MlDsa, mldsa),
         #[cfg(feature = "mldsa")]
-        (Test::MlKem, || {
-            (crate::security::share_box::mlkem_digest()? == MLKEM_SHA256).then_some(())
-        }),
+        (Test::MlKem, mlkem),
     ]);
     if ok {
         let _ = STATE.compare_exchange(0, PASSED, Ordering::SeqCst, Ordering::SeqCst);
@@ -334,11 +384,11 @@ pub struct ImageSignature {
     magic: [u8; 16],
     /// Bytes of the image, from the start of flash.
     len: [u8; 4],
-    public_key: [u8; 1952],
-    signature: [u8; 3309],
+    public_key: [u8; 2592],
+    signature: [u8; 4627],
 }
 
-pub const IMAGE_MAGIC: [u8; 16] = *b"pico2hsm-imgsig1";
+pub const IMAGE_MAGIC: [u8; 16] = *b"pico2hsm-imgsig2";
 const BOOT_BLOCK: usize = 256;
 #[cfg(feature = "mldsa")]
 const CONTEXT: &[u8] = b"pico2hsm firmware";
@@ -347,15 +397,15 @@ const CONTEXT: &[u8] = b"pico2hsm firmware";
 static IMAGE_SIGNATURE: ImageSignature = ImageSignature {
     magic: IMAGE_MAGIC,
     len: [0; 4],
-    public_key: [0; 1952],
-    signature: [0; 3309],
+    public_key: [0; 2592],
+    signature: [0; 4627],
 };
 
 /// Check `image` against the signature at `at`.  `None`: not signed.
 #[cfg(feature = "mldsa")]
 #[inline(never)]
 pub fn check_image(image: &[u8], sig: &ImageSignature, sig_at: usize) -> Option<bool> {
-    use pico2hsm_pqc::mldsa::{verify, Message};
+    use mldsa::{verify, Message, Set};
     let len = u32::from_le_bytes(sig.len) as usize;
     if len == 0 {
         return None;
@@ -379,7 +429,7 @@ pub fn check_image(image: &[u8], sig: &ImageSignature, sig_at: usize) -> Option<
         msg: &h.finalize(),
         ctx: CONTEXT,
     };
-    Some(verify(&sig.public_key, msg, &sig.signature))
+    Some(verify(Set::MlDsa87, &sig.public_key, msg, &sig.signature))
 }
 
 /// Check the running firmware.  A missing signature is allowed only in
@@ -439,6 +489,10 @@ mod tests {
             ("drbg", drbg),
             ("ecdsa", ecdsa),
             ("ecdh", ecdh),
+            #[cfg(feature = "mldsa")]
+            ("mldsa", mldsa),
+            #[cfg(feature = "mldsa")]
+            ("mlkem", mlkem),
         ] {
             assert!(f().is_some(), "{name}");
         }
@@ -450,34 +504,21 @@ mod tests {
     }
 
     #[test]
-    fn mldsa_answer() {
-        use pico2hsm_pqc::mldsa::{sign, Message, SIG_LEN};
-        let mut sig = [0u8; SIG_LEN];
-        sign(
-            &MLDSA_SEED,
-            Message::Pure { msg: M, ctx: &[] },
-            &[0; 32],
-            &mut sig,
-        )
-        .unwrap();
-        std::println!("{:02x?}", &Sha256::digest(sig)[..]);
-        assert!(mldsa().is_some());
-    }
-
-    #[test]
     fn image_signature_covers_everything_but_the_boot_block_and_itself() {
-        use pico2hsm_pqc::mldsa::{public_key, sign, Message, SIG_LEN};
+        use pico2hsm_pqc::mldsa::{public_key, sign, Message, Set};
+        const SET: Set = Set::MlDsa87;
+        const SIG_LEN: usize = SET.sig_len();
         let mut image = std::vec![0x5Au8; 20_000];
         let sig_at = 9_001;
         let mut s = ImageSignature {
             magic: IMAGE_MAGIC,
             len: 0u32.to_le_bytes(),
-            public_key: [0; 1952],
+            public_key: [0; SET.pk_len()],
             signature: [0; SIG_LEN],
         };
         assert_eq!(check_image(&image, &s, sig_at), None);
         s.len = 19_000u32.to_le_bytes();
-        public_key(&K, &mut s.public_key).unwrap();
+        public_key(SET, &K, &mut s.public_key).unwrap();
         let mut h = Sha384::new();
         h.update(&image[256..sig_at]);
         h.update(&image[sig_at + SIG_LEN..19_000]);
@@ -485,7 +526,7 @@ mod tests {
             msg: &h.finalize(),
             ctx: CONTEXT,
         };
-        sign(&K, msg, &[0; 32], &mut s.signature).unwrap();
+        sign(SET, &K, msg, &[0; 32], &mut s.signature).unwrap();
         assert_eq!(check_image(&image, &s, sig_at), Some(true));
         for (at, ok) in [
             (0, true),

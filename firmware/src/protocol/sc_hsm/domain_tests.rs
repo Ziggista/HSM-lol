@@ -21,7 +21,11 @@ fn apdu(cla: u8, ins: u8, p1: u8, p2: u8, data: &[u8]) -> heapless::Vec<u8, 300>
     v
 }
 
-fn run(hsm: &mut ScHsm, store: &mut BlobStore, a: &[u8]) -> (u16, heapless::Vec<u8, 4098>) {
+fn run(
+    hsm: &mut ScHsm,
+    store: &mut BlobStore,
+    a: &[u8],
+) -> (u16, pico2hsm_core::apdu::ResponseBytes) {
     let mut r = hsm.process_apdu_with_store(a, store);
     let n = r.len();
     let sw = u16::from_be_bytes([r[n - 2], r[n - 1]]);
@@ -272,7 +276,7 @@ fn read_prkd(
     hsm: &mut ScHsm,
     store: &mut BlobStore,
     key_ref: u8,
-) -> (u16, heapless::Vec<u8, 4098>) {
+) -> (u16, pico2hsm_core::apdu::ResponseBytes) {
     run(
         hsm,
         store,
@@ -329,7 +333,7 @@ struct Dev {
     pubk: [u8; 65],
 }
 
-type Resp = (u16, heapless::Vec<u8, 4098>);
+type Resp = (u16, pico2hsm_core::apdu::ResponseBytes);
 
 impl Dev {
     fn new() -> Self {

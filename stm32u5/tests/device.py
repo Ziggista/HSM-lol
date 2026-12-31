@@ -111,7 +111,11 @@ class Device:
 
     def raw(self, apdu, timeout=120):
         r = self.ask(b"A", apdu, timeout)
-        return r[:-2], int.from_bytes(r[-2:], "big")
+        data = r[:-2]
+        while r[-2] == 0x61:  # an ML-DSA-87 signature comes in two parts
+            r = self.ask(b"A", bytes.fromhex("00C00000000000"), timeout)
+            data += r[:-2]
+        return data, int.from_bytes(r[-2:], "big")
 
     def send(self, cla, ins, p1, p2, data=b"", timeout=120):
         lc = b"\0" + struct.pack(">H", len(data)) if data else b"\0"
