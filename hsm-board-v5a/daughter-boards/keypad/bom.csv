@@ -1,0 +1,10 @@
+Designator,Qty,Value,Manufacturer part,JLCPCB part,Package
+SW1-SW21,21,"plug-in socket for MX switches, fitted on the back",Kailh CPG151101S11,,surface pads
+,21,"MX keyboard switch, 3 or 5 pin",any,,plugs into the socket
+,21,"1u keycap with clear top for a paper label",any,,
+J1,1,"2x10 boxed ribbon cable header, 2.54 mm, fitted on the back",,,through hole
+J2,1,"1x4 socket, 2.54 mm",,,through hole
+D1,1,3 mm green light,,,through hole
+D2,1,3 mm red light,,,through hole
+"R1,R2",2,"1k, 1/4 W or smaller",,,through hole
+,1,"20-way ribbon cable, 2x10 sockets, 30 cm",Adafruit 5294 or similar,,
