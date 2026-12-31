@@ -86,9 +86,10 @@ impl crate::storage::KeyStore for BlobStore {
     }
 }
 
-const P256_ORDER: [u8; 32] = [
-    0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
-    0xBC, 0xE6, 0xFA, 0xAD, 0xA7, 0x17, 0x9E, 0x84, 0xF3, 0xB9, 0xCA, 0xC2, 0xFC, 0x63, 0x25, 0x51,
+pub(crate) const P384_ORDER: [u8; 48] = [
+    0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+    0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xC7, 0x63, 0x4D, 0x81, 0xF4, 0x37, 0x2D, 0xDF,
+    0x58, 0x1A, 0x0D, 0xB2, 0x48, 0xB0, 0xA7, 0x7A, 0xEC, 0xEC, 0x19, 0x6A, 0xCC, 0xC5, 0x29, 0x73,
 ];
 
 fn apdu(cla: u8, ins: u8, p1: u8, p2: u8, data: &[u8]) -> heapless::Vec<u8, 300> {
@@ -118,12 +119,12 @@ pub(crate) fn logged_in() -> ScHsm {
     hsm
 }
 
-/// GAKP data for a P-256 key with the given attribute TLVs appended.
+/// GAKP data for a P-384 key with the given attribute TLVs appended.
 fn gakp(attrs: &[u8]) -> heapless::Vec<u8, 200> {
     let mut d = heapless::Vec::new();
-    d.extend_from_slice(&[0x5F, 0x29, 0x01, 0x00, 0x7F, 0x49, 0x22, 0x85, 0x20])
+    d.extend_from_slice(&[0x5F, 0x29, 0x01, 0x00, 0x7F, 0x49, 0x32, 0x85, 0x30])
         .unwrap();
-    d.extend_from_slice(&P256_ORDER).unwrap();
+    d.extend_from_slice(&P384_ORDER).unwrap();
     d.extend_from_slice(attrs).unwrap();
     d
 }
@@ -151,7 +152,7 @@ fn algorithm_list_allows_listed_and_refuses_others() {
         SW_CONDITIONS_NOT_SATISFIED
     );
     // ECDH (DECIPHER 80) is not in the list either.
-    let point = [0x04u8; 65];
+    let point = [0x04u8; 97];
     let (sw, _) = run(&mut hsm, &mut store, &apdu(0x80, 0x62, 1, 0x80, &point));
     assert_eq!(sw, SW_CONDITIONS_NOT_SATISFIED);
     // Nor is GENERAL AUTHENTICATE (ECDSA SHA-256 = 73: allowed) ...
@@ -253,7 +254,6 @@ fn failed_counter_write_refuses_the_operation() {
     assert_eq!(sign(&mut hsm, &mut store, 5, ALGO_EC_RAW), SW_OK);
 }
 
-#[cfg(not(feature = "approved-mode"))]
 #[test]
 fn legacy_key_without_policy_is_unrestricted() {
     let (mut hsm, mut store) = (logged_in(), BlobStore::new());
@@ -261,9 +261,12 @@ fn legacy_key_without_policy_is_unrestricted() {
     // Byte-for-byte the P2K4 format older firmware writes and reads.
     assert_eq!(store.magic(KeyId::sc_hsm(0, 6)), *b"P2K4");
     let saves = store.saves;
-    for algo in [ALGO_EC_RAW, ALGO_EC_SHA1, ALGO_EC_SHA256, ALGO_EC_SHA512] {
+    for algo in [ALGO_EC_RAW, ALGO_EC_SHA256, ALGO_EC_SHA512] {
         assert_eq!(sign(&mut hsm, &mut store, 6, algo), SW_OK);
     }
+    // SHA-1 signatures are disallowed.
+    let sha1 = sign(&mut hsm, &mut store, 6, ALGO_EC_SHA1) == SW_OK;
+    assert_eq!(sha1, crate::crypto::DEPRECATED);
     assert_eq!(store.saves, saves, "no counter, no writes");
 }
 
@@ -336,7 +339,6 @@ fn policy_survives_wrap_and_unwrap() {
     assert_eq!(generate(&mut hsm, &mut store, 0x10, &attrs), SW_OK);
     let (sw, blob) = run(&mut hsm, &mut store, &apdu(0x80, 0x72, 0x10, 0x92, &[]));
     assert_eq!(sw, SW_OK);
-    assert_eq!(blob[8], 12, "CardContact EC key blob");
     // Restore into another slot: same list and domain.
     assert_eq!(import(&mut hsm, &mut store, 0x11, &blob), SW_OK);
     let restored = store.load(KeyId::sc_hsm(0, 0x11)).unwrap();
@@ -374,7 +376,7 @@ fn counter_limited_key_is_not_exportable() {
     let blob = hsm
         .state
         .dkek
-        .wrap_legacy(&key.private_key, 0x13, 0, &policy, &mut FwRng)
+        .wrap_legacy(&key.private_key, 0x15, 0, &policy, &mut FwRng)
         .unwrap();
     assert_eq!(import(&mut hsm, &mut store, 0x16, &blob), SW_OK);
     assert_eq!(sign(&mut hsm, &mut store, 0x16, ALGO_EC_RAW), SW_OK);
@@ -387,15 +389,15 @@ fn counter_limited_key_is_not_exportable() {
 #[test]
 fn proprietary_codes_are_checked_as_their_cardcontact_operation() {
     // Regression (review): the per-curve codes were checked as themselves,
-    // and 23 (ECDH P-256 here) is CardContact's RSA-OAEP decrypt.
+    // and 23 (ECDH P-256 here; 25 is P-384) is CardContact's RSA-OAEP decrypt.
     let (mut hsm, mut store) = (logged_in(), BlobStore::new());
     // List meant for an RSA key (OAEP decrypt) does not authorise ECDH.
     assert_eq!(
         generate(&mut hsm, &mut store, 0x17, &[0x91, 0x01, 0x23]),
         SW_OK
     );
-    let point = [0x04u8; 65];
-    let (sw, _) = run(&mut hsm, &mut store, &apdu(0x80, 0x62, 0x17, 0x23, &point));
+    let point = [0x04u8; 97];
+    let (sw, _) = run(&mut hsm, &mut store, &apdu(0x80, 0x62, 0x17, 0x25, &point));
     assert_eq!(sw, SW_CONDITIONS_NOT_SATISFIED);
     // ECDH (80) in the list covers the per-curve ECDH code too (the
     // garbage point is then refused by the ECDH itself, not the policy).
@@ -403,43 +405,43 @@ fn proprietary_codes_are_checked_as_their_cardcontact_operation() {
         generate(&mut hsm, &mut store, 0x18, &[0x91, 0x01, 0x80]),
         SW_OK
     );
-    let (sw, _) = run(&mut hsm, &mut store, &apdu(0x80, 0x62, 0x18, 0x23, &point));
+    let (sw, _) = run(&mut hsm, &mut store, &apdu(0x80, 0x62, 0x18, 0x25, &point));
     assert_ne!(sw, SW_OK);
     assert_ne!(sw, 0x6A84);
     let peer = crate::crypto::asymmetric::generate_ec_keypair(
-        pico2hsm_core::key::KeyType::EcPrivateP256,
+        pico2hsm_core::key::KeyType::EcPrivateP384,
         &mut FwRng,
     )
     .unwrap();
     let (sw, _) = run(
         &mut hsm,
         &mut store,
-        &apdu(0x80, 0x62, 0x18, 0x23, &peer.public_key),
+        &apdu(0x80, 0x62, 0x18, 0x25, &peer.public_key),
     );
     assert_eq!(sw, SW_OK);
     // ...but not signing.
     assert_eq!(
-        sign(&mut hsm, &mut store, 0x18, 0x13),
+        sign(&mut hsm, &mut store, 0x18, 0x15),
         SW_CONDITIONS_NOT_SATISFIED
     );
-    // Pre-hashed ECDSA 13 is ALGO_EC_RAW (70) for the policy.
+    // Pre-hashed ECDSA 15 is ALGO_EC_RAW (70) for the policy.
     assert_eq!(
         generate(&mut hsm, &mut store, 0x19, &[0x91, 0x01, 0x70]),
         SW_OK
     );
-    assert_eq!(sign(&mut hsm, &mut store, 0x19, 0x13), SW_OK);
+    assert_eq!(sign(&mut hsm, &mut store, 0x19, 0x15), SW_OK);
     assert_eq!(
-        generate(&mut hsm, &mut store, 0x1A, &[0x91, 0x01, 0x13]),
+        generate(&mut hsm, &mut store, 0x1A, &[0x91, 0x01, 0x15]),
         SW_OK
     );
     assert_eq!(
-        sign(&mut hsm, &mut store, 0x1A, 0x13),
+        sign(&mut hsm, &mut store, 0x1A, 0x15),
         SW_CONDITIONS_NOT_SATISFIED
     );
 }
 
 #[test]
-fn list_without_wrap_forbids_export_and_plain_keys_export_cardcontact() {
+fn list_without_wrap_forbids_export_and_plain_keys_export() {
     let (mut hsm, mut store) = (logged_in(), BlobStore::new());
     with_dkek(&mut hsm);
     assert_eq!(
@@ -451,6 +453,10 @@ fn list_without_wrap_forbids_export_and_plain_keys_export_cardcontact() {
     assert_eq!(generate(&mut hsm, &mut store, 0x13, &[]), SW_OK);
     let (sw, blob) = run(&mut hsm, &mut store, &apdu(0x80, 0x72, 0x13, 0x92, &[]));
     assert_eq!(sw, SW_OK);
+    if !crate::crypto::DEPRECATED {
+        assert_eq!(&blob[8..10], &[0xCC, 2], "AES key wrap");
+        return;
+    }
     // CardContact EC blob, empty algorithm list and access conditions.
     assert_eq!(blob[8], 12);
     assert_eq!(&blob[9..11], &[0x00, 0x0A]);

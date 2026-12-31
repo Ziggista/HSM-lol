@@ -172,7 +172,10 @@ pub(crate) fn life() {
     assert_eq!(d.generate(), 0x6982);
     assert_eq!(d.user(USER), 0x9000);
     assert_eq!((d.generate(), d.sign()), (0x9000, 0x9000));
-    assert_eq!((d.stored(1), d.stored(0xFE)), (32 + 29, 32 + 29));
+    assert_eq!(d.stored(1), 32 + 29);
+    if crate::crypto::DEPRECATED {
+        assert_eq!(d.stored(0xFE), 32 + 29, "the device key");
+    }
     d.replug();
     assert_eq!(d.sign(), 0x6982);
     assert_eq!(d.user(USER), 0x9000);
@@ -402,7 +405,7 @@ fn the_dkek_is_locked_away_with_the_session() {
         assert_eq!(d.send(0x52, 0, 0, &[]), (0x9000, open.clone()));
         assert_eq!(d.user(USER), 0x9000);
         assert_eq!(d.d.sc_hsm.state.dkek.get_dkek(), Some(&[5; 32]));
-        assert!(d.d.sc_hsm.state.domain.is_some());
+        assert_eq!(d.d.sc_hsm.state.domain.is_some(), crate::crypto::DEPRECATED);
         assert_eq!(d.send(0x52, 0, 0, &[]), (0x9000, open.clone()));
     }
     // A wrong PIN ends the session and what it had open.

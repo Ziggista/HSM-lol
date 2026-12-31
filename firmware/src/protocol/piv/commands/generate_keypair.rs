@@ -109,6 +109,10 @@ pub fn handle_with_store(
         _ => return ApduResponse::err(0x6A81), // function not supported
     };
 
+    if !crate::crypto::asymmetric::curve_in_use(key_type) {
+        return ApduResponse::err(0x6A81);
+    }
+
     // Generate the key pair
     let mut rng = FwRng;
     let keypair = match crate::crypto::asymmetric::generate_ec_keypair(key_type, &mut rng) {

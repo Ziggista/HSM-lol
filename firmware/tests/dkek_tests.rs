@@ -400,6 +400,7 @@ fn test_share_blob_roundtrip_via_import() {
 // Tests — DKEK exchange (simplified Noise-like P-256 ECDH)
 // ---------------------------------------------------------------------------
 
+#[cfg(feature = "deprecated-algorithms")]
 #[test]
 fn test_noise_exchange_roundtrip() {
     use pico2hsm_core::key::KeyType as CryptoKeyType;
@@ -451,6 +452,7 @@ fn test_noise_exchange_roundtrip() {
     );
 }
 
+#[cfg(feature = "deprecated-algorithms")]
 #[test]
 fn test_noise_recv_wrong_key_fails() {
     use pico2hsm_core::key::KeyType as CryptoKeyType;
@@ -490,6 +492,7 @@ fn test_noise_recv_wrong_key_fails() {
     );
 }
 
+#[cfg(feature = "deprecated-algorithms")]
 #[test]
 fn test_noise_send_without_dkek_fails() {
     let mut rng = DeterministicRng::seeded(0x1234);

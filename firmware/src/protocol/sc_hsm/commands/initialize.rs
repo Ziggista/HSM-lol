@@ -325,8 +325,9 @@ pub fn handle(
 
     // Generate device identity P-256 keypair for DKEK exchange.
     // Stored at reserved slot 0xFE; public key written to EF 0x2F02.
+    // Nothing uses it without `deprecated-algorithms`.
     crate::CORE1_PROGRESS.store(32, core::sync::atomic::Ordering::Relaxed);
-    {
+    if crate::crypto::DEPRECATED {
         use crate::crypto::asymmetric::generate_ec_keypair;
         use crate::protocol::sc_hsm::FwRng;
         use crate::security::key_management::{AlgorithmId, KeyObject, KeyType as KmType};
