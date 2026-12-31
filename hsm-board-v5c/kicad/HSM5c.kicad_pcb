@@ -33299,10 +33299,10 @@
 		(layer "Edge.Cuts")
 		(uuid "9732bf08-6d2d-4bba-b254-7794ad9fb733")
 	)
-	(gr_text "RESET"
-		(at 44.2 97.4 0)
+	(gr_text "CR2032"
+		(at 43.2 78.8 0)
 		(layer "F.SilkS")
-		(uuid "60b0ce48-a52f-4462-9b52-3055f3f6781f")
+		(uuid "8833e492-1fd0-4f87-b2e6-23bf61c9d4df")
 		(effects
 			(font
 				(size 0.7 0.7)
@@ -33310,10 +33310,21 @@
 			)
 		)
 	)
-	(gr_text "CR2032, + UP"
-		(at 45.2 81.6 0)
+	(gr_text "+ UP"
+		(at 43.2 80.1 0)
 		(layer "F.SilkS")
-		(uuid "8833e492-1fd0-4f87-b2e6-23bf61c9d4df")
+		(uuid "5ba5ed0b-bab5-4072-998e-1fedb5430aa4")
+		(effects
+			(font
+				(size 0.7 0.7)
+				(thickness 0.105)
+			)
+		)
+	)
+	(gr_text "RESET"
+		(at 44.2 97.4 0)
+		(layer "F.SilkS")
+		(uuid "60b0ce48-a52f-4462-9b52-3055f3f6781f")
 		(effects
 			(font
 				(size 0.7 0.7)

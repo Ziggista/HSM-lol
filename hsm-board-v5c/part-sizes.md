@@ -48,4 +48,4 @@ Solder bridges, test points and mounting holes have no body. The eight empty 0 o
 
 With both boards, the screen and all 21 keys stacked at these sizes, a check of each part's outside box found nothing overlapping. The boards sit 11 mm apart. This doesn't cover your case, solder height or cables.
 
-**Three printed labels get covered once the parts are on:** the pin names beside the key board socket are half hidden (they are also printed in full on the back), the end of `CR2032, + UP` runs under the coin holder, and one `W72` label sits tight against `1.1V`. This is only print, not wiring.
+**Some printed labels are covered or tight once the parts are on:** the pin names beside the key board socket are half hidden (they are also printed in full on the back), and one `W72` label sits tight against `1.1V`. This is only print, not wiring. The coin holder's label was partly covered too, and has moved clear to its left.

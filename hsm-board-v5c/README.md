@@ -71,33 +71,67 @@ A full box is A$156 and a main board alone is A$136. A main board without keys u
 - PCBWay's assembly page also showed a US$30 order discount, which isn't counted. With it, PCBWay would be about A$874, still dearer.
 - Shipping, pins, sockets, coin cell parts and postage are allowances.
 
-### 20 and 100 boxes
+### Bigger runs
 
-| A$ with GST, W72 included, without case or keycaps | 20 boxes, each | Total | 100 boxes, each | Total |
+| Boxes | JLCPCB, A$ each | JLCPCB, total | PCBWay, A$ each | PCBWay, total |
 | --- | --- | --- | --- | --- |
-| **JLCPCB** | **126** | 2,510 | **93** | 9,280 |
-| PCBWay | 161 | 3,210 | 101 | 10,100 |
+| 20 | 126 | 2,510 | 161 | 3,210 |
+| 25 | 114 | 2,860 | 142 | 3,550 |
+| **50** | **103** | 5,140 | 119 | 5,930 |
+| 100 | 95 | 9,500 | 103 | 10,255 |
+| 200 | 92 | 18,430 | 97 | 19,480 |
+| 500 | 86 | 43,180 | 90 | 44,830 |
 
-Nobody has quoted the full files at these sizes, so allow about 10 to 15 percent either way. Worked out on 31 December 2026, with one spare set of main chips, W72s, SE052Fs, flash and other larger chips at 20, and two at 100.
+With GST and the W72, without case or keycaps. Worked out on 31 December 2026 with a few spare chips. Nobody has quoted the full files at these sizes, so allow about 10 to 15 percent either way.
 
-| US$ | JLCPCB, 20 | PCBWay, 20 | JLCPCB, 100 | PCBWay, 100 | From |
-| --- | --- | --- | --- | --- | --- |
-| Main boards | 53.60 | 110.98 | 96.70 | 183.06 | Live calculators, by size |
-| Key boards | 22.90 | 56.70 | 83.80 | 156.53 | Live calculators, by size |
-| Fitting | 70 | 372.25 | 195 | 520 | JLCPCB: my sum from its [published fees](https://jlcpcb.com/help/article/pcb-assembly-price). PCBWay: live at 20, between its 50 and 200 prices at 100 |
-| Main chips | 278 | 297 | 1,244 | 1,244 | JLCPCB at 20: its signed-in price for 10. The rest: Mouser's price list |
-| SE052F | 167 | 167 | 442 | 442 | JLCPCB's pre-order price at 20, Mouser's price list at 100 |
-| W72 | 148 | 148 | 626 | 626 | DigiKey's price list |
-| All other fitted parts | 295 | 295 | 1,219 | 1,219 | JLCPCB's live prices for the flash, backup chips, switch, TCA9555 and USB-C. About US$1.20 a board is allowed for small parts |
-| **Total, before shipping and GST** | **1,034** | **1,447** | **3,907** | **4,391** | |
+**50 is the best value.** A box costs A$23 less than in a run of 20. Doubling to 100 saves only A$8 more.
 
-Then in A$, the same for both, at 20 and 100 boxes: shipping 100 and 180, customs entry 150 each, screens 232 and 1,085, switches 130 and 630, sockets, pins, cells and postage 140 and 600. These are allowances.
+**Where prices drop:**
+
+| Quantity | What gets cheaper |
+| --- | --- |
+| 25 | Main chip 15.45 to 13.82, W72 7.03 to 6.66, SE052F 5.17 to 4.64 (US$) |
+| 100 | Main chip to 13.31, W72 to 6.14, SE052F to 4.33, 64 MB flash 8.30 to 7.13, backup chip 1.24 to 1.07 |
+| 260 and 300 | W72 to 5.82 at 260, 64 MB flash to 6.42 at 300 |
+| 500 | Main chip to 12.47, W72 to 5.60 (from 520), SE052F to 4.02 |
+
+The bare boards have no big step. Their set-up fee is just shared by more boards.
+
+**One box in a run of 100:**
+
+| A$ | JLCPCB | PCBWay |
+| --- | --- | --- |
+| Main chip | 20.91 | 20.91 |
+| 64 MB flash | 11.20 | 11.20 |
+| Screen | 11.07 | 11.07 |
+| W72 | 9.65 | 9.65 |
+| SE052F | 6.80 | 6.80 |
+| Key switches | 6.30 | 6.30 |
+| Sockets, coin holder and cell, pins, spacers | 6.00 | 6.00 |
+| Two backup chips | 3.36 | 3.36 |
+| Fitting the parts | 3.00 | 7.43 |
+| DIP switch, light chip, CH340C, two USB-C | 2.67 | 2.67 |
+| Resistors, capacitors, lights, buttons and other small parts | 1.57 | 1.57 |
+| Main board, bare | 1.49 | 2.82 |
+| Key board, bare | 1.29 | 2.41 |
+| Shipping | 1.80 | 1.80 |
+| Customs entry | 1.50 | 1.50 |
+| GST on the boards, parts and shipping | 6.37 | 7.06 |
+| **Total** | **95** | **103** |
+
+**Where the prices come from:**
+
+- **Read live:** bare boards at both makers, PCBWay's fitting, the main chip ([ST's own shop](https://estore.st.com/en/stm32u5a5rjt6q-cpn.html)), and JLCPCB's prices for the flash, backup chips, light chip and USB-C. JLCPCB's key board price at 25 and 50, and most fees at 25, are worked out between live prices.
+- **From stored copies of the page:** the W72 (DigiKey), SE052F (Mouser) and DIP switch (JLCPCB).
+- **My sum:** JLCPCB's fitting, from its [published fees](https://jlcpcb.com/help/article/pcb-assembly-price).
+- **Allowances:** small parts, shipping, customs, screens, switches and hardware. Screens and switches use small-shop prices, so buying them in bulk should cost less.
 
 **Watch for these at bigger sizes:**
 
-- **Backup chips:** JLCPCB had 183 free. 100 boards need 200.
+- **Backup chips:** JLCPCB had 183 free, enough for 91 boards.
+- **JLCPCB's cheap assembly stops at 50 boards.** Bigger runs use its Standard service, which is in the figures above.
 - **CH340C serial chip:** JLCPCB now lists C84681 as unavailable. Its replacement, C7464026, is on pre-order at about US$0.51.
-- **W72:** JLCPCB had 3, so they have to be bought in at any size.
+- **W72:** JLCPCB had 3, so they have to be bought in at any size. DigiKey listed 1,290.
 - **Chips bought through JLCPCB can cost more than the shop's own price.** It asked about a third more than Mouser for the main chip. That would add about A$10 a box at 100.
 - **Your time isn't counted.** The screen, keys, sockets and coin holder are fitted by hand, and each box needs its firmware loaded.
 
@@ -294,7 +328,7 @@ Everything else matches [rev A's pin map](../hsm-board-v5a/README.md#pin-map). T
 | Check | Result |
 | --- | --- |
 | KiCad circuit check, both boards | 0 errors |
-| KiCad board check, main board, with every switch and light | 0 unconnected, 0 spacing errors, circuit and board match. 17 warnings: 5 printed lines that touch another line or the board's edge, and outlines I removed on purpose from four pin rows and the eight link places under the DIP switch |
+| KiCad board check, main board, with every switch and light | 0 unconnected, 0 spacing errors, circuit and board match. 16 warnings: 4 printed lines that touch the board's edge, and outlines I removed on purpose from four pin rows and the eight link places under the DIP switch |
 | Ground holes under the W72, read back from the factory files | 12 holes of 0.25 mm, all at least 0.17 mm clear of the 20 paste openings. The pattern [copies NXP's own board](../w72-package-drawing.md#ground-holes-under-the-chip), but was measured from a picture. Compare it with NXP's design files before ordering |
 | KiCad board check, key board | 0 errors, 0 warnings |
 | Keys, in a model of both boards joined | With DIP switches 1 to 4 on, all 20 keys read as their own place, and all 190 pairs read correctly. Three at once can misread. Switch 5 has a place of its own that no one, two or three keys can imitate |
