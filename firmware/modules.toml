@@ -16,6 +16,8 @@ format = 1
 # needs     other modules it needs
 # clashes   modules it can't be built with
 # lose      what an owner gives up without it
+# off       switched off, and why: in no ready-made image; a build of your own
+#           can still name it
 
 [[module]]
 id = "mldsa"
@@ -52,7 +54,7 @@ code = 0x04
 feature = "applet-openpgp"
 name = "OpenPGP card"
 group = "Cards"
-about = "Sign and decrypt mail, sign Git commits and log in over SSH with GnuPG."
+about = "Sign and decrypt mail, sign Git commits and log in over SSH with GnuPG, with P-384, P-521 or RSA keys."
 note = "OpenPGP keys are not guarded by the secure chip."
 lose = "GnuPG won't see the board as a card."
 
@@ -62,8 +64,9 @@ code = 0x05
 feature = "applet-openpgp-curve25519"
 name = "Ed25519 and X25519"
 group = "Cards"
-about = "The modern curves for OpenPGP. Without this, OpenPGP has the NIST curves only."
-needs = ["openpgp"]
+about = "Curve25519 keys for OpenPGP."
+needs = ["openpgp", "deprecated"]
+off = "NIST has deprecated these curves. OpenPGP uses P-384 or P-521 instead."
 clashes = ["approved"]
 lose = "No Ed25519 or X25519 keys in OpenPGP."
 
@@ -73,10 +76,21 @@ code = 0x10
 feature = "approved-mode"
 name = "Approved algorithms only"
 group = "Policy"
-about = "Leaves out or refuses what NIST has not approved: secp256k1, SHA-1 signatures, RSA decryption, 3DES and more."
-clashes = ["curve25519"]
+about = "Also refuses what NIST has not approved but not deprecated by name: RSA decryption, and backup key shares in clear."
+clashes = ["curve25519", "deprecated"]
 restricts = true
-lose = "Algorithms that NIST has not approved stay available."
+lose = "RSA decryption and backup key shares in clear stay available."
+
+[[module]]
+id = "deprecated"
+code = 0x11
+feature = "deprecated-algorithms"
+name = "Deprecated algorithms"
+group = "Policy"
+about = "P-256, secp256k1 and the other curves but P-384 and P-521, SHA-1 and SHA-224 signatures, 3DES in PIV, and backups in the SmartCard-HSM format."
+clashes = ["approved"]
+off = "NIST lists them as deprecated. Checking old signatures and restoring old backups works without it."
+lose = "No new keys, signatures or backups with them. A stored P-256 or secp256k1 key can't sign."
 
 # ── Boards ───────────────────────────────────────────────────────────────────
 
@@ -126,7 +140,7 @@ steps = [
 steps = [
   "Lock a new chip first, with a loader built for your own key: docs/STM32U5.md. The last step of that can't be undone.",
   "On a board in use, see whether every stored key stays in reach: `python3 tools/python/mldsa-ca.py modules --want {want}`",
-  "Unpack the ZIP and sign it on an offline computer: `python3 stm32u5/image.py make hsm-u5.elf hsm.bin --key KEY --security 1 --release {version}` (KEY.pem and KEY.seed are your two key files)",
+  "Unpack the ZIP and sign it on an offline computer: `python3 stm32u5/image.py make hsm-u5.elf hsm.bin --key KEY --security 1 --release {version}` (KEY.seed is your key file)",
   "Send `hsm.bin` as update commands (`python3 stm32u5/image.py split hsm.bin` prints them). They need the SO-PIN and a press of APPROVE. There is no ready-made tool to send them yet.",
 ]
 
@@ -135,7 +149,7 @@ steps = [
 [[preset]]
 id = "ca"
 name = "Certificate authority"
-about = "Root and issuing CA keys: ML-DSA, ECDSA and RSA."
+about = "Root and issuing CA keys: ML-DSA, ECDSA with P-384 or P-521, and RSA."
 modules = ["rsa"]
 
 [[preset]]
@@ -154,4 +168,4 @@ modules = ["rsa", "piv"]
 id = "everything"
 name = "Everything"
 about = "All keys and both cards. The least room for CA keys."
-modules = ["rsa", "piv", "openpgp", "curve25519"]
+modules = ["rsa", "piv", "openpgp"]

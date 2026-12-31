@@ -6,7 +6,7 @@
 #       as the firmware is.
 #   run.sh size [FEATURES]
 #       the firmware of the last commit with one signer's code linked in, against
-#       the slot.  FEATURES default to rsa,mldsa,applet-piv,applet-openpgp-curve25519.
+#       the slot.  FEATURES default to rsa,mldsa,applet-piv,applet-openpgp.
 # The threshold code is another branch's: it is fetched, never copied here.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -34,7 +34,7 @@ ram)
     exec bash board/run.sh "$@"
     ;;
 size)
-    features=${1:-rsa,mldsa,applet-piv,applet-openpgp-curve25519}
+    features=${1:-rsa,mldsa,applet-piv,applet-openpgp}
     port=$work/port; rm -rf "$port" "$work/fw"; mkdir -p "$port" "$work/fw"
     python3 -I threshold-mldsa/board/port.py threshold-mldsa/vendor threshold-mldsa/Cargo.toml "$port"
     mkdir -p "$port/replay/src"; cp -r threshold-mldsa/board/replay "$port/" # port.py lists it as a member
@@ -52,7 +52,7 @@ def edit(path, *pairs):
     open(path, "w").write(s)
 on = ", ".join(f'"{f}"' for f in ["stm32u5a5", *filter(None, features.split(","))])
 edit("app/Cargo.toml",
-     ('"stm32u5a5", "rsa", "mldsa", "applet-piv", "applet-openpgp-curve25519"', on),
+     ('"stm32u5a5", "mldsa"', on),
      ("[dependencies]\n", f'[dependencies]\nrime = {{ path = "{port}/rime" }}\n'))
 # As upstream builds it: overflow checks on in its own code.
 open("Cargo.toml", "a").write("".join(
@@ -63,7 +63,7 @@ edit("app/src/main.rs",
 # Room to link even what is too big, so that its size can be read.
 edit("app/build.rs", ("LENGTH = 823K", "LENGTH = 1600K"))
 P
-    CARGO_TARGET_DIR=$work/target cargo build -q --release -p hsm-u5 --no-default-features --features all-modules --target $target
+    CARGO_TARGET_DIR=$work/target cargo build -q --release -p hsm-u5 --no-default-features --target $target
     arm-none-eabi-objcopy -O binary "$work/target/$target/release/hsm-u5" "$work/fw.bin"
     size=$(stat -c %s "$work/fw.bin")
     room=$((823 * 1024))

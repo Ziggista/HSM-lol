@@ -9,7 +9,7 @@ EMU=pathlib.Path(__file__).resolve().parent; SRC=pathlib.Path(os.environ['SRC'])
 def load(n,p): s=importlib.util.spec_from_file_location(n,p); m=importlib.util.module_from_spec(s); s.loader.exec_module(m); return m
 rel=load('rel',SRC/'tools/sign-release.py'); prov=load('prov',SRC/'tools/provision-device.py'); ca=load('ca',SRC/'tools/python/mldsa-ca.py')
 images=pathlib.Path(sys.argv[1]); index=json.load(open(images/'index.json')) if (images/'index.json').exists() else {'builds':[]}
-CODES={'mldsa':1,'rsa':2,'piv':3,'openpgp':4,'curve25519':5,'approved':16}
+CODES={'mldsa':1,'rsa':2,'piv':3,'openpgp':4,'curve25519':5,'approved':16,'deprecated':17}
 def run(b):
     chosen=set(b['modules'])
     with tempfile.TemporaryDirectory() as t:
