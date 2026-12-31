@@ -8,6 +8,8 @@ The project prefers ML-DSA-87 and ML-KEM-1024, because ASD approves the smaller 
 
 ## Short answer
 
+> **Decision, 31 December 2026:** Ziggista has ruled out the ST TPM (ST33KTPM2X and its family) for "Large". None are to be bought. What this document says about that chip is kept as a record only.
+
 1. **Nothing new goes on general sale by the end of January 2027.** The January dates found are certification steps (SEALSQ), not shop listings.
 2. **Only one separate security chip with ML-DSA-87 and ML-KEM-1024 in the chip can be bought singly from a distributor today: the NXP MCX W72**, which board version 4 already uses. That hasn't changed.
 3. **The most promising new find is ST's ST33KTPM2X TPM.** It is in stock in Australia at A$6.04 for one, in the same 32-pad package as the TPM position board version 3 had. ST says it can be upgraded by firmware to ML-DSA-44/65/87 and ML-KEM-512/768/1024, and a partner company (EnactTrust) said on 18 December 2026 that it can now deliver that update. The catch is that ST's own data sheets still describe the older firmware, and how one person gets the update is not confirmed.
@@ -93,7 +95,7 @@ Nothing found goes on open sale by the end of January 2027. What is dated:
 
 ## What this could mean for "Large"
 
-My recommendation is to put the 32-pad TPM position back on "Large" and leave it empty or fit an ST33KTPM2X. It costs about A$6 a board and two or three of the seven free pins (I2C can be shared). The same position is expected to take the SEALSQ QVault TPM 185 and the Infineon SLB 9678 when they reach shops, though the pin match should be checked against each data sheet before layout. That gives a place for an in-chip ML-DSA-87 key without betting on one vendor.
+My recommendation was to put the 32-pad TPM position back on "Large" and leave it empty or fit an ST33KTPM2X. With the ST chip ruled out, the position (now a plug-in daughter board) stays empty until a SEALSQ or Infineon chip can be had. It costs about A$6 a board and two or three of the seven free pins (I2C can be shared). The same position is expected to take the SEALSQ QVault TPM 185 and the Infineon SLB 9678 when they reach shops, though the pin match should be checked against each data sheet before layout. That gives a place for an in-chip ML-DSA-87 key without betting on one vendor.
 
 Compromises:
 

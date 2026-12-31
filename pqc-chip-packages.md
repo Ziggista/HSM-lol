@@ -6,9 +6,11 @@ Read from each maker's data sheet or data brief on the day. Nothing was measured
 
 ## Short answer
 
+> **Decision, 31 December 2026:** Ziggista has ruled out the ST TPM (ST33KTPM2X and its family) for "Large". None are to be bought. What this document says about that chip is kept as a record only.
+
 - **One 32-pad daughter board covers five or six chips.** ST, Infineon and SEALSQ all use the same 5 x 5 mm, 32-pad package with the TPM industry pin layout. Power, ground, I2C, SPI, reset and interrupt land on the same pads. Only one pad (pad 6) is treated differently, and a solder jumper deals with it.
 - **A second daughter board is needed for the NXP MCX W72** (48 pads, 7 x 7 mm). It is a small computer of its own, so its board carries a few support parts and a programming header.
-- **Two chips can be bought today to fit them:** ST33KTPM2X for the 32-pad board and MCX W72 for the 48-pad board. Every other 32-pad chip is samples only, so those positions are for later.
+- **One chip is to be bought today:** the MCX W72 for the 48-pad board. The ST chip for the 32-pad board is ruled out, and every other 32-pad chip is samples only, so the 32-pad boards are for SEALSQ or Infineon chips later.
 - The remaining candidates are either ball-grid parts with unpublished pins, or better bought as a ready-made board.
 
 ## Every candidate
@@ -95,7 +97,7 @@ For 8 main boards. Prices read on 30 and 31 December 2026.
 
 | Item | Need | Suggest | Where | About |
 |---|---|---|---|---|
-| ST33KTPM2X32DKJ1 | 8 | 3 for now, see below | element14 Australia, A$6.04 for one, 2,238 in stock | A$18 before GST |
+| ST33KTPM2X32DKJ1 | 0 | None, ruled out | | |
 | MCXW727AMFTBR | 8 | 12 | DigiKey, US$8.11 for one | US$97 |
 | 32-pad daughter boards, bare | 8 | 20 | With the main board order | Quoted with the boards |
 | 48-pad daughter boards, bare | 8 | 15 | With the main board order | Quoted with the boards |
