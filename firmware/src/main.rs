@@ -376,6 +376,11 @@ impl pico2hsm_firmware::storage::KeyStore for Core1KeyStore {
         heapless::Vec::new()
     }
     fn for_each_key(&self, _f: &mut dyn FnMut(pico2hsm_core::key::KeyId)) {}
+    fn holds_any(&self, owner: pico2hsm_core::key::AppletId) -> bool {
+        // SAFETY: as in `direct`; the list of records is in RAM or flash
+        // that only changes while core1 waits in `on_core0`.
+        unsafe { &*self.store_ptr }.holds_any(owner)
+    }
 
     fn retry_counters(
         &mut self,

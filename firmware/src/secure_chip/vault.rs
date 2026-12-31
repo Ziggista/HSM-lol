@@ -420,6 +420,9 @@ impl KeyStore for Guarded<'_> {
     fn for_each_key(&self, f: &mut dyn FnMut(KeyId)) {
         self.store.for_each_key(f)
     }
+    fn holds_any(&self, owner: AppletId) -> bool {
+        self.store.holds_any(owner)
+    }
     fn retry_counters(&mut self) -> Option<&mut dyn RetryCounterBackend> {
         self.store.retry_counters()
     }

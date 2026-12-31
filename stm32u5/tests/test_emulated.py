@@ -94,8 +94,14 @@ def clean(d):
     assert d.info()["refused"] == 0
 
 
+# The modules of this build, as tools/modules.py names them; all if not set.
+MODULES = os.environ.get("HSM_MODULES", "rsa").split("+")
+
+
 @pytest.mark.parametrize("algorithm", [MLDSA, P256, P384, K256, RSA2048])
 def test_keys_sign_and_survive_a_restart(algorithm):
+    if (algorithm == RSA2048 and "rsa" not in MODULES) or (algorithm == K256 and "approved" in MODULES):
+        pytest.skip("not in this build; test_modules.py checks that it is refused")
     with ready() as d:
         public = generate(d, 1, algorithm)
         check(d, 1, algorithm, public)

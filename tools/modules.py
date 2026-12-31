@@ -6,6 +6,7 @@
     modules.py show v3 --preset ca
     modules.py check                       modules.toml agrees with the source
     modules.py build OUT [--board v3] [--kind bench] [--only rsa+piv] [--jobs 4]
+    modules.py test RESULTS.json [--only rsa+piv] [--jobs 4]
 
 `build` makes every allowed choice for every board (or only the ones named)
 and OUT/index.json, which the web picker (picker/) reads.  Two kinds:
@@ -14,7 +15,10 @@ and OUT/index.json, which the web picker (picker/) reads.  Two kinds:
              throwaway keys only
     release  for a locked board; its owner signs it first
 
-It needs a clean checkout, `cryptography` 46+, arm-none-eabi-gcc, picotool
+`test` runs the unit tests and the emulated board's tests for every choice
+(about an hour; needs qemu-system-arm and pytest).
+
+`build` needs a clean checkout, `cryptography` 46+, arm-none-eabi-gcc, picotool
 (--picotool, PICOTOOL or the PATH; no signing needed) and two test keys that
 are kept out of git: HSM_RELEASE_SEED (32 bytes, signs the self-check) and
 HSM_U5_TEST_KEY (P-256, for version 5's bench images).
@@ -274,6 +278,66 @@ def build(a):
     print(f"{len(builds)} images in {out}")
 
 
+# ─── test ────────────────────────────────────────────────────────────────────
+
+class Tester:
+    """Every choice: the firmware's unit tests for each board, then the whole
+    firmware on an emulated processor (stm32u5/emu; the version 5 board's
+    program without its pins and flash controller)."""
+
+    def __init__(self):
+        self.host = re.search(r"host: (\S+)", run(["rustc", "-vV"])).group(1)
+        self.local, self.count, self.lock = threading.local(), itertools.count(), threading.Lock()
+    folder = Builder.folder
+
+    def unit(self, board, chosen, work):
+        feats = [BOARDS[board]["feature"], *features(chosen)]
+        env = os.environ | {"CARGO_TARGET_DIR": str(work / f"unit-{board}"), "CARGO_PROFILE_TEST_DEBUG": "0", "CARGO_INCREMENTAL": "0"}
+        out = run(["cargo", "test", "-q", "--manifest-path", "firmware/Cargo.toml", "--lib", "--no-default-features",
+                   "--features", ",".join(feats), "--target", self.host], cwd=ROOT, env=env)
+        ok, bad, ignored = map(int, re.search(r"(\d+) passed; (\d+) failed; (\d+) ignored", out).groups())
+        assert ok and not bad
+        return {"passed": ok, "ignored": ignored}
+
+    def emulated(self, chosen, work):
+        elf = work / f"emu-{label(chosen)}"
+        shutil.copy(cargo_build(ROOT / "stm32u5", "emu", [f for f in features(chosen) if f != "mldsa"], work / "emu", "emu"), elf)
+        run([sys.executable, "tools/sign-firmware.py", elf], cwd=ROOT)
+        env = os.environ | {"EMU_ELF": str(elf), "HSM_MODULES": label(chosen)}
+        out = run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests"], cwd=ROOT / "stm32u5", env=env)
+        elf.unlink()
+        last = out.strip().splitlines()[-1]
+        count = {k: int(n) for n, k in re.findall(r"(\d+) (passed|skipped|failed|error)", last)}
+        assert count.get("passed") and not count.get("failed") and not count.get("error"), last
+        return {"passed": count["passed"], "skipped": count.get("skipped", 0)}
+
+    def one(self, chosen):
+        work, r = self.folder(), {"modules": list(chosen)}
+        for name, f in [("unit-v3", lambda: self.unit("v3", chosen, work)), ("unit-v5", lambda: self.unit("v5", chosen, work)),
+                        ("emulated", lambda: self.emulated(chosen, work))]:
+            try:
+                r[name] = f()
+            except (RuntimeError, AssertionError) as e:
+                r[name] = {"failed": str(e)}
+            print(f"{label(chosen)} {name}: {r[name]}", flush=True)
+        return r
+
+
+def test(a):
+    clean = not run(["git", "status", "--porcelain"], cwd=ROOT).strip()
+    if not clean and os.environ.get("ALLOW_DIRTY") != "1":
+        sys.exit("commit your changes first")
+    wanted = [ordered(s.split("+") if s != "base" else []) for s in a.only or []] or list(choices("release"))
+    t = Tester()
+    with concurrent.futures.ThreadPoolExecutor(a.jobs) as pool:
+        results = list(pool.map(t.one, wanted))
+    bad = [label(r["modules"]) for r in results if any("failed" in v for v in r.values() if isinstance(v, dict))]
+    pathlib.Path(a.out).write_text(json.dumps({"commit": run(["git", "rev-parse", "HEAD"], cwd=ROOT).strip(), "clean": clean, "results": results}, indent=1) + "\n")
+    if bad:
+        sys.exit("failed: " + ", ".join(bad))
+    print(f"{len(results)} choices passed")
+
+
 # ─── Command line ────────────────────────────────────────────────────────────
 
 def list_all():
@@ -307,8 +371,12 @@ def main():
     b.add_argument("--only", action="append", metavar="MODULES", help="such as rsa+piv, or base")
     b.add_argument("--jobs", type=int, default=2)
     b.add_argument("--picotool", default=os.environ.get("PICOTOOL", "picotool"))
+    t = sub.add_parser("test")
+    t.add_argument("out")
+    t.add_argument("--only", action="append", metavar="MODULES")
+    t.add_argument("--jobs", type=int, default=3, help="not more than processors: each idle emulated board uses one")
     a = p.parse_args()
-    {"list": lambda: list_all(), "check": check, "show": lambda: show(a), "build": lambda: build(a)}[a.cmd]()
+    {"list": lambda: list_all(), "check": check, "show": lambda: show(a), "build": lambda: build(a), "test": lambda: test(a)}[a.cmd]()
 
 
 if __name__ == "__main__":

@@ -53,11 +53,6 @@ fn has_data(feature: &str, state: &ScHsmState, store: &mut dyn KeyStore) -> bool
             .iter()
             .any(|m| ty.iter().any(|t| *t as u8 == m.key_type))
     };
-    let mut any_of = |applet: AppletId| {
-        let mut found = false;
-        store.for_each_key(&mut |k| found |= k.applet_byte() == applet as u8);
-        found
-    };
     match feature {
         "mldsa" => holds(&[KeyType::MlDsa65]),
         "rsa" => holds(&[
@@ -65,8 +60,8 @@ fn has_data(feature: &str, state: &ScHsmState, store: &mut dyn KeyStore) -> bool
             KeyType::RsaPrivate3072,
             KeyType::RsaPrivate4096,
         ]),
-        "applet-piv" => any_of(AppletId::Piv),
-        "applet-openpgp" => any_of(AppletId::OpenPgp),
+        "applet-piv" => store.holds_any(AppletId::Piv),
+        "applet-openpgp" => store.holds_any(AppletId::OpenPgp),
         // The three OpenPGP key slots.
         "applet-openpgp-curve25519" => (0x90..=0x92).any(|slot| {
             matches!(

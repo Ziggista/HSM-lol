@@ -295,6 +295,9 @@ impl KeyStore for Store<'_> {
         Vec::new()
     }
     fn for_each_key(&self, _: &mut dyn FnMut(KeyId)) {}
+    fn holds_any(&self, owner: AppletId) -> bool {
+        self.0.holds_any(owner)
+    }
     fn retry_counters(&mut self) -> Option<&mut dyn RetryCounterBackend> {
         self.0.retry_counters()
     }
