@@ -1,0 +1,13 @@
+{
+"OLED_1.3in_SH1106_I2C_35.4x33.5mm":{"shape":"oled","mm":{"board_width":35.4,"board_height":33.5,"board_thickness":1.2,"hole_inset":[2.5,2.5],"hole_spacing":[30.4,28.5],"hole_diameter":3.0,"hole_pad_diameter":4.5,"pin1_from_left":13.89,"pins_from_top":2.0,"header_plastic":2.5,"pin_length":6.0,"glass_width":34.5,"glass_height":23.0,"glass_from_top":5.25,"glass_thickness":1.45,"active_width":29.42,"active_height":14.7,"active_from_top":7.35,"pin_front":1.6,"notch":[14.0,4.0]}},
+"SW_XKB_TS-1187A-B-A-B":{"shape":"tact","mm":{"body":5.1,"corner":1.3,"base_height":0.9,"step_width":3.65,"step_corner":1.05,"step_height":1.2,"height":1.5,"button_diameter":2.0,"lead_span":6.5,"lead_width":0.5,"lead_y":1.85,"lead_thickness":0.15}},
+"L_Murata_DFE201612P":{"shape":"inductor","mm":{"length":2.0,"width":1.6,"height":1.2,"terminal":0.5}},
+"USB_C_HRO_TYPE-C-31-M-12":{"shape":"usb_c","mm":{"shell_width":8.94,"shell_length":7.35,"shell_height":3.16,"shell_bottom":0.1,"front_from_origin":3.68,"opening_width":8.34,"opening_height":2.56,"back_wall":0.3,"tongue_width":6.69,"tongue_thickness":0.7,"tongue_length":4.45,"front_leg_y":-1.08,"rear_leg_y":3.09,"leg_length_y":[0.8,1.1],"leg_thickness":0.3,"leg_depth":1.01,"peg_diameter":0.5,"peg_depth":0.6,"peg_spacing":5.78,"peg_y":2.6,"tail_out":0.4,"tail_width":0.2,"tails_x":[0.25,0.75,1.25,1.75,2.275,2.525,3.075,3.325]}},
+"NXP_SOT619-17_HVQFN48":{"shape":"no_lead","mm":{"body_x":7.0,"body_y":7.0,"height":0.85,"standoff":0.02,"pins":48,"sides":4,"pitch":0.5,"lead_width":0.24,"lead_length":0.45,"lead_thickness":0.2,"pad_x":5.6,"pad_y":5.6}},
+"NXP_SOT917-7_HVQFN20":{"shape":"no_lead","mm":{"body_x":4.0,"body_y":4.0,"height":0.85,"standoff":0.02,"pins":20,"sides":4,"pitch":0.5,"lead_width":0.25,"lead_length":0.45,"lead_thickness":0.2,"pad_x":2.5,"pad_y":2.5}},
+"Winbond_WSON-8_8x6mm_P1.27mm":{"shape":"no_lead","mm":{"body_x":8.0,"body_y":6.0,"height":0.75,"standoff":0.02,"pins":8,"sides":2,"pitch":1.27,"lead_width":0.4,"lead_length":0.5,"lead_thickness":0.2,"pad_x":3.4,"pad_y":4.3}},
+"CR2032_Cell":{"shape":"cell","mm":{"diameter":20.0,"height":3.2}},
+"SW_MX_5pin_Milky_Yellow":{"shape":"mx","mm":{"top_housing":15.6,"lower_housing":14.0,"plate_top":5.0,"above_plate":6.6,"stem_height":3.6,"stem_cross":4.0,"stem_arm":[1.3,1.1],"post_diameter":4.0,"post_depth":3.0,"peg_diameter":1.7,"pin_depth":3.3}},
+"Keycap_1u":{"shape":"keycap","mm":{"base":[18.0,18.0],"top":[12.5,14.0],"height":8.0,"wall":1.4,"top_thickness":1.6,"top_shift":0.6,"bottom_above_board":8.8,"stem_top":15.2}},
+"Kailh_CPG151101S11":{"shape":"hotswap","mm":{"height":1.8,"contact_height":1.85,"boss_height":1.25,"boss_diameter":2.9,"body_x":[-6.04,4.86],"body_y":[0.85,6.74],"low_part":4.0,"step_x":0.9,"tab_width":1.68,"tab_x":[-7.86,6.64]}}
+}
