@@ -47,9 +47,10 @@ types "USER PIN=123456"; ok "OpenSC: the new one" "ec" pkcs11-tool --login -O
 ok "no PIN crossed" none unseen 64A21F 64A210 57621880ABCDEF01 0123456789ABCDEF 111111 111112 123456
 no "a PIN over USB" "C_Login failed" pkcs11-tool --login --pin 123456 -O
 
+back() { echo | python3 "$HERE/../../tools/python/mldsa-ca.py" pins-from box; }     # its PIN on the box again
 types "$S"; ok "let the computer send PINs" "from the computer too" ca pins-from pc
 ok "then it may" "ec" pkcs11-tool --login --pin 123456 -O
-ok "and back" "box's keys only" ca pins-from box
+ok "and back" "box's keys only" back
 no "then not" "C_Login failed" pkcs11-tool --login --pin 123456 -O
 rm -r "$W"
 [ $bad = 0 ] && echo PASS || { echo FAILED; exit 1; }

@@ -394,8 +394,13 @@ fn before(
         (0x80, 2, 1) => return set_source(desk, d, ks, Source::Pc, out),
         _ => return Err(SW_INCORRECT_P1P2),
     }
-    let (head, extra) = cmd.data.split_first_chunk::<4>().ok_or(SW_WRONG_DATA)?;
-    let (head, extra) = (*head, Vec::from_slice(extra).map_err(|_| SW_WRONG_DATA)?);
+    let &[cla, ins, p1, p2, ref extra @ ..] = cmd.data else {
+        return Err(SW_WRONG_DATA);
+    };
+    let (head, extra) = (
+        [cla, ins, p1, p2],
+        Vec::from_slice(extra).map_err(|_| SW_WRONG_DATA)?,
+    );
     type_pins(desk, d, ks, applet, head, &extra, apdu, out).map(Next::Typed)
 }
 
@@ -414,7 +419,7 @@ fn set_source(
     }
     // "No SO-PIN" has to come from a store that could have told of one.
     let up = |r: crate::storage::StoreReport| r.state == StoreState::Up;
-    if sc.so_pin_hash.is_none() && !ks.store_report().is_none_or(up) {
+    if sc.so_pin_hash.is_none() && ks.store_report().is_some_and(|r| !up(r)) {
         return Err(SW_CONDITIONS_NOT_SATISFIED);
     }
     if source(ks) != to {
