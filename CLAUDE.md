@@ -25,7 +25,7 @@ Valid board arguments: `pico2_4m`, `rp2350_one_4m`, `rp2350_one_16m` (a One with
 This script:
 - Builds with `DEFMT_LOG=trace` (required for defmt log output to survive optimisation)
 - Uses the debug profile so `#[cfg(debug_assertions)]` sentinels are active
-- Builds with `rsa,applet-piv,applet-openpgp-curve25519` (PIV/OpenPGP are required by the integration tests); `EXTRA_FEATURES=debug` adds the debug APDUs, `PROFILE=release` builds the release profile with symbols kept
+- Builds with `rsa,mldsa,applet-piv,applet-openpgp-curve25519` (PIV/OpenPGP and the deprecated algorithms are required by the integration tests; `DEPRECATED=0` builds what ships); `EXTRA_FEATURES=debug` adds the debug APDUs, `PROFILE=release` builds the release profile with symbols kept
 - **Signs a copy of the ELF with `picotool seal --hash --sign` if `ec_firmware_signing_key-bootkey0.pem` is present**
   - Signed output → `dist/pico2hsm-<feat>-debug-signed.elf`, kept for provisioning workflows. The script always **flashes the unsigned ELF** (probe-rs 0.31.0 cannot parse picotool-signed debug ELFs)
   - The OTP file `seal` writes → `dist/pico2hsm-<feat>-debug-seal-otp-ENABLES-SECURE-BOOT.json`. **Never load it**: it sets `crit1.secure_boot_enable`. Boot keys are provisioned from `tools/otp-bootkeys.sh` (two keys: `-bootkey0` signs builds, `-bootkey1` is the offline backup; `SIGNING_KEY=` overrides, `PICOTOOL=` points at a picotool built with `seal`)
@@ -108,7 +108,7 @@ Cargo features.  A client (OpenSC, GnuPG, macOS CryptoTokenKit) picks an applet 
 | *(always on)* | SC-HSM | `E8 2B 06 01 04 01 81 C3 1F 02 01` |
 | `applet-piv` | PIV (NIST SP 800-73-4) | `A0 00 00 03 08 00 00 10 00 01 00` |
 | `applet-openpgp` | OpenPGP Card 3.4 | `D2 76 00 01 24 01 ...` |
-| `applet-openpgp-curve25519` | adds Ed25519 + X25519 to OpenPGP | *(implies applet-openpgp)* |
+| `applet-openpgp-curve25519` | adds Ed25519 + X25519 to OpenPGP | *(implies applet-openpgp and deprecated-algorithms)* |
 
 PIV and OpenPGP implement `Applet` and live in `Applets`
 (`firmware/src/protocol/applets.rs`); the dispatcher knows only that interface.
@@ -124,7 +124,7 @@ cargo build -p pico2hsm-firmware --release --no-default-features --features pico
 
 # All three applets + Ed25519:
 cargo build -p pico2hsm-firmware --release --no-default-features \
-    --features pico2_4m,applet-piv,applet-openpgp,applet-openpgp-curve25519
+    --features pico2_4m,applet-piv,applet-openpgp-curve25519
 ```
 
 **Flash / RAM budget (release, all applets + RSA + curve25519, firmware 2.2.0,
@@ -268,6 +268,14 @@ Each board's LED/display driver is fully implemented (not stubbed):
 - WS2812: the `Grb` driver orders the bytes; pass `RGB8 {r, g, b}` unswapped.
 - SPI on both LCDs: 40 MHz requested = 37.5 MHz.  Never request more.
 
+## Deprecated algorithms are off
+
+Curves other than P-384 and P-521, SHA-1, SHA-224, 3DES and SmartCard-HSM
+backups are compiled in only with `deprecated-algorithms`
+(`docs/APPROVED_MODE.md`). New code asks `crypto::asymmetric::curve_in_use` before
+it makes or uses a private key. Reading old signatures and backups needs no
+feature. Run the unit tests with and without it.
+
 ## Security invariants
 
 Established by the October 2026 audit (`docs/AUDIT_2026-10.md`); keep them
@@ -407,7 +415,7 @@ or `watchdog::crumb`.  Any other lock core1 shares with core0 must be a
 
 ### Feature flags and default features
 
-`firmware/Cargo.toml` sets `default = ["rp2350_one_4m", "rsa", "applet-piv", "applet-openpgp-curve25519"]`. Using `--features X` adds to the defaults, which causes multiple conflicting board features to be active simultaneously and will fail to compile. Always use `--no-default-features` when specifying a non-default board:
+`firmware/Cargo.toml` sets `default = ["rp2350_one_4m", "rsa", "applet-piv", "applet-openpgp"]`. Using `--features X` adds to the defaults, which causes multiple conflicting board features to be active simultaneously and will fail to compile. Always use `--no-default-features` when specifying a non-default board:
 
 ```sh
 cargo check -p pico2hsm-firmware --no-default-features --features rp2350_geek_16m

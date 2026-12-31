@@ -2,7 +2,7 @@
 
 ## What this demonstrates
 
-Generates a P-256 EC keypair on the pico2hsm via the OpenSC PKCS#11 module,
+Generates a P-384 EC keypair on the pico2hsm via the OpenSC PKCS#11 module,
 lists the resulting object, and optionally deletes it. This is the standard
 cross-platform way that applications (SSH, X.509, VPN clients, signing
 tooling) talk to smartcards — if this example works, any PKCS#11-aware
@@ -67,10 +67,10 @@ export PKCS11_MODULE=/usr/lib/opensc-pkcs11.so
      --delete-object --type privkey --label pico2hsm-example-02 || true
    ```
 
-3. Generate a P-256 keypair:
+3. Generate a P-384 keypair:
    ```sh
    pkcs11-tool --module "$PKCS11_MODULE" --login --pin "$PIN" \
-     --keypairgen --key-type EC:prime256v1 \
+     --keypairgen --key-type EC:secp384r1 \
      --label pico2hsm-example-02
    ```
    Expected output ends with `Generating key pair done`.
@@ -91,7 +91,7 @@ export PKCS11_MODULE=/usr/lib/opensc-pkcs11.so
 
 `./run.sh` exits 0 and the final `--list-objects` output contains two
 entries with label `pico2hsm-example-02` (one `Private Key Object`, one
-`Public Key Object`). EC P-256 keygen on pico2hsm takes well under one
+`Public Key Object`). EC P-384 keygen on pico2hsm takes well under one
 second.
 
 ## Troubleshooting
@@ -127,10 +127,10 @@ sc-hsm-tool --initialize --so-pin 3537363231383830 --pin 648219 --dkek-shares 0
 
 **`CKR_ATTRIBUTE_VALUE_INVALID` on keygen**
 
-The curve name is wrong. pico2hsm supports `prime256v1` (P-256),
-`secp384r1` (P-384), `secp521r1` (P-521), and `secp256k1` (K-256). Don't
-pass `P-256` or `nistp256` — they aren't recognized as PKCS#11 curve
-names; use `prime256v1`.
+The curve name is wrong. pico2hsm supports
+`secp384r1` (P-384) and `secp521r1` (P-521). Don't
+pass `P-384` or `nistp384` — they aren't recognized as PKCS#11 curve
+names; use `secp384r1`.
 
 **PKCS#11 module not found**
 

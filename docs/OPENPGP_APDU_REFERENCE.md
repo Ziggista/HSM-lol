@@ -1,5 +1,9 @@
 # OpenPGP Card 3.4 APDU Reference
 
+> **This page describes a build with `deprecated-algorithms`.** The default
+> build refuses P-256, secp256k1, Ed25519, X25519, SHA-1, SHA-224 and 3DES, and
+> backs keys up in another format: [APPROVED_MODE.md](APPROVED_MODE.md#switched-off).
+
 Developer reference for implementing the OpenPGP Card Application Specification v3.4 from scratch
 in Rust `no_std` firmware. Covers every APDU command, all Data Objects, algorithm attributes,
 key slot semantics, and cryptographic operation data formats.

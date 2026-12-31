@@ -213,7 +213,7 @@ Waveshare RP2350-One  4MB             OK      flash=665816B  ram=247972B
 >
 > ```sh
 > cargo build --release -p pico2hsm-firmware --no-default-features \
->     --features pico2_4m,rsa,applet-piv,applet-openpgp-curve25519,insecure-dev-keystore
+>     --features pico2_4m,rsa,applet-piv,applet-openpgp,insecure-dev-keystore
 > cp target/thumbv8m.main-none-eabihf/release/pico2hsm /tmp/pico2hsm-dev.elf
 > picotool uf2 convert /tmp/pico2hsm-dev.elf -t elf /tmp/pico2hsm-dev.uf2 \
 >     --family rp2350-arm-s
@@ -345,9 +345,9 @@ sc-hsm-tool --initialize \
   --pin 648219 \
   --dkek-shares 0
 
-# Generate an EC P-256 key pair
+# Generate an EC P-384 key pair
 pkcs11-tool --login --pin 648219 \
-  --keypairgen --key-type EC:prime256v1 \
+  --keypairgen --key-type EC:secp384r1 \
   --id 01 --label "test-key"
 
 # Sign a test message

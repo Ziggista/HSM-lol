@@ -43,12 +43,12 @@ can re-run them to verify your setup after plugging/unplugging the device.
 | # | Title | What it shows | Firmware feature |
 |---|---|---|---|
 | [01](01-opensc-smoke/README.md) | OpenSC smoke test | Device enumerates and responds to `opensc-tool` | (always on) |
-| [02](02-pkcs11-keygen/README.md) | PKCS#11 keygen | Generate an EC P-256 keypair via `pkcs11-tool` | SC-HSM (always on) |
+| [02](02-pkcs11-keygen/README.md) | PKCS#11 keygen | Generate an EC P-384 keypair via `pkcs11-tool` | SC-HSM (always on) |
 | [03](03-piv-cli-auth/README.md) | PIV CLI auth | Generate a key in slot 9A and sign a challenge | `applet-piv` |
-| [04](04-gnupg-signing/README.md) | GnuPG signing | Sign a test message with a smartcard subkey | `applet-openpgp` (or `-curve25519`) |
+| [04](04-gnupg-signing/README.md) | GnuPG signing | Sign a test message with a smartcard subkey | `applet-openpgp` |
 
 The default shipped firmware builds (`build-all.sh`) enable `applet-piv` and
-`applet-openpgp-curve25519`, so all four examples work out of the box with a
+`applet-openpgp`, so all four examples work out of the box with a
 stock build. If you built a minimal firmware with those features disabled,
 examples 03 and 04 will fail with "applet not supported" — rebuild with the
 required feature flags (see [BUILDING.md](../BUILDING.md)).

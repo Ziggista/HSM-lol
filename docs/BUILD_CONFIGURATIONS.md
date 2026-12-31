@@ -9,7 +9,7 @@ with exact cargo commands and flash/RAM budget estimates.
 
 `firmware/Cargo.toml` sets:
 ```toml
-default = ["rp2350_one_4m", "rsa", "applet-piv", "applet-openpgp-curve25519"]
+default = ["rp2350_one_4m", "rsa", "applet-piv", "applet-openpgp"]
 ```
 
 This means `cargo build --release -p pico2hsm-firmware` (no extra flags)
@@ -32,7 +32,7 @@ board simultaneously, causing a compile error.
 ```sh
 # Correct — explicit board, re-add capabilities manually
 cargo build --release -p pico2hsm-firmware --no-default-features \
-    --features rp2350_geek_sdcard,rsa,applet-piv,applet-openpgp-curve25519
+    --features rp2350_geek_sdcard,rsa,applet-piv,applet-openpgp
 
 # Wrong — activates rp2350_one_4m AND rp2350_geek_sdcard simultaneously
 cargo build --release -p pico2hsm-firmware --features rp2350_geek_sdcard
@@ -51,29 +51,29 @@ features.
 ```sh
 # Raspberry Pi Pico 2 (internal flash)
 cargo build --release -p pico2hsm-firmware --no-default-features \
-    --features pico2_4m,rsa,applet-piv,applet-openpgp-curve25519
+    --features pico2_4m,rsa,applet-piv,applet-openpgp
 
 # Waveshare RP2350-One 4MB
 cargo build --release -p pico2hsm-firmware --no-default-features \
-    --features rp2350_one_4m,rsa,applet-piv,applet-openpgp-curve25519
+    --features rp2350_one_4m,rsa,applet-piv,applet-openpgp
 
 # Waveshare RP2350-Geek 16MB
 cargo build --release -p pico2hsm-firmware --no-default-features \
-    --features rp2350_geek_16m,rsa,applet-piv,applet-openpgp-curve25519
+    --features rp2350_geek_16m,rsa,applet-piv,applet-openpgp
 
 # Waveshare RP2350-One with a 16MB chip
 cargo build --release -p pico2hsm-firmware --no-default-features \
-    --features rp2350_one_16m,rsa,applet-piv,applet-openpgp-curve25519
+    --features rp2350_one_16m,rsa,applet-piv,applet-openpgp
 
 # Waveshare RP2350-Geek with SD card
 cargo build --release -p pico2hsm-firmware --no-default-features \
-    --features rp2350_geek_sdcard,rsa,applet-piv,applet-openpgp-curve25519
+    --features rp2350_geek_sdcard,rsa,applet-piv,applet-openpgp
 
 # Waveshare RP2350-LCD-1.47-B, internal flash / SD card
 cargo build --release -p pico2hsm-firmware --no-default-features \
-    --features waveshare_rp2350_lcd_16m,rsa,applet-piv,applet-openpgp-curve25519
+    --features waveshare_rp2350_lcd_16m,rsa,applet-piv,applet-openpgp
 cargo build --release -p pico2hsm-firmware --no-default-features \
-    --features waveshare_rp2350_lcd_sdcard,rsa,applet-piv,applet-openpgp-curve25519
+    --features waveshare_rp2350_lcd_sdcard,rsa,applet-piv,applet-openpgp
 ```
 
 ---
@@ -155,7 +155,7 @@ Replaces QMI flash with a single microSD card as the sole keystore. Raw block I/
 
 ```sh
 cargo build --release -p pico2hsm-firmware --no-default-features \
-    --features waveshare_rp2350_lcd_sdcard,rsa,applet-piv,applet-openpgp-curve25519
+    --features waveshare_rp2350_lcd_sdcard,rsa,applet-piv,applet-openpgp
 ```
 
 **Flash / RAM budget**: within a few KB of `waveshare_rp2350_lcd_16m` (see
@@ -207,6 +207,8 @@ cargo build --release -p pico2hsm-firmware --no-default-features --features wave
 
 ### SC-HSM + OpenPGP + Ed25519 / X25519 (curve25519)
 
+Not in the default build: NIST has deprecated these curves. The feature also
+turns on `deprecated-algorithms` ([what is switched off](APPROVED_MODE.md#switched-off)).
 `applet-openpgp-curve25519` implies `applet-openpgp`; specifying both is
 harmless but redundant.
 
@@ -223,13 +225,13 @@ cargo build --release -p pico2hsm-firmware --no-default-features \
 ### SC-HSM + PIV + OpenPGP (all three applets)
 
 ```sh
-# All three applets + Ed25519/X25519 — Waveshare LCD
+# All three applets — Waveshare LCD
 cargo build --release -p pico2hsm-firmware --no-default-features \
-  --features waveshare_rp2350_lcd_16m,applet-piv,applet-openpgp,applet-openpgp-curve25519
+  --features waveshare_rp2350_lcd_16m,applet-piv,applet-openpgp
 
-# All three applets + Ed25519/X25519 — RP2350-Geek with SD card
+# All three applets — RP2350-Geek with SD card
 cargo build --release -p pico2hsm-firmware --no-default-features \
-  --features rp2350_geek_sdcard,applet-piv,applet-openpgp,applet-openpgp-curve25519
+  --features rp2350_geek_sdcard,applet-piv,applet-openpgp
 ```
 
 ### With RSA support
@@ -244,7 +246,7 @@ cargo build --release -p pico2hsm-firmware --no-default-features --features rp23
 
 # All features on Waveshare LCD
 cargo build --release -p pico2hsm-firmware --no-default-features \
-  --features waveshare_rp2350_lcd_16m,rsa,applet-piv,applet-openpgp,applet-openpgp-curve25519
+  --features waveshare_rp2350_lcd_16m,rsa,applet-piv,applet-openpgp
 ```
 
 ---
@@ -261,11 +263,13 @@ Measured 2026-11-04 (firmware 2.2.0) from release builds with
 
 ```sh
 cargo build --release -p pico2hsm-firmware --no-default-features \
-    --features <board>,rsa,applet-piv,applet-openpgp-curve25519
+    --features <board>,rsa,applet-piv,applet-openpgp
 arm-none-eabi-size -A target/thumbv8m.main-none-eabihf/release/pico2hsm
 ```
 
 ### Per board, all applets + RSA + curve25519
+
+The default build has no curve25519 and is about 18 KB of flash smaller.
 
 | Board | Flash | Static RAM | SRAM % |
 |-------|-------|------------|--------|
@@ -346,9 +350,10 @@ pkill -9 -f "probe-rs"
 
 ### Debug + applets
 
-`build-all-debug.sh` builds with all applets and RSA enabled, matching the
-production default. This is required for the integration test suite
-(`run_tests.sh`) to pass — PIV and OpenPGP tests will receive SW=6D00 if those
+`build-all-debug.sh` builds with all applets, RSA and the algorithms that the
+default build switches off, because the hardware tests use them. `DEPRECATED=0`
+leaves those out, as in production. The integration test suite
+(`run_tests.sh`) needs the applets: PIV and OpenPGP tests will receive SW=6D00 if those
 applets are not compiled in.
 
 ```sh
@@ -356,14 +361,14 @@ applets are not compiled in.
 ./build-all-debug.sh pico2_4m
 ```
 
-The features included are: `rsa,applet-piv,applet-openpgp-curve25519`
+The features included are: `rsa,mldsa,applet-piv,applet-openpgp-curve25519`
 (`applet-openpgp-curve25519` implies `applet-openpgp`).
 
 To build manually with the same set:
 
 ```sh
 cargo build -p pico2hsm-firmware --no-default-features \
-  --features pico2_4m,rsa,applet-piv,applet-openpgp-curve25519
+  --features pico2_4m,rsa,mldsa,applet-piv,applet-openpgp-curve25519
 ```
 
 ---
@@ -387,7 +392,7 @@ cargo check -p pico2hsm-firmware --no-default-features --features pico2_4m,apple
 cargo test -p pico2hsm-core --target x86_64-unknown-linux-gnu
 cargo test -p pico2hsm-integration-tests --target x86_64-unknown-linux-gnu
 cargo test --manifest-path firmware/Cargo.toml --lib --no-default-features \
-    --features pico2_4m,rsa,applet-piv,applet-openpgp-curve25519 \
+    --features pico2_4m,rsa,applet-piv,applet-openpgp \
     --target x86_64-unknown-linux-gnu
 ```
 

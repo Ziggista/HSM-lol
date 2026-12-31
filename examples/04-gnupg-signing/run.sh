@@ -46,7 +46,6 @@ if ! gpg --card-status; then
   echo "      opensc-tool --send-apdu 00:A4:04:00:06:D2:76:00:01:24:01"
   echo "    Expect response ending in 9000 (applet present) or 6A82 (applet missing)."
   echo "  - If the applet is missing, rebuild firmware with --features applet-openpgp"
-  echo "    (or --features applet-openpgp-curve25519 for Ed25519 support)."
   exit 1
 fi
 echo
@@ -63,9 +62,8 @@ cat <<'EOF'
     gpg/card> admin
     gpg/card> key-attr         # (optional — skip for RSA-2048 default)
                                #   2 → ECC
-                               #   1 → Curve 25519
+                               #   NIST P-384 (Curve 25519 is off)
                                #   Repeat for encryption + auth subkeys.
-                               #   Requires applet-openpgp-curve25519 firmware.
     gpg/card> generate
       Make off-card backup: n
       PIN (PW3):  12345678     (admin PIN; change for production)
@@ -77,7 +75,7 @@ cat <<'EOF'
       Okay?       O
     gpg/card> quit
 
-  Ed25519 keygen ~5 s.  RSA-2048 ~60 s.  RSA-4096 up to 16 min — don't unplug.
+  P-384 keygen takes seconds.  RSA-2048 ~60 s.  RSA-4096 up to 16 min — don't unplug.
 
   Part C (after Part B completes):
 

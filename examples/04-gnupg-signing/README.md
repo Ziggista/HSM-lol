@@ -17,9 +17,9 @@ then hands off to an interactive step with exact keystrokes to type.
 ## Prerequisites
 
 - Flashed pico2hsm device on USB (see [QUICKSTART](../../QUICKSTART.md)).
-- Firmware built with **`applet-openpgp`** (RSA / NIST ECC only) or
-  **`applet-openpgp-curve25519`** (adds Ed25519 / X25519). The default
-  `build-all.sh` firmware enables the `-curve25519` variant.
+- Firmware built with **`applet-openpgp`** (RSA, P-384 and P-521), which
+  the default `build-all.sh` firmware has. Ed25519 / X25519 need a build of your
+  own with **`applet-openpgp-curve25519`**; NIST has deprecated them.
   Verify applet presence:
   ```sh
   gpg --card-status
@@ -85,14 +85,13 @@ Both defaults are used in this example. Change them in production with
    - **Confirmation** — type `O` for "Okay".
 
    The card now generates sign / encrypt / auth subkeys on-device. This
-   takes ~5 s for Ed25519, ~60 s for RSA-2048, and **up to 16 minutes**
-   for RSA-4096 — do not unplug the device. If your firmware has
-   `applet-openpgp-curve25519`, select Ed25519 via `key-attr` before
-   `generate` for the fastest path:
+   takes a few seconds for P-384, ~60 s for RSA-2048, and **up to 16 minutes**
+   for RSA-4096 — do not unplug the device. Select NIST P-384
+   via `key-attr` before `generate` for the fastest path:
    ```
    gpg/card> key-attr
      Your selection? 2           (ECC)
-     Please select which elliptic curve you want: 1  (Curve 25519)
+     Please select which elliptic curve you want: NIST P-384
      [repeat for encryption and authentication]
    gpg/card> generate
    ```
@@ -167,8 +166,7 @@ SC-HSM and PIV keys are in separate namespaces and remain untouched.
 
 RSA-4096 on-card generation exceeds GnuPG's default agent timeout
 (`default-cache-ttl` and related). Either:
-- Use Ed25519 (requires `applet-openpgp-curve25519` firmware feature) —
-  completes in a few seconds.
+- Use NIST P-384 — completes in a few seconds.
 - Use RSA-2048 (default) — completes in ~60 s.
 - Extend GnuPG's card-timeout: set `disable-scdaemon` to `no` and add
   `reader-port "pico2hsm"` in `~/.gnupg/scdaemon.conf`, then restart
@@ -176,9 +174,8 @@ RSA-4096 on-card generation exceeds GnuPG's default agent timeout
 
 **`gpg: card error: unsupported algorithm`**
 
-You tried to generate Ed25519 but the firmware was built without
-`applet-openpgp-curve25519`. Either rebuild with that feature, or stick
-to RSA / NIST P-256 from `key-attr`.
+You tried to generate Ed25519 or P-256, which the default firmware switches
+off. Choose NIST P-384 or RSA in `key-attr`.
 
 ## Cleanup
 

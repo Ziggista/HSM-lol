@@ -7,9 +7,12 @@ The firmware is a fixed core plus modules. Leave out what you don't need, and a 
 | `mldsa` | ML-DSA and ML-KEM keys and split backups. Always in (ML-KEM alone is 1.4 KB): the firmware checks itself with it, and the secure chip's code uses it | |
 | `rsa` | RSA keys, 2048 to 4096 bits | about 120 KB |
 | `piv` | PIV smart card | about 16 KB |
-| `openpgp` | OpenPGP card with the NIST curves | about 16 KB |
-| `curve25519` | Ed25519 and X25519 for OpenPGP. Needs `openpgp` | about 17 KB |
-| `approved` | Only NIST-approved algorithms. Release images only. Excludes `curve25519` | |
+| `openpgp` | OpenPGP card with P-384, P-521 and RSA | about 16 KB |
+| `curve25519` | Ed25519 and X25519 for OpenPGP. Needs `openpgp` and `deprecated`. **Switched off** | about 17 KB |
+| `approved` | Also refuses RSA decryption and key shares in clear. Release images only. Excludes `deprecated` | |
+| `deprecated` | P-256, secp256k1, SHA-1, 3DES and SmartCard-HSM backups. **Switched off** | |
+
+No ready-made image has a module that is switched off (`off` in `firmware/modules.toml`), because NIST lists its algorithms as deprecated: [what that changes](APPROVED_MODE.md#switched-off). To have them anyway, name them: `tools/modules.py build OUT --only rsa+deprecated`.
 
 CA keys with certificates that fit on board versions 3 and 5:
 
@@ -21,7 +24,7 @@ The cards take that room because their keys and files share the key store, and t
 
 ## Get an image
 
-**Ready made.** The picker (`picker/index.html`) offers every allowed combination, built and tested ahead of time. To run it yourself, build the images and serve the folder:
+**Ready made.** The picker (`picker/index.html`) offers every allowed combination of what is switched on, built and tested ahead of time. To run it yourself, build the images and serve the folder:
 
 ```sh
 tools/modules.py build picker/images           # settings: tools/modules.py --help
@@ -68,7 +71,7 @@ The question is the command `80 54 6B 00` and needs no PIN. The answer is a vers
 4. Add a test for it to `stm32u5/tests/test_modules.py`: that it works when built in, and is refused when not.
 5. Run `tools/modules.py check`, then `test` and `build`. The picker shows it without a change.
 
-Every optional module multiplies the number of images, so leave out combinations that make no sense with `needs` and `clashes`.
+Every optional module multiplies the number of images, so leave out combinations that make no sense with `needs` and `clashes`. `off = "reason"` keeps a module out of every ready-made image.
 
 ## What is not a module yet
 
@@ -78,7 +81,7 @@ Every optional module multiplies the number of images, so leave out combinations
 
 ## How it is tested
 
-`tools/modules.py test` takes every combination and runs the unit tests with each board's settings, then the whole firmware on an emulated Cortex-M33 (the version 5 program with stand-ins for pins and flash controller). `test_modules.py` uses each module that is in and checks that each one that isn't is refused.
+`tools/modules.py test` takes every combination, and one with the switched-off modules, and runs the unit tests with each board's settings, then the whole firmware on an emulated Cortex-M33 (the version 5 program with stand-ins for pins and flash controller). `test_modules.py` uses each module that is in and checks that each one that isn't is refused.
 
 Version 3's ready-made images were also started one by one in an RP2350 simulator: each reports its modules, answers or refuses each card, makes a key, signs, and signs again after a restart (`tests/emulator/start.py`). Version 5's ready-made images have no such simulator, so only the shared program was tested, not its hardware start-up.
 
