@@ -1,0 +1,4 @@
+(fp_lib_table
+  (version 7)
+  (lib (name "hsm")(type "KiCad")(uri "${KIPRJMOD}/hsm.pretty")(options "")(descr "SE052F, screen connector and button footprints"))
+)
