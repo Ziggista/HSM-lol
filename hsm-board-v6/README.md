@@ -1,6 +1,6 @@
 # HSM board family 6, rev A: the drawn board
 
-**Unbuilt, and not ready to order.** The circuit, layout and factory files are complete and pass KiCad's checks. Nobody has built this board. It has no firmware yet, and its memory encryption has [a known fault](#before-anyone-orders) with no fix from ST.
+**Unbuilt, and not ready to order.** The circuit, layout and factory files are complete and pass KiCad's checks. Nobody has built this board. It has no firmware yet, and its memory encryption has [a known fault](#before-anyone-orders) with no fix from ST. The firmware has to avoid it.
 
 This is ["Large" rev C](../hsm-board-v5c/README.md) with a faster main chip (STM32H7S3V8T6, 600 MHz) and 8 MB of outside working memory. It follows the [family 6 architecture](architecture.md).
 
@@ -22,7 +22,7 @@ This is ["Large" rev C](../hsm-board-v5c/README.md) with a faster main chip (STM
 
 ## Before anyone orders
 
-1. **The memory encryption freezes the chip.** ST's block encryption of outside memory locks up the STM32H7S, and ST has published no fix. Stream encryption works, but is only safe for data that is written once. The architecture works around this in firmware that isn't written or tested. If that fails, these boards need a redesign.
+1. **The memory encryption freezes the chip.** ST's block encryption of outside memory locks up the STM32H7S, and ST has published no fix. Stream encryption works, but is only safe for data that is written once. **The design never uses block encryption,** so [the freeze can be avoided](memory-encryption-freeze.md), in firmware that isn't written or tested. If stream encryption fails on this board too, the program can run without it at little loss.
 2. **The first-choice memory chip is out of stock.** Mouser had none of the APS6408L-3OBM-BA on 31 December 2026, and expects 7,894 on 19 February 2027. **The APS6408L-3OBMX-BA fits the same pads.** It is the wider-temperature version, and Mouser had 1,926 at US$4.99. The price below uses it.
 3. **JLCPCB doesn't stock either memory chip.** It lists the first only as a part you send in (C5274125). It also had 1 main chip and 3 W72s. So the main chip, memory, W72 and SE052F must all be bought in first.
 4. **Look at the factory's placement preview.** See [angles to check](#angles-to-check).
