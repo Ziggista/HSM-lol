@@ -93,17 +93,27 @@ pub fn draw(lines: &Lines, mut write: impl FnMut(&[u8]) -> bool) -> bool {
     if lines.iter().all(|l| l.is_empty()) {
         return true; // SETUP begins with "off"
     }
-    let f = frame(lines);
-    for (page, row) in f.0.iter().enumerate() {
+    pages(&frame(lines), |_| true, &mut write) && write(&[0x00, 0xA6, 0xAF])
+}
+
+fn pages(f: &Frame, which: impl Fn(usize) -> bool, write: &mut impl FnMut(&[u8]) -> bool) -> bool {
+    f.0.iter().enumerate().all(|(page, row)| {
         // The SH1106 has 132 columns and shows 2 to 129.
         let mut b = [0u8; 1 + 132];
         b[0] = 0x40;
         b[3..3 + W].copy_from_slice(row);
-        if !write(&[0x00, 0xB0 | page as u8, 0x00, 0x10]) || !write(&b) {
-            return false;
-        }
-    }
-    write(&[0x00, 0xA6, 0xAF])
+        !which(page) || (write(&[0x00, 0xB0 | page as u8, 0x00, 0x10]) && write(&b))
+    })
+}
+
+/// Draw only the lines that differ from `old`, on a screen that shows those:
+/// about 25 ms for each at 100 kHz, in place of 100 ms.
+pub fn redraw(old: &Lines, new: &Lines, mut write: impl FnMut(&[u8]) -> bool) -> bool {
+    pages(
+        &frame(new),
+        |page| old[page / 2] != new[page / 2],
+        &mut write,
+    )
 }
 
 #[cfg(test)]
@@ -183,6 +193,22 @@ mod tests {
         // Nothing beside the picture, and the last letter is still on it.
         assert!(g.ram.iter().all(|p| p[0] == 0 && p[1] == 0 && p[130] == 0));
         assert!(g.cell(15, 3).contains(&true));
+    }
+
+    #[test]
+    fn a_redraw_gives_the_same_picture_with_less() {
+        let old = lines(["ENTER USER PIN", "**", "3 tries left", "ENT=ok BACK=del"]);
+        let mut new = old.clone();
+        new[1].push('*').unwrap();
+        let (mut a, mut b) = (Glass::default(), Glass::default());
+        assert!(draw(&old, |x| a.take(x)) && draw(&new, |x| b.take(x)));
+        let mut writes = 0;
+        assert!(redraw(&old, &new, |x| {
+            writes += 1;
+            a.take(x)
+        }));
+        assert_eq!((writes, a.on), (4, true));
+        assert!(a.ram == b.ram);
     }
 
     #[test]

@@ -2,12 +2,17 @@
 """Show the emulated board as a smart card to pcscd.
 
   emulator_bridge.py [--vpcd HOST:PORT] HSMSIM_COMMAND...
-  emulator_bridge.py [--vpcd HOST:PORT] --stm32u5
+  emulator_bridge.py [--vpcd HOST:PORT] --stm32u5 [--keys] [NUMBER]
 
 Starts the emulator (`hsmsim`, pki-lab/mldsa-firmware/emulator), which takes
 `apdu HEX` lines and answers `ok CYCLES HEX`, and passes on what vsmartcard's
 vpcd driver sends.  With --stm32u5 it is board version 5 in QEMU
-(stm32u5/tests/device.py; build and sign stm32u5/emu first).  Every button press is simulated, except while the file
+(stm32u5/tests/device.py; build and sign stm32u5/emu first); with --keys it has
+the keys of "Large".  They type what the file named in PICO2HSM_SIM_PINS says:
+lines like `USER PIN=648219` or, for one prompt only, `OLD USER PIN=…`, and
+cancel where it says nothing.  NUMBER is the chip's own, 1 without.  What the PC sends then goes to the file named in
+PICO2HSM_SIM_SENT, to look for PINs in.  FF 69 from pinpad_ifd.c is a PIN entry
+that the reader was asked for.  Every button press is simulated, except while the file
 named in PICO2HSM_SIM_NOPRESS exists.  For tests only.
 """
 import os
@@ -41,21 +46,56 @@ class Hsmsim:
 
 
 class Stm32u5:
-    def __init__(self):
+    def __init__(self, keys=False, number=1):
         sys.path.insert(0, str(pathlib.Path(__file__).parents[2] / "stm32u5/tests"))
         from device import Device
-        self.d = Device()
+        self.d = Device(number)
         self.button = self.d.button
+        self.keys = keys
+        if keys:
+            self.d.switches(keys=True)
+            self.d.restart()
+            self.d.switches(keys=True)
 
     def apdu(self, command):
-        return self.d.ask(b"A", command, 120)
+        if not self.keys:
+            return self.d.ask(b"A", command, 120)
+        with open(os.environ["PICO2HSM_SIM_SENT"], "ab") as f:
+            f.write(command)
+        kind = b"V" if command[:2] == b"\xFF\x69" else b"A"
+        self.d._send(kind, command[2:] if kind == b"V" else command)
+        done = ""
+        while True:
+            self.d._send(b"T")
+            while (got := self.d.frame(120))[0] not in (kind, b"T"):
+                pass
+            if got[0] == kind:
+                # The answers to the last keys and the screen are still to come.
+                while self.d.frame(10)[0] != b"T":
+                    pass
+                return got[1]
+            title = got[1][:16].decode().strip()
+            if title != done and title.split(" ")[0] in ("ENTER", "NEW", "REPEAT", "OLD") and title.endswith("PIN"):
+                done = title
+                self.type(title)
+            time.sleep(0.02)
+
+    def type(self, title):
+        with open(os.environ["PICO2HSM_SIM_PINS"]) as f:
+            pins = dict(line.rstrip("\n").split("=", 1) for line in f if "=" in line)
+        pin = pins.get(title, pins.get(title.split(" ", 1)[1]))
+        print(f"{title}: {'cancelled' if pin is None else 'typed'}", flush=True)
+        self.d.type("<" if pin is None else pin + "\r")
 
 
 def main():
     args, where = sys.argv[1:], "127.0.0.1:35963"
     if args[:1] == ["--vpcd"]:
         where, args = args[1], args[2:]
-    sim = Stm32u5() if args == ["--stm32u5"] else Hsmsim(args)
+    if args[:1] == ["--stm32u5"]:
+        sim = Stm32u5("--keys" in args, int(args[-1]) if args[-1].isdigit() else 1)
+    else:
+        sim = Hsmsim(args)
     host, port = where.rsplit(":", 1)
     s = socket.create_connection((host, int(port)))
     f = s.makefile("rb")

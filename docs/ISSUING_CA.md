@@ -20,9 +20,9 @@ Commands, settings and limits: [pkcs11/README.md](../pkcs11/README.md).
 
 With more than one board plugged in, say which one every time: the tool stops
 rather than guess. `mldsa-ca.py boards` lists them, and `--serial NUMBER`, or
-`HSM_SERIAL` in the environment, chooses one. Windows shows no serial numbers
-in reader names: use `--reader NAME` there, and check which board has which
-name with one plugged in, because the names follow the order of plugging in.
+`HSM_SERIAL` in the environment, chooses one. It works on Windows too, where the tool asks each board for its
+number. A board that shows none is in use by another program or has older
+firmware; `--reader NAME` takes that one.
 
 The root key signs the intermediate. The addresses belong to the CA that
 signs: where its revocation list and its certificate can be downloaded.

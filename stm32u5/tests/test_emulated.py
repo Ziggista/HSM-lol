@@ -130,6 +130,14 @@ def test_self_tests_pass_and_the_image_is_signed():
         assert (r[0], r[1], r[3]) == (1, 1, 1)
 
 
+def test_each_board_says_its_own_serial_number():
+    for number in (1, 0x20):
+        with Device(number) as d:
+            d.select()
+            assert d.send(0x80, 0x54, 0x6C, 0) == (b"\1" + b"%016X" % (0x5505 << 48 | number), 0x9000)
+            assert d.send(0x80, 0x54, 0x6C, 1)[1] != 0x9000
+
+
 def test_a_session_ends_with_the_plug():
     with ready() as d:
         generate(d, 1, P384)

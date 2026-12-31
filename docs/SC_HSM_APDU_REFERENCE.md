@@ -78,6 +78,7 @@ cache.
 | `0x52` | KEY DOMAIN | DKEK share import and status (CardContact); pico2hsm domain management | Partially implemented |
 | `0x54` | EXTRAS | KDF / MAC primitives, device key, DKEK exchange, domains, store recovery (STORE STATUS / OPEN DEGRADED / ACCEPT STORE / FORMAT STORE), RSA key pool (§3.29) | Implemented |
 | `0x58` | LIST KEYS | List key slots (IMPORT KEY uses `0x74`; see §3.25) | Implemented |
+| `0x5C` | PIN PAD | Run a command with its PINs typed on the box ("Large" only, §3.28a) | Implemented |
 | `0x60` | BIP/SLIP HD DERIVE | BIP32 / SLIP-0010 hierarchical key derivation | Implemented |
 | `0x62` | DECIPHER / DERIVE ASYM | ECDH key agreement or RSA decrypt (P1=key_id, P2=algo) or derive asymmetric key (P1=0x01 **and** P2=0x00) | Implemented |
 | `0x68` | SIGN | Compute digital signature (ECDSA / RSA) | Implemented |
@@ -1179,6 +1180,27 @@ Derives a child key from a stored BIP32 master key. Key must be an EC key with e
 
 ---
 
+### 3.28a PIN PAD (INS = 0x5C, pico2hsm vendor, "Large")
+
+`CLA` is `80`. It works with every applet selected. A box without keys answers `6D00`.
+
+| P1 | Data | Does |
+|---|---|---|
+| `00` | `CLA INS P1 P2` of a PIN command, then its TLVs without PINs | Asks for the PINs on the box, then runs that command and answers as it does |
+| `01` | none | Answers `01`, then where PINs come from: `00` the keys only, `01` the computer too |
+| `02` | none; P2 is the new setting | Changes that. Needs a press, and the SO-PIN once there is one |
+
+The commands are VERIFY, CHANGE REFERENCE DATA and RESET RETRY COUNTER of each applet, and INITIALIZE of SC-HSM with the TLVs `80`, `91` and `92`. A login is `80 5C 00 00 04 00 20 00 81`.
+
+| SW | Meaning |
+|---|---|
+| `6401` | Cancelled on the box |
+| `6402` | The two new PINs differ; nothing was changed |
+| `6408` | Nobody typed for 60 seconds |
+| `6985` | A PIN came over USB while only the keys are allowed, or the wipe switch is on |
+
+None of them costs an attempt. While only the keys are allowed the USB descriptor announces a PIN pad (`bPINSupport` 3), and `PC_to_RDR_Secure` does the same for VERIFY and CHANGE REFERENCE DATA.
+
 ### 3.29 EXTRAS (INS = 0x54)
 
 Additional cryptographic primitive operations dispatched by P1. Requires User PIN. All operations use raw input data (no TLV wrapping at the APDU level).
@@ -1263,6 +1285,7 @@ RESPONSE (`61xx`); no response exceeds 4084 bytes.
 | `0x4A` | IMPORT_REVOCATION | none | `revocation(121) [‖ certificate(187)]` | `01` added / `00` marked revoked |
 | `0x50` | RSA_POOL_STATUS | none | — | 43 bytes, see "RSA key pool" |
 | `0x51` | RSA_POOL_CONFIG | SO-PIN | 8 bytes, see "RSA key pool" | the new status |
+| `0x6C` | SERIAL NUMBER | none | — | version `01`, then the USB serial number as text: the chip's own number, 16 hex digits (`0001` if it can't be read). For systems such as Windows whose reader names don't show it |
 | `0x6B` | MODULES | none | — | version `01`, then a code and flags for each module ([MODULES.md](MODULES.md)) |
 | `0x4E` | FORMAT_STORE | SO-PIN (see below) | `FORMAT-STORE-V2` | — |
 | `0x4F` | OPEN_DEGRADED | SO-PIN | `OPEN-DEGRADED` | — |

@@ -38,6 +38,7 @@
 //! - P1=0x6E: FIRMWARE UPDATE (status no auth, the rest SO-PIN; boards with
 //!   our own first-stage loader only, see `port::update`)
 //! - P1=0x6B: MODULES (no auth; what this build has, see `crate::modules`)
+//! - P1=0x6C: SERIAL NUMBER (no auth; the same text as in the USB descriptor)
 //! - P1=0x68: a new key for shares sent to this device (SO-PIN)
 
 use pico2hsm_core::apdu::{
@@ -60,6 +61,7 @@ pub const P1_UPDATE_MODE: u8 = 0x66;
 pub const P1_BOOT_KEYS: u8 = 0x67;
 pub const P1_SECURE_CHIP: u8 = 0x6A;
 pub const P1_MODULES: u8 = 0x6B;
+pub const P1_SERIAL: u8 = 0x6C;
 pub const P1_FIRMWARE: u8 = 0x6E;
 
 /// Handle an EXTRAS APDU command.
@@ -105,6 +107,16 @@ pub fn handle(
         }
         // No PIN: SELECT already tells anyone which applets there are.
         P1_MODULES if cmd.p2 == 0 => ApduResponse::ok(&crate::modules::report(state, store)),
+        // No PIN: USB shows it to anyone too, but Windows doesn't pass it on
+        // with the reader.
+        P1_SERIAL if cmd.p2 == 0 => {
+            let mut buf = [0; 16];
+            let text = crate::security::device::serial(&mut buf);
+            let mut out: heapless::Vec<u8, 17> = heapless::Vec::new();
+            let _ = out.push(1); // the version of this answer
+            let _ = out.extend_from_slice(text.as_bytes());
+            ApduResponse::ok(&out)
+        }
         P1_FIRMWARE => {
             crate::port::update::handle(&mut state.update, state.so_pin_verified, cmd.p2, cmd.data)
         }
