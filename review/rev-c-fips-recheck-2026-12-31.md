@@ -140,6 +140,23 @@ Keep the photos, logs and seal records in one evidence folder. That is what an a
 
 The SE052F is itself certified at Level 3, so whatever stays inside it has that protection whatever the rest of the box claims.
 
+### A production run with the development parts removed
+
+**Yes on paper: nothing on rev C blocks a later Level 3 build, as long as every development part can be left off without breaking the circuit.** A real certificate would still need a test lab and its fees.
+
+| Level 3 need | Production answer | Known now, or only on real boards? |
+| --- | --- | --- |
+| No debug or loader access | Burn the permanent locks on both chips. Leave BOOT, RESET, the debug lights and the DIP switch unfitted | Only on real boards. The W72's one-way lock and the main chip's level 2 have never been tried here |
+| Hard covering | A metal case whose lid trips the case switch, or potting the main board. A printed case is not hard enough | Design choice, no risk to the board |
+| Wipe on opening, even unplugged | Case switch and coin cell, both on rev C. The firmware must keep part of the storage key in the chip's battery-backed memory, which the tamper pin erases | Firmware, testable on the first boards |
+| PIN entry | The key board on its own row of pins counts as a separate, dedicated port | Known now |
+| Voltage and temperature | The main chip's alarms, then a lab's tests on the whole box | First boards for our own tests |
+| Per-person login, repeated self-tests, encrypted shares | Firmware | Testable now on the emulator |
+
+**One thing to build in now:** each DIP switch position needs a solder bridge or 0 ohm footprint beside it, so a production board without the switch still has its key board, W72 power and write-protect connected the right way.
+
+**Open risks I can't close from here:** whether keys made in the W72 before its lock survive locking it, and how a potted or sealed box gets a new coin cell.
+
 ### Level 3 tests you can run yourselves
 
 | Claim | Test | Needs |
