@@ -95,6 +95,11 @@ pub fn handle(
         _ => return ApduResponse::err(SW_CONDITIONS_NOT_SATISFIED),
     };
 
+    // An EC key and an ML-DSA seed have 32 bytes too.
+    if key_obj.key_type != crate::security::key_management::KeyType::Aes {
+        return ApduResponse::err(SW_CONDITIONS_NOT_SATISFIED);
+    }
+
     // Usage policy: the SmartCard-HSM algorithm ID of this mode/direction.
     // CTR and GCM have none (`None`: keys without an algorithm list only).
     use crate::security::key_policy::{ALGO_AES_CBC_DECRYPT, ALGO_AES_CBC_ENCRYPT, ALGO_AES_CMAC};
@@ -280,6 +285,7 @@ fn handle_cmac(km: &KeyMaterial, data: &[u8]) -> ApduResponse {
 
 #[cfg(test)]
 mod tests {
+    extern crate std;
     use super::*;
     use crate::protocol::sc_hsm::{KeyMeta, ScHsmState};
     use crate::security::key_management::{AlgorithmId, KeyObject, KeyType as KmType};
@@ -358,6 +364,32 @@ mod tests {
         let _ = key_obj.private_key.extend_from_slice(key_bytes);
 
         (state, TestStore::new(key_obj))
+    }
+
+    /// A signing key of 32 bytes is no AES key, whatever its policy says.
+    #[test]
+    fn only_an_aes_key_is_a_cipher_key() {
+        for kind in [
+            KmType::Aes,
+            KmType::Ec,
+            KmType::MlDsa,
+            KmType::Rsa,
+            KmType::Generic,
+        ] {
+            for (p1, p2) in [(1, 2), (2, 2), (1, 3), (1, 5), (1, 6)] {
+                let (mut state, mut store) = make_state_and_store(1, &[7; 32]);
+                store.obj.as_mut().unwrap().key_type = kind;
+                let mut raw = std::vec![0x80, INS_CIPHER_SYM, p1, p2, 32];
+                raw.extend([0u8; 32]);
+                let cmd = ApduCommand::parse(&raw).unwrap();
+                let sw = handle(&mut state, &mut store, &cmd).sw;
+                let want = match kind {
+                    KmType::Aes => SW_OK,
+                    _ => SW_CONDITIONS_NOT_SATISFIED,
+                };
+                assert_eq!(sw, want, "{kind:?} {p1} {p2}");
+            }
+        }
     }
 
     fn parse_sw(resp: &[u8]) -> u16 {
