@@ -3,7 +3,7 @@ BS=pcbnew.B_SilkS
 for f in b.GetFootprints():
     f.Reference().SetVisible(False)
     if f.GetReference() in('J7','J9','J10','J11'): [f.Delete(z) for z in list(f.GraphicalItems()) if z.GetLayer()==pcbnew.F_SilkS]
-for t,x,y,s in(('PC',80.8,40.7,.8),('SERIAL USB',6.4,26.3,.8),('CR2032, + UP',5.2,28.4,.7),('BACKUP A',35.2,23.9,.7),('BACKUP B',35.2,33.8,.7),('64 MB',48.0,24.2,.7),('W72',52.0,13.4,.7),('SE052F',63.6,19.7,.7),('BOOT',78.0,42.3,.7),
+for t,x,y,s in(('PC',80.8,40.7,.8),('SERIAL USB',6.4,26.3,.8),('CR2032',3.2,31.2,.7),('+ UP',3.2,29.9,.7),('BACKUP A',35.2,23.9,.7),('BACKUP B',35.2,33.8,.7),('64 MB',48.0,24.2,.7),('W72',52.0,13.4,.7),('SE052F',63.6,19.7,.7),('BOOT',78.0,42.3,.7),
  ('LOADER',44.5,9.05,.7),('1.8V',72.3,14.0,.7),('1.1V',72.3,7.7,.7),('3V3',80.6,15.0,.7),('GND',80.6,8.6,.7),('CASE SWITCH',55.6,43.7,.7),('RESET',4.2,12.6,.7),('GREEN',68.0,27.1,.7),('RED',72.4,27.1,.7),('SCREEN: GND FIRST',34.8,43.6,.7),('APPROVE',8.8,13.35,.7),('W72',69.2,7.2,.7),('ON',69.2,3.4,.7)): st(t,x,y,s)
 KN=('LT','1A','1B','2A','2B','3A','R1','R2','R3','R4','OK','GND')
 for i,t in enumerate(KN): st(t,9.0+2.54*i,1.0,.7); st(t,9.0+2.54*i,5.0,.8,0,BS)
