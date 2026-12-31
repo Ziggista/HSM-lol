@@ -10,6 +10,9 @@
 //! | Case switch, to ground | PC13 |
 //! | USB | PA11, PA12, crystal 16 MHz |
 //! | Screen (no driver yet) | SPI1: PA5, PA7, PA4, PA6, PB0, PB1 |
+//!
+//! "Large" rev C has the same legs for the memory chips, the secure chip,
+//! APPROVE, the case switch, USB and the crystal.  The rest is in `large`.
 
 use core::sync::atomic::{AtomicBool, AtomicU8, Ordering::SeqCst};
 use embassy_stm32::gpio::{Flex, Input, Level, Output, Pull, Speed};
@@ -84,9 +87,24 @@ struct U5 {
     locks: Locks,
 }
 
-static LIGHTS: [AtomicBool; 2] = [const { AtomicBool::new(false) }; 2];
+pub static LIGHTS: [AtomicBool; 2] = [const { AtomicBool::new(false) }; 2];
+
 /// Green and red on port A.
-const LIGHT_PINS: [usize; 2] = [2, 3];
+#[cfg(not(feature = "large"))]
+fn drive_lights() {
+    for (light, pin) in LIGHTS.iter().zip([2, 3]) {
+        // The set/reset register changes one pin at a time, from anywhere.
+        pac::GPIOA.bsrr().write(|w| {
+            if light.load(SeqCst) {
+                w.set_br(pin, true);
+            } else {
+                w.set_bs(pin, true);
+            }
+        });
+    }
+}
+#[cfg(feature = "large")]
+use crate::large::drive_lights;
 
 impl Chip for U5 {
     fn id(&self) -> u64 {
@@ -123,15 +141,10 @@ impl Chip for U5 {
         self.approve.is_low()
     }
     fn light(&self, light: Light, on: bool) {
-        let i = light as usize;
-        LIGHTS[i].store(on, SeqCst);
-        // The set/reset register changes one pin at a time, from anywhere.
-        pac::GPIOA.bsrr().write(|w| {
-            if on {
-                w.set_br(LIGHT_PINS[i], true);
-            } else {
-                w.set_bs(LIGHT_PINS[i], true);
-            }
+        // Thread mode and the USB side both come here.
+        critical_section::with(|_| {
+            LIGHTS[light as usize].store(on, SeqCst);
+            drive_lights();
         });
     }
     fn light_is_on(&self, light: Light) -> bool {
@@ -234,8 +247,25 @@ pub fn init() -> (Parts, UsbPins) {
 
     let options = locks::read();
     // Lights off before the pins are outputs.
-    core::mem::forget(Output::new(p.PA2, Level::High, Speed::Low));
-    core::mem::forget(Output::new(p.PA3, Level::High, Speed::Low));
+    #[cfg(not(feature = "large"))]
+    {
+        core::mem::forget(Output::new(p.PA2, Level::High, Speed::Low));
+        core::mem::forget(Output::new(p.PA3, Level::High, Speed::Low));
+    }
+    #[cfg(feature = "large")]
+    let bulk = crate::large::init(crate::large::Pins {
+        light: p.PA15,
+        w72_out: p.PB4,
+        rows: [p.PA8.into(), p.PC7.into(), p.PC8.into(), p.PB15.into()],
+        columns: [p.PA0.into(), p.PA1.into(), p.PB8.into()],
+        i2c: p.I2C1,
+        scl: p.PB6,
+        sda: p.PB7,
+        ospi: p.OCTOSPI1,
+        clk: p.PA3,
+        d: (p.PB1, p.PB0, p.PA7, p.PA6),
+        nss: p.PA2,
+    });
 
     static CHIP: StaticCell<U5> = StaticCell::new();
     let chip = CHIP.init(U5 {
@@ -287,6 +317,10 @@ pub fn init() -> (Parts, UsbPins) {
             chip_a: Wires(a),
             chip_b: Wires(b),
             secure_chip: ChipWires(s),
+            #[cfg(feature = "large")]
+            bulk: Some(bulk),
+            #[cfg(not(feature = "large"))]
+            bulk: None,
             hardware_key: has_key.then_some(hardware_key),
         },
         UsbPins {

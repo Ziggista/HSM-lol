@@ -1,4 +1,5 @@
-//! The HSM firmware on board version 5 (STM32U5A5RJT6Q, 64 legs).
+//! The HSM firmware on board version 5 (STM32U5A5RJT6Q, 64 legs), or with
+//! the feature `large` on the "Large" board, rev C.
 //!
 //! This binary holds the pins, the clocks and the glue; everything else is
 //! `pico2hsm-firmware` behind its `port` interfaces.  It has been built,
@@ -8,6 +9,8 @@
 #![no_main]
 
 mod board;
+#[cfg(feature = "large")]
+mod large;
 
 use cortex_m_rt::{entry, exception};
 use defmt_rtt as _;

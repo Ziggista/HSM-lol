@@ -254,6 +254,27 @@ pub fn erase(gate: Gate) -> Result<(), u16> {
     with(|f| f.chip.erase(gate)).map_err(|_| SW_CHIP)
 }
 
+/// It has answered since the start.
+pub fn answered() -> bool {
+    BOARD_HAS_CHIP && slot::with(|s| s.as_ref().is_some_and(|f| f.answered))
+}
+
+/// Delete everything the chip keeps for this device, and see that it is
+/// gone.
+pub fn wipe() -> Result<(), ChipError> {
+    with(|f| {
+        for gate in [Gate::User, Gate::SecurityOfficer] {
+            f.chip.erase(gate)?;
+            match f.chip.open(gate, &[0; PIN_KEY_LEN]) {
+                Err(ChipError::Empty) => {}
+                Err(ChipError::Link) => return Err(ChipError::Link),
+                _ => return Err(ChipError::Refused),
+            }
+        }
+        Ok(())
+    })
+}
+
 /// For INITIALIZE: a new storage secret, or `None` on a board where no chip
 /// has answered since it started (which [`status`] then reports).  A chip
 /// that did answer and now doesn't is an error, never a way into reduced
@@ -265,9 +286,7 @@ pub fn new_secret(has_puk: bool) -> Result<Option<Secret>, u16> {
         return Ok(None);
     }
     if random(&mut [0; 8]).is_err() {
-        return if cfg!(feature = "require-secure-chip")
-            || slot::with(|s| s.as_ref().is_some_and(|f| f.answered))
-        {
+        return if cfg!(feature = "require-secure-chip") || answered() {
             Err(SW_CHIP)
         } else {
             Ok(None)

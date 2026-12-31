@@ -104,6 +104,37 @@ class Device:
     def info(self):
         return dict(zip(("refused", "writes", "stack", "lights"), struct.unpack("<4I", self.ask(b"I"))))
 
+    # The front panel of "Large" rev C.
+    def switches(self, **on):
+        """DIP switches: arm (5), w72 (6), lock (8); and what is broken."""
+        bits = dict(arm=1, lock=2, w72=4, no_expander=8, no_chip_b=16)
+        self.ask(b"P", bytes([sum(bits[k] for k, v in on.items() if v)]))
+
+    def screen(self):
+        t = self.ask(b"T").decode()
+        return [t[i : i + 16].rstrip() for i in range(0, 64, 16)]
+
+    def wait_screen(self, text, timeout=60):
+        end = time.time() + timeout
+        while text not in " ".join(seen := self.screen()):
+            assert time.time() < end, f"{text!r} never came: {seen}"
+            time.sleep(0.05)
+        return seen
+
+    def approve_light(self):
+        """Is it on, and was it since the screen was last read?"""
+        lights = self.info()["lights"]
+        return bool(lights & 4), bool(lights & 8)
+
+    def left(self):
+        """Bytes that aren't blank: main chip, backups A and B, big flash."""
+        return struct.unpack("<4I", self.ask(b"L"))
+
+    def wait_wipe(self, timeout=60):
+        """The board has restarted into the wipe."""
+        kind, _ = self.frame(timeout)
+        assert kind == b"W", kind
+
     # Commands.
     def select(self):
         """The SmartCard-HSM applet."""
