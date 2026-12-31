@@ -44,6 +44,17 @@ Putting the keys on the same board would save about A$3 a box more, but the boar
 
 The rest, in A$ and the same for both: shipping 63, screens 58, switches 33, and 40 for pins, sockets, coin cells, spacers and postage. US$1 is taken as A$1.54.
 
+**With only 2 key boards and 2 screens,** the 5 main boards stay at JLCPCB's minimum:
+
+| A$ with GST | Total | Each |
+| --- | --- | --- |
+| 5 main boards, W72 fitted, with sockets, coin cells and all shipping | 654 | 131 |
+| 2 key boards with switches (the 5-board minimum leaves 3 bare spares) | 18 | 9 |
+| 2 screens | 22 | 11 |
+| **Total** | **694** | |
+
+A full box is A$151 and a main board alone is A$131. A main board without keys needs a button between `OK` and `GND` for APPROVE.
+
 **How firm this is**
 
 - The files were uploaded to JLCPCB's quote page with an account signed in. It showed US$132.71 for 5 fitted main boards and US$2.00 for 5 key boards. The main chip, SE052F and W72 aren't in that figure. JLCPCB can't quote the first two until they are bought, and the W72 was added to the parts list afterwards. I added their prices and a US$3.09 fee each.
