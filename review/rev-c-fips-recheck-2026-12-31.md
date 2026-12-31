@@ -1,0 +1,82 @@
+# "Large" rev C: criteria re-check and what else to add
+
+As of 31 December 2026. I read the rev C README and factory test plan, its parts list and design script, the version 5 firmware summary, the earlier [design review](hsm-design-review.md), and NIST's live pages today. I changed no board files and ran nothing on hardware. Items marked **(check)** are from memory of a data sheet, not read today.
+
+## Verdict
+
+**The target still holds: a self-assessed FIPS 140-3 Level 1, with a few Level 2 features. The rules behind it are the same. The list of allowed algorithms is not.**
+
+- **NIST brought its algorithm end dates forward on 23 December 2026.** P-256 and Ed25519 are deprecated today and can't be used for new signatures after 31 December 2027. Our loader checks firmware with P-256, so that is the one real change to make.
+- **One old gap has closed.** The main chip's random source has a NIST entropy certificate, which the RP2350 never had.
+- **Rev C needs no new chip.** The useful additions are wiring choices, footprints and labels. All of them together cost under A$1 a board.
+
+## 1. What NIST's pages say today
+
+### Unchanged
+
+| Criterion | Status today | Source |
+| --- | --- | --- |
+| FIPS 140-3 is the standard | Yes. It still points to ISO/IEC 19790:2012. The 2025 edition of that ISO standard exists but NIST hasn't adopted it, and there is no FIPS 140-4 | [CMVP standards page](https://csrc.nist.gov/projects/cryptographic-module-validation-program/fips-140-3-standards) |
+| FIPS 140-2 | All its certificates moved to the historical list after 21 September 2026 | [CMVP page](https://csrc.nist.gov/projects/cryptographic-module-validation-program) |
+| Physical security by level | Level 1 production-grade parts. Level 2 an opaque cover that shows tampering. Level 3 a hard cover, tamper response and voltage and temperature protection | [NIST summary table](https://pages.nist.gov/ACMVPDocs/te-tables/te-table5.html) |
+| Side channels (section 7.8) | Still not applicable. SP 800-140F still says "No additional requirements at this time" | [SP 800-140F](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-140F.pdf) |
+| ML-DSA and ML-KEM | Approved, every parameter set, with no end date. NIST suggests ML-DSA-65 and ML-KEM-768 as defaults. Our ML-DSA-87 and ML-KEM-1024 are above that | [NIST timelines](https://csrc.nist.gov/projects/crypto-transitions/timelines) |
+| AES, SHA-256 and up, HMAC_DRBG with SHA-256, PBKDF2 with SHA-256, AES key wrap | Acceptable, no end date | Same page |
+| SE052F certificate 5139 | Active, Level 3, physical Level 4. It ends on 10 March 2029 | [Certificate 5139](https://csrc.nist.gov/projects/cryptographic-module-validation-program/certificate/5139) |
+
+### Changed since the 30 December review
+
+| # | Change | What it means for us |
+| --- | --- | --- |
+| N1 | **New end dates for classical public-key algorithms.** NIST's [transitions page](https://csrc.nist.gov/projects/crypto-transitions), created 23 December 2026, says it replaces the dates in SP 800-131A and NIST IR 8547. P-256, P-224 and Ed25519: deprecated now, no new signatures or key agreement after 31 December 2027. RSA, P-384, P-521 and Ed448: acceptable to the end of 2028, deprecated from 2029, disallowed from 2033. Checking old signatures stays allowed | The earlier review offered P-256 for the firmware check and said Ed25519 and the NIST curves could stay in the approved build. Both are now out of date. See section 2 |
+| N2 | **Wrapping keys with a cipher plus a separate MAC is now "deprecated"** for wrapping, and NIST's guidance strongly recommends against it. AES key wrap (KW, KWP) is acceptable | Confirms fix F5: move backups from AES-CBC with CMAC to AES-256 key wrap with padding, or AES-GCM |
+| N3 | **Self-test rules for ML-DSA and ML-KEM are settled** in guidance item 10.3.A ([latest version 3 December 2026](https://csrc.nist.gov/Projects/cryptographic-module-validation-program/fips-140-3-ig-announcements)). Known-answer tests for key generation, signing and verifying on at least one parameter set. ML-KEM's decapsulation test must cover the rejection path. A sign-and-verify check on every new key pair. Since August 2026, a key rebuilt from its stored seed needs no new check | Our ML-DSA keys are rebuilt from a seed at each use, so the August change saves a check per signature. The start-up tests are still to be written |
+| N4 | **The code integrity check's own algorithm must pass its self-test first** (items 10.2.A and 5.A, as summarised by a [third-party guide](https://www.nobreachsecurity.com/guides/fips-140-3/fips-140-3-approved-algorithms-and-self-tests); I didn't open the guidance PDF for this one) | The loader must run a known-answer test of its signature check before it checks the firmware |
+| N5 | **New random generator rules, SP 800-90C.** Added to the approved lists on 22 June 2026. New submissions need not show compliance until 20 May 2028 | On paper, describe our generator in SP 800-90C terms. Nothing to build |
+| N6 | **The main chip's noise source is certified.** NIST entropy certificate [E135](https://csrc.nist.gov/projects/cryptographic-module-validation-program/entropy-validations/certificate/135) covers the STM32U59x/5Ax random generator. It applies only with ST's register values (RNG_CR 0x00F11F00, HTCR 0x92F3, NSCR 0x1609, 48 MHz clock) from [AN4230](https://www.st.com/resource/en/application_note/an4230-introduction-to-random-number-generation-validation-using-the-nist-statistical-test-suite-for-stm32-mcus-and-mpus-stmicroelectronics.pdf) | Closes most of gap F3. The firmware must set exactly those values and read them back. I didn't check that it does |
+| N7 | New guidance on environmental testing (7.4.A) and hybrid modules (1.B) | Level 3 and above, or software modules. Not ours |
+
+One oddity: the overview page shows "Last Updated: December 30, 2027", which must be a typo for 2026. The timelines page shows 2026.
+
+## 2. What that changes in our design
+
+None of this needs a board change.
+
+| # | Item | Today | Change |
+| --- | --- | --- | --- |
+| A1 | Loader's firmware check | ECDSA P-256 | **Move to ML-DSA-87**, with its own known-answer test first (N4). It also meets ASD's ask for post-quantum firmware checks. The loader is 37 KB of its 64 KB, and I haven't measured whether an ML-DSA verifier fits in the rest |
+| A2 | Approved-mode build | Earlier advice kept Ed25519, RSA and the NIST curves | Approved: ML-DSA, ML-KEM, AES, SHA-2, HMAC. Allowed with a "deprecated" label: P-256 and Ed25519 until the end of 2027. RSA of 2048 bits or more, P-384 and P-521 are fine until the end of 2028 |
+| A3 | CA key kept inside the SE052F | The chip does only classical algorithms | Use P-384 or RSA there, not P-256. **(check)** that its FIPS policy lists P-384. Its other jobs, the storage key, random numbers and counters, use AES and aren't affected by the new dates |
+| A4 | Shares encrypted to each holder (fix F6) | Offered ML-KEM or P-256 | ML-KEM-1024 only |
+| A5 | Backups (fix F5) | AES-CBC with CMAC | AES-256 key wrap with padding, or AES-GCM |
+| A6 | Random generator | Not checked on this chip | ST's certified settings (N6), health tests, then HMAC_DRBG with SHA-256. Mixing in the SE052F's random numbers as well is fine |
+| A7 | W72's built-in boot check | Off, because the locks stay off | Don't claim it. With the locks off, the paper claim for both chips is Level 1 physical only, which you've accepted |
+
+**Level 2 physical is within reach** with your own printed case: opaque filament, and numbered seals over the screws or the seam. The board already has the case switch input on the chip's battery-backed tamper pin.
+
+## 3. What else is worth adding to rev C
+
+Ranked. Costs are for 5 boards at JLCPCB with GST and are my estimates, not quotes. A new kind of part adds JLCPCB's US$3.09 fee. I haven't checked that any of these fit on the 85 x 48 mm board.
+
+| # | Addition | Why | Cost |
+| --- | --- | --- | --- |
+| 1 | **Wire the new APPROVE button straight to the main chip's own APPROVE pin (PC1),** beside the key row's `OK`. Keep it off the new expander chip and outside the DIP switch's cut | APPROVE is the one human check on every signature. The expander sits on the same two wires as the plug-in screen, so anything on those wires could fake a press | Nothing |
+| 2 | **Use the 3 spare DIP switches for jobs that are solder bridges today:** `W72 POWER`, `W72 LOADER`, and write-protect for both backup chips | The factory test plan has an open item, "`W72 POWER` bridged by the factory". A switch closes it, and first power-up needs no soldering iron. **(check)** the switch's current rating against the W72's draw, and that the M95P08's `W` pin protects what we want | Nothing |
+| 3 | **An unfitted footprint for the W72's 32 MHz crystal** | The README lists "whether the W72's own security part runs without the crystal" as unchecked. If it doesn't, an empty footprint saves a whole new board | Nothing unfitted. About A$1 a board fitted |
+| 4 | **Labels in the board's print:** name and revision, a blank box for a serial number, each DIP switch, each debug light | A security policy has to name the exact hardware version, and FIPS wants status lights explained. It also shows in the new pictures | Nothing |
+| 5 | **Turn the SE052F's `SDA SCL GND` holes into a 5-hole row** with `3V3` and one spare expander pin | No post-quantum security chip can be bought today. When one can, it wires to this row without a new board. The four TPM candidates share one pad layout and the same two wires | Nothing |
+| 6 | **A RESET button,** the same part as BOOT | FIPS wants self-tests on demand, and a restart does that. It saves unplugging during bring-up | About A$0.25 for 5, no new fee |
+| 7 | **Let the expander read things too:** the DIP switch positions, and 2 or 3 pads that encode the board revision | The firmware can show the switch settings on the screen and refuse to run on the wrong board revision. These are convenience readings, not security | Nothing if the chosen expander has spare pins |
+| 8 | **A 2-pin socket footprint at `CASE SWITCH`** in place of the two test pads | Makes the case switch a plug-in part for your printed case | Nothing unfitted |
+| 9 | **Optional, for lab practice:** a 0 ohm link in the main chip's 3.3 V feed with two pads | Lets you measure power use during signing, which is how side-channel leaks are studied. No FIPS value at Level 1 | About A$0.05 for 5 |
+
+**Two firmware rules that go with the debug lights:** they must never show anything derived from a key or PIN, and one light pattern should mean "error state, nothing leaves the box".
+
+**Not worth adding now:** a second security chip, a tamper mesh, potting, or light and temperature sensors. Those are Level 3 parts. The main chip already watches its own voltage, temperature and clock on the battery side, and switching that on is firmware only.
+
+## 4. What I didn't check
+
+- The guidance PDF itself. I read NIST's change log for it and two third-party summaries of items 10.3.A and 10.2.A.
+- ASD's pages today. The notes from this morning stand.
+- Whether the firmware sets ST's certified random generator values, and whether an ML-DSA verifier fits in the loader.
+- Board space, and any price above by quote.
