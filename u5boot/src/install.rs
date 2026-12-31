@@ -13,7 +13,7 @@
 //! device is locked) or leaves the device unusable (after).
 
 use crate::flash::{PageFlash, PAGE, QUAD};
-use crate::image::{content_matches, header, Header, Key};
+use crate::image::{content_matches, header, pq_signer, Header, Key};
 use crate::{map, version};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,7 +33,8 @@ pub enum Refused {
 fn good(flash: &dyn PageFlash, page: u32, keys: &[Key], pause: &mut dyn FnMut()) -> Option<Header> {
     let check = || {
         header(flash, page, map::IMAGE_PAGES)
-            .filter(|h| h.signed_by(keys) && content_matches(flash, page, h))
+            .filter(|h| pq_signer(flash, page, h).is_some_and(|pq| h.signed_by(keys, &pq)))
+            .filter(|h| content_matches(flash, page, h))
     };
     let first = check()?;
     pause();
@@ -111,19 +112,45 @@ pub fn start(
 mod tests {
     extern crate std;
     use super::*;
-    use crate::image::{CHIP, FORMAT, HEADER, MAGIC, VECTORS};
+    use crate::image::{CHIP, CONTEXT, END_PART, FORMAT, HEADER, MAGIC, SIGNED, VECTORS};
     use crate::model::Model;
     use p256::ecdsa::{signature::hazmat::PrehashSigner, Signature, SigningKey};
-    use sha2::{Digest, Sha256};
+    use pico2hsm_pqc::mldsa::{self, Set::MlDsa87};
+    use sha2::{Digest, Sha256, Sha384};
     use std::vec::Vec;
 
-    fn signer(n: u8) -> (SigningKey, Key) {
-        let sk = SigningKey::from_slice(&[n; 32]).unwrap();
-        let point = sk.verifying_key().to_sec1_point(false);
-        (sk, point.as_bytes()[1..].try_into().unwrap())
+    struct Signer {
+        ec: SigningKey,
+        pq: [u8; 32],
     }
 
-    fn image(sk: &SigningKey, version: u32, fill: u8, len: usize) -> Vec<u8> {
+    impl Signer {
+        fn pq_public(&self) -> Vec<u8> {
+            let mut pk = std::vec![0; MlDsa87.pk_len()];
+            mldsa::public_key(MlDsa87, &self.pq, &mut pk).unwrap();
+            pk
+        }
+
+        fn key(&self) -> Key {
+            let mut key = [0; 112];
+            let point = self.ec.verifying_key().to_sec1_point(false);
+            key[..64].copy_from_slice(&point.as_bytes()[1..]);
+            key[64..].copy_from_slice(&Sha384::digest(self.pq_public()));
+            key
+        }
+    }
+
+    fn signer(n: u8) -> (Signer, Key) {
+        let s = Signer {
+            ec: SigningKey::from_slice(&[n; 32]).unwrap(),
+            pq: [n; 32],
+        };
+        let key = s.key();
+        (s, key)
+    }
+
+    /// `len`: with both signatures.
+    fn image(sk: &Signer, version: u32, fill: u8, len: usize) -> Vec<u8> {
         let mut v = std::vec![fill; len];
         v[..HEADER].fill(0);
         v[..8].copy_from_slice(&MAGIC);
@@ -137,10 +164,21 @@ mod tests {
         ] {
             v[at..at + 4].copy_from_slice(&w.to_le_bytes());
         }
-        let hash = Sha256::digest(&v[HEADER..]);
-        v[32..64].copy_from_slice(&hash);
-        let sig: Signature = sk.sign_prehash(&Sha256::digest(&v[..128])).unwrap();
+        let end = len - END_PART;
+        let hash = Sha384::digest(&v[HEADER..end]);
+        v[32..80].copy_from_slice(&hash);
+        let sig: Signature = sk.ec.sign_prehash(&Sha256::digest(&v[..SIGNED])).unwrap();
         v[128..192].copy_from_slice(&sig.to_bytes());
+        let (head, end) = v.split_at_mut(end);
+        end.fill(0);
+        let message = mldsa::Message::Pure {
+            msg: &head[..SIGNED],
+            ctx: CONTEXT,
+        };
+        let (pk, rest) = end.split_at_mut(MlDsa87.pk_len());
+        pk.copy_from_slice(&sk.pq_public());
+        let sig = &mut rest[..MlDsa87.sig_len()];
+        mldsa::sign(MlDsa87, &sk.pq, message, &[0; 32], sig).unwrap();
         v
     }
 
@@ -172,14 +210,36 @@ mod tests {
         assert_eq!(run(m, &[]), Err(Refused::NoImage));
         put(m, map::IMAGE, &image(&other, 3, 0xAB, 20_000));
         assert_eq!(run(m, &[key]), Err(Refused::NoImage));
-        // Every signed field, every zero, the code and the signature count.
+        // Every signed field, every zero, the code and both signatures count.
+        let end = 20_000 - END_PART;
         for at in [
-            0, 8, 12, 16, 20, 24, 28, 32, 63, 64, 127, 128, 191, 192, 255, 256, 19_999,
-        ] {
+            0, 8, 12, 16, 20, 24, 28, 32, 79, 80, 127, 128, 191, 192, 255, 256,
+        ]
+        .into_iter()
+        .chain([end - 1, end, end + 2591, end + 2592, end + 7218, 19_999])
+        {
             let mut bad = img.clone();
             bad[at] ^= 1;
             put(m, map::IMAGE, &bad);
             assert_eq!(run(m, &[key]), Err(Refused::NoImage), "byte {at}");
+        }
+    }
+
+    /// Whoever breaks one of the two algorithms still can't make an image.
+    #[test]
+    fn one_good_signature_of_two_is_not_enough() {
+        let (sk, key) = signer(1);
+        let (other, other_key) = signer(2);
+        let m = Model::leak(map::STORE);
+        for (ec, pq) in [(&sk, &other), (&other, &sk)] {
+            let mixed = Signer {
+                ec: ec.ec.clone(),
+                pq: pq.pq,
+            };
+            put(m, map::IMAGE, &image(&mixed, 3, 1, 20_000));
+            // Not with both owners' keys known either: they don't mix.
+            assert_eq!(run(m, &[key, other_key]), Err(Refused::NoImage));
+            assert!(run(m, &[mixed.key()]).is_ok());
         }
     }
 
@@ -223,9 +283,9 @@ mod tests {
     #[test]
     fn an_install_survives_a_power_cut_anywhere() {
         let (sk, key) = signer(1);
-        let new = image(&sk, 5, 2, 2048);
-        // 103 erases, 128 quad-words, the staging erase, the version.
-        for cut in 1..=240 {
+        let new = image(&sk, 5, 2, 9_216);
+        // 103 erases, 576 quad-words, the staging erase, the version.
+        for cut in (1..=690).step_by(3).chain(670..=690) {
             let m = Model::leak(map::STORE);
             put(m, map::IMAGE, &image(&sk, 3, 1, 20_000));
             run(m, &[key]).unwrap();

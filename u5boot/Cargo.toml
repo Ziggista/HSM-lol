@@ -13,6 +13,7 @@ description = "STM32U5 first-stage check: flash map, image format, install and r
 model = []
 
 [dependencies]
+pico2hsm-pqc = { path = "../pqc", default-features = false }
 sha2 = { version = "0.10", default-features = false }
 p256 = { version = "0.14", default-features = false, features = ["ecdsa", "arithmetic"] }
 

@@ -18,7 +18,7 @@ from cryptography.hazmat.primitives.asymmetric.utils import Prehashed, encode_ds
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 from device import Device
-from test_emulated import K256, MLDSA, P256, P384, RSA2048, back, check, clean, find, generate, ready
+from test_emulated import K256, MLDSA, MLKEM1024, P256, P384, RSA2048, back, check, clean, find, generate, ready
 
 if "HSM_MODULES" not in os.environ:
     pytest.skip("HSM_MODULES not set", allow_module_level=True)
@@ -49,7 +49,7 @@ def test_the_board_reports_its_modules():
         assert d.ok(0x80, 0x54, 0x64, 0)[4] == ("approved" in CHOSEN)
 
 
-@pytest.mark.parametrize("algorithm", [MLDSA, P256, P384])
+@pytest.mark.parametrize("algorithm", [MLDSA, MLKEM1024, P256, P384])
 def test_ca_keys_work_in_every_build(algorithm):
     with ready() as d:
         public = generate(d, 1, algorithm)
@@ -57,7 +57,7 @@ def test_ca_keys_work_in_every_build(algorithm):
         d.restart()
         back(d)
         check(d, 1, algorithm, public)
-        assert bool(report(d)["mldsa"] & HAS_DATA) == (algorithm == MLDSA)
+        assert bool(report(d)["mldsa"] & HAS_DATA) == (algorithm in (MLDSA, MLKEM1024))
         clean(d)
 
 

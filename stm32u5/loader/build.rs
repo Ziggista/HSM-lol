@@ -1,6 +1,6 @@
 //! Memory map, and the public keys images may be signed with:
-//! `HSM_BOOT_KEYS`, one to four P-256 keys as x || y in hex, separated by
-//! commas; by default the public test key in stm32u5/test-boot-key.hex.
+//! `HSM_BOOT_KEYS`, one to four keys from `image.py public`, separated by commas
+//! (hex: P-256 key x || y, then SHA-384 of an ML-DSA-87 key); by default the public test key in stm32u5/test-boot-key.hex.
 use std::{env, fs, path::PathBuf};
 
 fn main() {
@@ -15,8 +15,8 @@ fn main() {
         .trim()
         .split(',')
         .map(|k| {
-            assert_eq!(k.len(), 128, "a key is 64 bytes in hex");
-            (0..64)
+            assert_eq!(k.len(), 224, "a key is 112 bytes in hex");
+            (0..112)
                 .map(|i| u8::from_str_radix(&k[2 * i..2 * i + 2], 16).unwrap())
                 .collect()
         })
@@ -25,7 +25,7 @@ fn main() {
     fs::write(
         out.join("keys.rs"),
         format!(
-            "pub const KEYS: [[u8; 64]; {}] = {keys:?};\npub const TEST_KEY: bool = {test};\n",
+            "pub const KEYS: [[u8; 112]; {}] = {keys:?};\npub const TEST_KEY: bool = {test};\n",
             keys.len()
         ),
     )
