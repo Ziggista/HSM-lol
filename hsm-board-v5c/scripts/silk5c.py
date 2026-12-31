@@ -12,6 +12,6 @@ for i,t in enumerate(('3V3','DIO','CLK','RST','SWO','GND')):
     if t: st(t,round(P['J2'][5],2)+2.54*i,47.2,.7)
 for i,t in enumerate(('CS','CLK','MISO','MOSI','RDY','GND')): st(t,33.4+2.54*i,14.45 if i<5 else 11.2,.7)
 for i,t in enumerate(('3V3','SDA','SCL','GND','EN')): st(t,53.25+2.54*i,18.7,.7)
-st('DIY HSM v5c LARGE  REV C',42.5,26.0,2.0,0,BS); st('SERIAL NO: ______________',42.5,31.0,1.4,0,BS); st('LIGHTS 0-7: DEBUG, SET BY FIRMWARE',30.0,16.4,1.0,0,BS); st('MAIN BOARD, UNTESTED DESIGN',42.5,22.6,1.1,0,BS); st('KEYS',23.0,7.2,1.0,0,BS)
+st('DIY HSM v5c LARGE  REV C',42.5,26.0,2.0,0,BS); st('SERIAL NO: ______________',42.5,31.0,1.4,0,BS); st('BUILD Zig1',42.5,33.6,1.4,0,BS); st('LIGHTS 0-7: DEBUG, SET BY FIRMWARE',30.0,16.4,1.0,0,BS); st('MAIN BOARD, UNTESTED DESIGN',42.5,22.6,1.1,0,BS); st('KEYS',23.0,7.2,1.0,0,BS)
 for i in range(8): st(str(i),round(30.6+1.6*i,2),11.35,.7)
 st('SWITCHES 1-4 KEY BOARD  5 ZEROISE ARM  6 W72 POWER  7 SPARE  8 LOCK BACKUPS',42.5,19.8,.9,0,BS)
