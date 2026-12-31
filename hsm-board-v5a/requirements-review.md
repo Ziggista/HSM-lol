@@ -1,12 +1,12 @@
 # Version 5a "Large": requirements review
 
-31 December 2026. A desk review, before any board or firmware work. Nothing here has been built or run.
+31 December 2026. A desk review. The board has since been drawn: **[README.md](README.md) has the final pin map, checks and prices.** Nothing has been built or run.
 
 **Updated the same day.** Ziggista chose version 5's STM32U5A5 as the only main chip, with a 64 MB flash chip as extra storage and the existing storage design as the backup. This replaces the earlier two-chip proposal, which is kept as an [alternative](#two-chips-instead). The PIN is typed on a built-in 12-key pad.
 
 ## Verdict
 
-**It works, and everything fits.** A trial pin map uses 44 of the chip's 47 pins.
+**It works, and everything fits,** with 7 pins to spare.
 
 1. **One main chip, the STM32U5A5.** It plugs straight into the PC at 480 Mbit/s for PKCS#11.
 2. **Main storage is a 64 MB flash chip that repairs itself. The backup is version 5's three copies.** [Details](#storage)
@@ -27,9 +27,9 @@ The largest piece of new work is firmware. Today a PC program builds the certifi
 | Storage on the package is fine | Yes, and extra flash on the board is fine too | Everything private on the extra flash is encrypted |
 | High-speed interface for PKCS#11 | Yes, built into the main chip | USB at 480 Mbit/s. [What limits speed](#pkcs11-speed) |
 | USB-C keyboard | Replaced by serial, Ziggista's idea | Type on the computer at the other end of the serial or USB cable. [Details](#typing-commands) |
-| Basic screen | Yes | A 2.4 to 2.8 inch colour screen on the box. No HDMI: an outside monitor is one more thing to trust |
+| Basic screen | Yes | A plug-in 1.3 inch screen, one per box, chosen by Ziggista. No HDMI: an outside monitor is one more thing to trust |
 | Simple two-character commands | Yes | [Draft list](#commands) |
-| RJ45 serial, Cisco pinout, low profile | Yes | A sunk jack, wired like a Cisco console port. [Details](#serial) |
+| RJ45 serial, Cisco pinout, low profile | Yes | Wired like a Cisco console port, but 12.7 mm tall, not sunk. [Details](#serial) |
 | Or USB-C to serial | Do both | The PC's USB-C cable also shows up as a serial port. That is done in software |
 | Sub CA export and import by serial and print | Yes, with limits | [Details](#sub-ca-on-paper) |
 | 4 for you, 4 for someone else | Yes | Order 10 bare boards and have 8 assembled. Bring up one or two before locking any |
@@ -56,6 +56,8 @@ Copy C of the backup is inside the STM32U5A5.
 | Your most important RSA, P-256 or P-384 CA key | **SE052F** | The private key never leaves that chip. APPROVE for every use. It needs its own backup plan, decided before the key is made |
 | ML-DSA keys, and any key used for fast signing | STM32U5A5 while in use, encrypted in storage | The SE052F can't do ML-DSA |
 | Key that encrypts storage | Made from two halves, one in the SE052F and one from the STM32U5A5's hidden key | As in version 5. A copied flash chip is unreadable without both chips |
+
+**ML-DSA-87 becomes the default,** agreed by Ziggista on 31 December 2026 after a review of [ASD's cryptography guidelines](https://www.cyber.gov.au/business-government/asds-cyber-security-frameworks/ism/cybersecurity-guidelines/guidelines-for-cryptography). By that review, ASD approves RSA, P-256 and P-384 only until 2030. The SE052F can hold only those kinds, so a CA meant to outlive 2030 should use ML-DSA-87 in the main chip. The figures below are for ML-DSA-65. The larger kind is slower and its certificates are bigger, and neither has been measured here yet.
 
 ### Storage
 
@@ -84,21 +86,9 @@ This is Ziggista's idea: one chip with four times the room, with the data split 
 
 JLCPCB had 3,885 of the chip at US$8.30.
 
-### Trial pin map
+### Pin map
 
-Checked by script against [ST's own pin data](https://github.com/STMicroelectronics/STM32_open_pin_data/blob/master/mcu/STM32U5A5RJTxQ.xml): every pin exists on this package and has the function it needs. No circuit has been drawn yet.
-
-| Use | Pins |
-| --- | --- |
-| 64 MB flash, 4 data lines | PB1, PB0, PA7, PA6 data; PA3 clock; PA2 select |
-| Backup copy A / copy B | PB10, PC2, PC3, PC0 / PC10, PC11, PC12, PD2. As version 5 |
-| SE052F | PB13, PB14, PC6. As version 5 |
-| Screen | PA5 clock, PB5 data, PA4 select, PC7 data/command, PC8 reset, PB2 light |
-| RJ45 serial | PA9, PA10 |
-| Keypad, 4 by 3 | PA0, PA8, PB6, PB7, PB8, PC14, PC15 |
-| APPROVE, lights, case switch | PC1, PC9 and PB4, PC13 |
-| USB, crystal, debug, loader button | As version 5 |
-| Free | PB15, PA15, PA1 |
+The final map is in the [README](README.md#pin-map).
 
 ### Parts removed, and parts kept
 
@@ -116,7 +106,7 @@ Checked by script against [ST's own pin data](https://github.com/STMicroelectron
 
 - USB code runs on the same chip as the keys. TrustZone in the chip could separate them, but the firmware doesn't do that today, and the driver library we use doesn't yet build that way for this chip.
 - The start-up check is our own locked loader. It has never run on a real chip.
-- Three spare pins leave little room for later ideas. The 100-leg version of the same chip is the way out.
+- Seven spare pins leave some room for later ideas. The 100-leg version of the same chip is the way out if they run out.
 - **PIV and OpenPGP need care.** Normal PC software sends the PIN over USB. The PIN pad has to replace that.
 
 ### Two chips instead
@@ -190,7 +180,7 @@ The jack copies [Cisco's console pinout](https://www.cisco.com/c/en/us/support/d
 | 2, 7 | DTR and DSR, joined together |
 | 1, 8 | CTS and RTS, joined together. Cisco's console doesn't use them |
 
-- **Low profile:** I read "Lenovo low profile" as the slim jack used in thin laptops. A [sunk jack](https://www.link-pp.com/products/4383.html) stands 8.5 mm above the board and sits in a cut-out. JLCPCB lists some but had none in stock, so plan to buy these separately and solder them by hand.
+- **Low profile:** I read "Lenovo low profile" as the slim, sunk jack used in thin laptops. JLCPCB lists some but had none in stock, so the board uses an ordinary 12.7 mm jack.
 - **Signal levels:** real RS-232, through a MAX3232 (US$1.11, 23,507 in stock at JLCPCB).
 - **Label it CONSOLE** and add surge protection. Someone will plug it into a network switch.
 - **USB-C to serial:** built into the PC's USB-C port in software. The RJ45 port still works if USB doesn't.
@@ -238,7 +228,7 @@ All of these work over serial. Where the table says PIN or APPROVE, the box wait
 
 | Part | New work |
 | --- | --- |
-| Board | Version 5's circuit, plus the 64 MB flash, RJ45 serial, keypad and larger screen. About 100 × 80 mm, 4 layers |
+| Board | **Drawn.** 100 × 70 mm, 4 layers |
 | Firmware | Self-repairing storage, keypad, screen, commands, serial, fast sessions, building certificates, and CA keys in the SE052F |
 | Loader | Taking a waiting update from the 64 MB flash |
 | Case | New |
@@ -247,36 +237,15 @@ All of these work over serial. Where the table says PIN or APPROVE, the box wait
 
 ## Cost for 8
 
-Estimates in Australian dollars, before shipping, GST and cases. The board isn't designed, so I assumed 100 × 80 mm, 4 layers, gold finish and about 90 parts of 40 kinds.
+**About A$1,020 through JLCPCB or A$1,130 through PCBWay**, with screens, shipping and GST, but no cases. The [README](README.md#price-for-8) has the breakdown.
 
-| US$ | JLCPCB | PCBWay |
-| --- | --- | --- |
-| 10 bare boards | 32 | 87 |
-| Assembling 8 | 75 | 159 |
-| Main chips, with spares | 198 (9 at 22.01) | 155 (10 at Mouser's 15.45) |
-| 64 MB flash (9 at 8.30) | 75 | 75 |
-| SE052F security chips (9) | 69 | 69 |
-| Other parts, sockets, keypad (estimate) | 109 | 109 |
-| Screens (9, estimate) | 90 | 90 |
-| **Total, US$** | **648** | **744** |
-| **Total, A$** | **about 1,000** | **about 1,145** |
-| **Each, A$** | **about 125** | **about 145** |
+## Order of work
 
-- Board prices and PCBWay's assembly price are from both makers' own calculators today. JLCPCB's assembly is worked out from its [published fees](https://jlcpcb.com/help/article/pcb-assembly-price) for its Economic service. If the board needs its Standard service, add about US$75.
-- PCBWay's parts prices are my estimate. It quotes parts only after files are uploaded.
-- At JLCPCB the main chip and the SE052F are pre-order, about 9 days for the main chip. The 64 MB flash is in stock.
-- US$1 is taken as A$1.54, as in version 5.
-
-## Suggested order of work
-
-**To get the end-to-end quote:**
-
-1. Agree on the design. **Done, unless the reason above changes Ziggista's mind.**
-2. Draw the circuit, check the pin map and make the parts list.
-3. Lay out the board and make the factory files.
-4. Get prices for those files from both JLCPCB and PCBWay: boards, parts, assembly, shipping to Australia and GST.
-
-**Before paying for that order:** get the firmware running on ST's NUCLEO-U5A5ZJ-Q board. **Nothing in this project has run on real hardware yet.** Then order 10 boards, assemble 8, and prove one or two before locking any.
+1. Agree the design. **Done.**
+2. Draw the circuit, lay out the board and make the factory files. **Done.**
+3. Price them at JLCPCB and PCBWay. **Done, as worked-out prices.** A binding quote needs the files uploaded.
+4. Get the firmware running on ST's NUCLEO-U5A5ZJ-Q board, before paying for boards. **Nothing in this project has run on real hardware yet.**
+5. Order 10 boards, assemble 8, and prove one or two before locking any.
 
 ## Not checked
 
@@ -284,4 +253,3 @@ Estimates in Australian dollars, before shipping, GST and cases. The board isn't
 - Our own signing speed on a real chip.
 - Usable room in the backup copies for keys and certificates together.
 - How much room the certificate code needs.
-- The low-profile jack's price and a seller for 8 pieces.
