@@ -51,7 +51,7 @@ def place(ref,x,y):
         seen.add(xy)
 done=set(); g=lambda k:round(k*2.54,2)
 def row(refs,x,y,dx=7): [place(r,g(x+i*dx),g(y)) for i,r in enumerate(refs)]
-text('Large version 5c: key board',g(4),g(5),4); text('21 switches on a grid. The diodes that keep two keys at once apart are on the main board. Joins J7 there, pin for pin',g(4),g(8))
+text('Large version 5c: key board',g(4),g(5),4); text('21 switches on a grid, and a light that says APPROVE is live. The diodes that keep two keys at once apart are on the main board. Joins J7 there, pin for pin',g(4),g(8))
 big=[r for r in P if r[0] in 'UJ' and r[:2]!='JP']; small=[r for r in P if r not in big]
 x=20; need_v=0
 for r in big: place(r,g(x),g(30)); x+=30

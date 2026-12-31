@@ -469,7 +469,8 @@ impl Rig {
         });
         self.step(13, "debug-lights", |r, n| match expander::test(&mut Lamps(&mut r.screen)) {
             Ok(b) => {
-                note!(n, "switches 6-8: {:03b}", b.settings.reverse_bits() >> 5);
+                let on = |b| if b { "on" } else { "off" };
+                note!(n, "W72 power {}, loader {}, switch 7 {}, backup lock {}", on(b.w72_on), on(b.loader), on(b.spare), on(b.locked));
                 Pass
             }
             Err(e) => Fail(e),
@@ -694,12 +695,14 @@ impl Rig {
         self.light(None);
         look(self, "both lights off");
         for i in 0..8 {
-            expander::show(&mut Lamps(&mut self.screen), 1 << i);
+            expander::show(&mut Lamps(&mut self.screen), 1 << i, false);
             block_for(Duration::from_millis(200));
         }
-        expander::show(&mut Lamps(&mut self.screen), 0xFF);
+        expander::show(&mut Lamps(&mut self.screen), 0xFF, false);
         look(self, "all eight debug lights");
-        expander::show(&mut Lamps(&mut self.screen), 0);
+        expander::show(&mut Lamps(&mut self.screen), 0, true);
+        look(self, "APPROVE light, and the key board's if it is fitted");
+        expander::show(&mut Lamps(&mut self.screen), 0, false);
         self.draw(true);
         look(self, "white screen");
         self.draw(false);
@@ -712,11 +715,17 @@ impl Rig {
     pub fn keys(&mut self) {
         use keys::Lines;
         let (t, mut seen, mut last) = (Instant::now(), 0, 0);
-        let (mut ok, mut case) = (false, [false; 2]);
-        let _ = writeln!(self.uart, "KEYS press all 20, then OK or APPROVE, then open and close the case switch\r");
+        let (mut ok, mut case, mut arm) = (false, [false; 2], [false; 2]);
+        let _ = writeln!(self.uart, "KEYS press all 20, then OK or APPROVE, turn DIP switch 5 on and off, then open and close the case switch\r");
         while t.elapsed().as_secs() < 180 && self.key().is_none_or(|c| c == b'\n' || c == b'\r') {
             self.dog.pet();
             let p = keys::scan(&mut self.keys);
+            let a = (p & keys::ARM != 0) as usize;
+            let p = p & keys::ALL;
+            if !arm[a] {
+                arm[a] = true;
+                let _ = writeln!(self.uart, "ARM {}\r", ["off", "on"][a]);
+            }
             if p != last && p.count_ones() == 1 && seen & p == 0 {
                 let i = p.trailing_zeros() as usize;
                 seen |= p;
@@ -739,7 +748,7 @@ impl Rig {
                 case[c] = true;
                 let _ = writeln!(self.uart, "CASE {}\r", ["open", "closed"][c]);
             }
-            self.keys_done |= seen & keys::ALL == keys::ALL && ok;
+            self.keys_done |= seen & keys::ALL == keys::ALL && ok && arm == [true; 2] && a == 0;
             self.case_done |= case == [true; 2];
             if self.keys_done && self.case_done {
                 break;

@@ -395,7 +395,8 @@ fn w72_loader() {
 
 // ─── Key wires ───────────────────────────────────────────────────────────────
 
-/// Nodes: 0 ground, 1..=5 the wires 1A 1B 2A 2B 3A, 6..=9 rows, 10 OK, 11..=13 columns.
+/// Nodes: 0 ground, 1..=5 the wires 1A 1B 2A 2B 3A, 6..=9 rows, 10 OK, 11..=13 columns,
+/// 14 the wire 3B, which only reaches DIP switch 5.
 struct Net {
     joins: Vec<(usize, usize)>,
     /// Open diode halves: (column, half).
@@ -416,7 +417,7 @@ impl Net {
                 // A wire is the anode of a diode to the column; the column
                 // that of one to the B wire.  Low goes from cathode to anode.
                 if s.contains(&(11 + c)) && !self.open.contains(&(c, 0)) { t.push(1 + 2 * c) }
-                if c < 2 && s.contains(&(2 + 2 * c)) && !self.open.contains(&(c, 1)) { t.push(11 + c) }
+                if s.contains(&[2, 4, 14][c]) && !self.open.contains(&(c, 1)) { t.push(11 + c) }
             }
             t.sort();
             t.dedup();
@@ -452,6 +453,24 @@ fn every_key_has_its_place() {
         }
     }
     assert_eq!(seen, keys::ALL);
+}
+#[test]
+fn zeroise_arm() {
+    let arm = (14, 9);
+    assert_eq!(keys::scan(&mut wires(&[arm])), keys::ARM);
+    assert!(matches!(keys::test(&mut wires(&[arm])), Fail(m) if m.contains("switch 5")));
+    // One key at a time still reads right while it is on, and no set of
+    // three keys looks like it while it is off.
+    let all: Vec<_> = (1..=5).flat_map(|w| (6..=9).map(move |r| (w, r))).collect();
+    for (i, &a) in all.iter().enumerate() {
+        let one = keys::scan(&mut wires(&[a]));
+        assert_eq!(keys::scan(&mut wires(&[a, arm])), one | keys::ARM, "{a:?}");
+        for (j, &b) in all[..i].iter().enumerate() {
+            for &c in &all[..=j] {
+                assert_eq!(keys::scan(&mut wires(&[a, b, c])) & keys::ARM, 0);
+            }
+        }
+    }
 }
 #[test]
 fn test_plug() {
@@ -493,11 +512,15 @@ struct Tca {
     /// Two light wires that touch.
     touch: Option<(u8, u8)>,
     missing: bool,
+    /// What port 1 reads as inputs with nothing tied low.
+    pull: u8,
 }
 impl selftest_core::expander::Regs for Tca {
     fn read(&mut self, reg: u8) -> Option<[u8; 2]> {
         assert_eq!(reg, 0);
-        let mut v = [0, 1].map(|p| (self.out[p] | self.dir[p]) & !self.low[p]);
+        // Port 1's fifth leg has a pull-down that beats the chip's pull-up.
+        let weak = [0xFF, self.pull];
+        let mut v = [0, 1].map(|p| (self.out[p] & !self.dir[p] | self.dir[p] & weak[p]) & !self.low[p]);
         if let Some((a, b)) = self.touch {
             if v[0] & (1 << a) == 0 || v[0] & (1 << b) == 0 {
                 v[0] &= !(1 << a | 1 << b);
@@ -511,16 +534,23 @@ impl selftest_core::expander::Regs for Tca {
             6 => self.dir = v,
             _ => panic!(),
         }
-        assert_eq!(self.dir[1], 0xFF, "never drives the switches");
+        assert_eq!(self.dir[1] | 0x10, 0xFF, "never drives the switches");
         !self.missing
     }
 }
 #[test]
 fn debug_lights() {
     use selftest_core::expander::{test, Board};
-    let good = |low| Tca { out: [0xFF; 2], dir: [0xFF; 2], low: [0, low], touch: None, missing: false };
-    assert_eq!(test(&mut good(0x80)), Ok(Board { settings: 0 }));
-    assert_eq!(test(&mut good(0x85)), Ok(Board { settings: 5 }));
+    let good = |low| Tca { out: [0xFF; 2], dir: [0xFF; 2], low: [0, low], touch: None, missing: false, pull: 0xEF };
+    // Low legs: 1 = switch 6 on, 2 = LOADER open, 4 = switch 8 on, 0x20 = switch 7 on.
+    assert_eq!(test(&mut good(0x82)), Ok(Board { w72_on: false, loader: false, spare: false, locked: false }));
+    assert_eq!(test(&mut good(0x83)), Ok(Board { w72_on: true, loader: false, spare: false, locked: false }));
+    assert_eq!(test(&mut good(0x81)), Ok(Board { w72_on: true, loader: true, spare: false, locked: false }));
+    assert_eq!(test(&mut good(0x86)), Ok(Board { w72_on: false, loader: false, spare: false, locked: true }));
+    assert!(test(&mut good(0xA2)).unwrap().spare);
+    // The APPROVE lights: no pull-down, then a wire shorted to ground.
+    assert!(test(&mut Tca { pull: 0xFF, ..good(0x82) }).is_err());
+    assert!(test(&mut good(0x92)).is_err());
     assert!(test(&mut good(0)).is_err());
     assert!(test(&mut good(0xC0)).is_err());
     assert!(test(&mut Tca { missing: true, ..good(0x80) }).is_err());

@@ -4,5 +4,5 @@ python3 - <<P
 import json,collections
 d=json.load(open('drc.json')); print(collections.Counter(v['type'] for v in d['violations'])); print('parity',len(d['schematic_parity'])); print('unconn',[[i['description'][:70] for i in v['items']] for v in d['unconnected_items']][:30])
 for v in d['violations']:
-    if 'silk' not in v['type']: print(v['type'],v['description'][-60:],[(i['description'][:60],i['pos']) for i in v['items']])
+    if 'silk' not in v['type'] and v['type']!='lib_footprint_issues': print(v['type'],v['description'][-60:],[(i['description'][:60],i['pos']) for i in v['items']])
 P

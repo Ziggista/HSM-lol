@@ -8,10 +8,14 @@
 
 The pictures are drawings, not photos. [All views](renders/).
 
+![What travels on each path, by colour](renders/main-paths.png)
+
+The coloured picture shows every signal path and what it carries. [Full size](renders/main-paths.png).
+
 ## What changed from rev B
 
 - **Main board, 85 x 48 mm.** Every chip is on the top, so the factory fits one side only.
-- **Key board, 100 x 98 mm, 2 layers.** It holds 21 switches and one row of 12 pins, and nothing else. You solder it.
+- **Key board, 100 x 98 mm, 2 layers.** It holds 21 switches, one light and one row of 12 pins, and nothing else. You solder it.
 - **The W72 is soldered straight on the main board.** There is one, fitted by the factory. There is no daughter board, slot or room for a second one.
 - **Keycaps and case are yours to 3D print.** Standard MX caps fit too.
 - The two lights are now small parts fitted by the factory.
@@ -23,13 +27,13 @@ The main chip, 64 MB flash, both backup chips, SE052F, clock, coin cell and both
 
 | 5 boxes, with GST and spares, without case or keycaps | Total A$ | A$ a box |
 | --- | --- | --- |
-| **JLCPCB, all chips fitted, W72 included** | **773** | **155** |
+| **JLCPCB, all chips fitted, W72 included** | **775** | **155** |
 | PCBWay, the same (estimate, before the switches and lights) | 925 | 185 |
 | Rev B at JLCPCB, for comparison, with a W72 board and bought keycaps | 880 | 176 |
 
 **JLCPCB is about A$150 cheaper for 5 boxes,** A$30 a box, before PCBWay's price for the switches and lights. The W72 is about A$18 of each box.
 
-The switches, buttons and lights add about A$5 a box at JLCPCB: about US$8 of parts, US$6.18 in fees for two new kinds of part, and US$1 for soldering, for all 5. These come from its live part prices, not a new quote.
+The switches, buttons and lights add about A$5 a box at JLCPCB: about US$8 of parts, US$6.18 in fees for two new kinds of part, and US$1 for soldering, for all 5. The jobs for switches 5 to 8 and the `APPROVE` lights add about another A$0.50 a box, all in parts JLCPCB already keeps loaded or that were on the list. These come from its live part prices, not a new quote.
 
 Putting the keys on the same board would save about A$3 a box more, but the board would be bigger and a mistake would cost the whole box.
 
@@ -37,13 +41,13 @@ Putting the keys on the same board would save about A$3 a box more, but the boar
 | --- | --- | --- |
 | Main boards, 4 layers, gold finish | 25.10 | 62.04 |
 | Key boards, 2 layers, plain solder finish | 2.00 | 5.00 |
-| Fitting the parts, with fees | 54.10 | 89.26 |
+| Fitting the parts, with fees | 54.30 | 89.26 |
 | Main chips | 94.02 (7, Avnet) | 117 (6, Mouser's price) |
 | SE052F security chips | 39.92 (its own pre-order) | 39.92 (assumed the same) |
 | W72 chips, 6 at DigiKey's 8.11 | 48.66 | 48.66 |
 | Fitting the W72 (estimate) | 3.60 | 3 |
-| All other fitted parts | 74.87 | 66.87 (before the switches and lights) |
-| **Total, before shipping and GST** | **342** | **432** |
+| All other fitted parts | 76.00 | 66.87 (before the switches and lights) |
+| **Total, before shipping and GST** | **343** | **432** |
 
 The rest, in A$ and the same for both: shipping 63, screens 58, switches 33, and 40 for pins, sockets, coin cells, spacers and postage. US$1 is taken as A$1.54.
 
@@ -73,27 +77,65 @@ A full box is A$156 and a main board alone is A$136. A main board without keys u
 
 | On the board | What it does |
 | --- | --- |
-| DIP switches 1 to 4 | Connect the key board's four rows. All four off turns the 20 keys off |
-| DIP switch 5 | Connects the key board's `OK` key |
-| DIP switches 6 to 8 | Spare settings that the firmware can read |
+| DIP switches 1 to 3 | Connect the key board's columns. All three off turns the 20 keys off |
+| DIP switch 4 | Connects the key board's `OK` key |
+| DIP switch 5 | **Zeroise arm.** Off in normal use. See below |
+| DIP switch 6 | Turns the W72 on. **Leave it off until its supply has been measured** |
+| DIP switch 7 | **Spare.** The firmware can read it |
+| DIP switch 8 | Lock for both backup chips. See below |
 | `APPROVE` button | The same as the `OK` key, and still works with all DIP switches off. It goes straight to the main chip |
+| `APPROVE` lights, green by the button and one of your choice by the key | Lit only while an approval is waiting. See below |
 | `RESET` button | Restarts the main chip, which also repeats its self-tests |
 | Lights 0 to 7, red | Debug lights. The firmware sets them over the screen's two wires, so they stay dark until it runs |
 | `ON` and `W72`, green | Show 3.3 V and the W72's supply. They need no firmware |
 
+- The firmware can read switches 6 to 8, so it can refuse to run with the wrong ones set.
 - Set the DIP switches before joining the boards, because their lower edge sits just behind the keys.
-- **A DIP switch isn't a security control.** Anyone holding the board can flip it.
+- **A DIP switch isn't a security control.** Anyone holding the board can flip it. These ones can only stop the box, or arm a wipe that `APPROVE` has to finish. In your case, leave a window for the DIP switch and `APPROVE`, and keep BOOT, RESET, `LOADER` and the debug rows behind the seal.
 - **Firmware rule for the lights:** never show anything that comes from a key or PIN, and keep one pattern for the error state. Anything plugged in at the screen socket can also change these lights, so they prove nothing.
 - The main chip had no free pins, so the lights hang on a TCA9555 expander at I2C address 0x20.
+
+### APPROVE lights
+
+- One output of the expander feeds both lights. They are dark until firmware turns them on, also while the board starts.
+- **Firmware rule:** on when a request is waiting for a press, off as soon as it is approved, refused or timed out. The self-test only tests the lights. The main firmware still has to add this.
+- The key board's light also goes dark by itself when DIP switch 4 is off, and while the key is held down. The one by the main board's button doesn't, because that button always works.
+- **Read the screen, not the light.** A light says that something is waiting, not what it is. A bad screen module could also switch it on. It can't approve anything.
+
+### Zeroise: wiping the keys
+
+It takes a switch and a button, so neither a slip nor a bad program on the PC can start it alone.
+
+1. Turn DIP switch 5 on. This only arms the wipe.
+2. The screen says that it is armed, and both `APPROVE` lights come on.
+3. Hold `APPROVE` while the screen counts down. Letting go stops it.
+4. Turn switch 5 off again when it is done.
+
+- **Only the switch and the lights' wiring exist today.** The main firmware still has to add the wipe, the countdown and the screen text.
+- The switch goes straight to the main chip as a key place of its own, 3B row 4. The key board, the screen's wires and the PC can't imitate it, and it works with the key board switched off.
+- The wipe has to cover the main chip, both backup chips, the 64 MB flash, the SE052F's keys and any key in the W72.
+- **Backup lock, switch 8, must be off first,** or the backup chips refuse to be erased. The firmware should check this and say so before the countdown.
+- It needs USB power. It doesn't wipe a box that is unplugged.
+
+### Backup lock
+
+Switch 8 pulls the write-protect pin of both backup chips low. ST's [data sheet](https://www.st.com/resource/en/datasheet/m95p08-i.pdf) says the pin freezes the chip's protection settings, not the memory itself. So it works in this order:
+
+1. Firmware marks the backup blocks as protected, and sets the chip's `SRWD` bit.
+2. You turn switch 8 on. Now no firmware can unprotect them until you turn it off.
+
+**Without step 1 the switch does nothing.** The main firmware doesn't do step 1 yet.
 
 Two places are left empty on purpose. One is for a 32 MHz crystal next to the W72, in case its security part needs it. The other is the row `3V3 SDA SCL GND EN`, where a later post-quantum chip could be wired in. `CASE SWITCH` is now a 2-pin row.
 
 ## Joining the boards
 
-The pin rows match one for one, `GND 1A 1B 2A 2B 3A R1 R2 R3 R4 OK GND`, on both boards. Pick one:
+The pin rows match one for one, `LT 1A 1B 2A 2B 3A R1 R2 R3 R4 OK GND`, on both boards. Pick one:
 
 - **Plug together:** a plain 1x12 pin row under the key board, and an 8.5 mm tall 1x12 socket on the main board. The main board sits 11 mm behind the top edge of the keys, held by two M2.5 spacers, and the screen shows above the keys. The whole thing is about 100 x 139 mm.
 - **Wires:** 12 jumper wires, or 12 soldered wires, if you want the parts apart in your own case.
+
+Solder a 3 mm light at `LIVE`, beside `APPROVE`, with its flat side down as printed on the back. Red, yellow or green all work. Blue and white would be dim. Its resistor is on the main board.
 
 Solder the pin row on the back of the key board, the side without the switches.
 
@@ -103,11 +145,11 @@ For your case, [`case/`](case/) has 3D files (STEP) of both boards. Four more M2
 
 Do this on one board before plugging in anything else.
 
-1. **Leave the `W72 POWER` pads open,** as they arrive. The W72 gets no power yet.
+1. **Turn all DIP switches off.** With switch 6 off the W72 gets no power yet.
 2. With no USB plugged in, check with a meter that `3V3` and `GND` aren't shorted.
 3. Plug the `PC` port into USB. `3V3` should read 3.2 to 3.4 V.
 4. Hold BOOT while plugging in to load firmware. ST's own loader answers.
-5. Unplug, bridge `W72 POWER` with solder, and plug in again. `1.8V` should read 1.71 to 1.98 V and `1.1V` about 1.0 to 1.15 V. **If either is higher, unplug at once.**
+5. Unplug, turn switch 6 on, and plug in again. The green `W72` light comes on. `1.8V` should read 1.71 to 1.98 V and `1.1V` about 1.0 to 1.15 V. **If either is higher, unplug at once.**
 
 Until step 5 is done, the firmware must keep the W72's lines low or floating. Otherwise they feed power into a chip that is off.
 
@@ -118,7 +160,7 @@ Both processors have SWD, the two-wire version of JTAG. It stops, steps, sets br
 | Chip | Deepest access | Load or read flash |
 | --- | --- | --- |
 | Main chip, STM32U5A5 | SWD on the row by BOOT: `3V3 DIO CLK RST SWO GND` | SWD, or hold BOOT and use either USB-C port |
-| W72 | SWD on `W72 DEBUG`. The inside of its security part stays closed. Its wires to the main chip are on the row `CS CLK MISO MOSI RDY GND` | SWD. Bridging `LOADER` starts NXP's own loader instead, untested |
+| W72 | SWD on `W72 DEBUG`. The inside of its security part stays closed. Its wires to the main chip are on the row `CS CLK MISO MOSI RDY GND` | SWD. Bridging the `LOADER` pads with solder starts NXP's own loader instead, untested |
 | Both backup chips | No debug port. A test clip fits over their legs | Through the main chip, with our firmware or a loader written for this board |
 | 64 MB flash | No debug port, and no test holes, because extra copper would spoil its fast wires | Through the main chip, with our firmware or a loader written for this board |
 | SE052F | None, by design. Its wires are on `3V3 SDA SCL GND EN`. `EN` goes to the expander, not to this chip | Can't be read or loaded |
@@ -138,7 +180,7 @@ Every supply pin was compared with the [data sheet](https://www.nxp.com/docs/en/
 | W72 pins | Connected to | Limit |
 | --- | --- | --- |
 | 32, 33 (32 MHz crystal) | An empty crystal position | |
-| 4, 6, 15, 21, 29, 34 | 3.3 V, after `W72 POWER` | 3.63 V, and 3.6 V on pin 34 |
+| 4, 6, 15, 21, 29, 34 | 3.3 V, through the transistor that switch 6 turns on | 3.63 V, and 3.6 V on pin 34 |
 | 16, 41 (core) | Each other and their capacitors. The chip makes this itself | 1.26 V |
 | 22 (VDD_SYS) | 4.7 uF and its test point only. The chip makes 1.8 V here | 1.98 V |
 | 19, 49 | Ground | |
@@ -147,7 +189,7 @@ Every supply pin was compared with the [data sheet](https://www.nxp.com/docs/en/
 | 24 (NMI), 43 (ready), 46 (select) | 10 kOhm to 3.3 V | |
 | 10 (loader) | 4.7 kOhm to ground. Bridge `LOADER` to start NXP's loader | |
 
-The wrong voltage could only come from the 3.3 V supply itself, because the other two are made inside the chip. That is why the power bridge starts open.
+The wrong voltage could only come from the 3.3 V supply itself, because the other two are made inside the chip. That is why switch 6 starts off. The switch is rated for only 25 mA, so it works a small transistor (Q1) that carries the W72's current.
 
 **Check the W72's angle in the factory's preview before paying.** JLCPCB publishes no footprint for this chip, so the placement file uses KiCad's angle, which hasn't been checked there. Pin 1 is at the marked corner. Its pads are underneath, so a wrong one needs hot air to fix.
 
@@ -181,6 +223,7 @@ Everything else matches [rev A's pin map](../hsm-board-v5a/README.md#pin-map). T
 | Part | Per box |
 | --- | --- |
 | 5-pin MX switches, such as Gateron Milky Yellow | 21 |
+| 3 mm light, red, yellow or green | 1 |
 | 1x12 pin row and 1x12 socket, 2.54 mm | 1 each |
 | 1x4 socket, 2.54 mm, 8.5 mm tall, for the screen | 1 |
 | 1.3 inch I2C screen, 4 pins | 1 |
@@ -193,10 +236,10 @@ Everything else matches [rev A's pin map](../hsm-board-v5a/README.md#pin-map). T
 | Check | Result |
 | --- | --- |
 | KiCad circuit check, both boards | 0 errors |
-| KiCad board check, main board, with the switches and lights | 0 unconnected, 0 spacing errors, circuit and board match. 9 warnings: 5 printed lines that touch another line or the board's edge, and the outlines I removed from four pin rows |
+| KiCad board check, main board, with every switch and light | 0 unconnected, 0 spacing errors, circuit and board match. 9 warnings: 5 printed lines that touch another line or the board's edge, and the outlines I removed from four pin rows |
 | KiCad board check, key board | 0 errors, 0 warnings |
-| Keys, in a model of both boards joined | With DIP switches 1 to 5 on, all 20 keys read as their own place, and all 190 pairs read correctly. Three at once can misread |
-| JLCPCB placement preview | Every part it could show sits on its pads the right way round, including the 64 MB flash. The main chip and SE052F can't be shown, so their angles are from rev A. The W72, DIP switch, expander, extra buttons and lights were added after this preview, so their angles haven't been checked there |
+| Keys, in a model of both boards joined | With DIP switches 1 to 4 on, all 20 keys read as their own place, and all 190 pairs read correctly. Three at once can misread. Switch 5 has a place of its own that no one, two or three keys can imitate |
+| JLCPCB placement preview | Every part it could show sits on its pads the right way round, including the 64 MB flash. The main chip and SE052F can't be shown, so their angles are from rev A. The W72, DIP switch, expander, extra buttons, lights and the two small transistors were added after this preview, so their angles haven't been checked there |
 
 **Not checked:** anything on a real board, how both boards fit your case, and whether the W72's own security part runs without the 32 MHz crystal, which is left off as on version 4.
 
@@ -207,4 +250,4 @@ Everything else matches [rev A's pin map](../hsm-board-v5a/README.md#pin-map). T
 - [Factory test plan](factory-test.md), a draft, and its [self-test firmware and PC program](selftest/), never run on a real board
 - [Factory files](fab/): board files for both, and the main board's parts lists and placement
 - [3D files for a case](case/)
-- [Scripts](scripts/): `design5c.py` and `keys5c.py` list the parts, nets and positions. `s1.sh`, `s2.sh`, `s3.sh` and `k.sh` run the rest, and `s4.sh` redoes the labels, checks and board files without rerouting.
+- [Scripts](scripts/): `design5c.py` and `keys5c.py` list the parts, nets and positions. `s1.sh`, `s2.sh`, `s3.sh` and `k.sh` run the rest, and `s4.sh` redoes the labels, checks and board files without rerouting. `render/dump.py` and `render/map.py` draw the coloured picture.

@@ -54,7 +54,7 @@ fn ping(l: &mut impl Link) -> Option<[u8; 10]> {
 /// Also gives the loader's version, major, minor, bug fix.
 pub fn test(l: &mut impl Link) -> (Outcome, Option<[u8; 3]>) {
     if !l.powered() {
-        return (Skip("has no power: the W72 POWER bridge is open"), None);
+        return (Skip("has no power: DIP switch 6 is off"), None);
     }
     // NXP's older loaders use mode 3.  Its manual for this one doesn't say,
     // so try both.

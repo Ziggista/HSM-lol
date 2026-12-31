@@ -8,4 +8,4 @@ d=json.load(open('drc.json')); print(collections.Counter(v['type'] for v in d['v
 for v in d['violations']:
     if v['type'] in('courtyards_overlap','pth_inside_courtyard','npth_inside_courtyard','clearance','shorting_items','hole_clearance','solder_mask_bridge','copper_edge_clearance','hole_to_hole'): print(v['type'],[i['description'][:60] for i in v['items']])
 P
-kicad-cli pcb render --side bottom --width 1600 --height 1000 --zoom 1.3 --background opaque -o /w/bot.png HSM5c.kicad_pcb >/dev/null; kicad-cli pcb render --side top --width 1600 --height 1000 --zoom 1.3 --background opaque -o /w/top.png HSM5c.kicad_pcb >/dev/null
+

@@ -27,6 +27,7 @@ flash-64mb se052f w72 debug-lights screen keys case-switch coin-cell usb-pc""".s
 LOOKS = [
     ("lights", "Did GREEN light up, then RED, then neither?"),
     ("debug-lights-seen", "Did lights 0 to 7 light one by one, then all together?"),
+    ("approve-lights", "Did the light by APPROVE light up, and the key board's if it is fitted?"),
     ("power-lights", "Are both small green lights, ON and W72, lit?"),
     ("screen-seen", "Did the screen turn all white, then show 0O 1I 8B?"),
 ]

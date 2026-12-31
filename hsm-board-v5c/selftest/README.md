@@ -17,9 +17,9 @@ How to use it is in the [factory test plan](../factory-test.md#what-the-operator
 | `backup-a`, `backup-b` | ID, erase, write, read. Both are written before either is read, so swapped or shared wires show |
 | `flash-64mb` | ID, erase, write and read on 4 data lines, in 5 places that catch a stuck address |
 | `se052f` | Answers, and obeys its reset wire |
-| `w72` | NXP's built-in loader answers. Only on a blank W72 with `W72 POWER` bridged |
-| `debug-lights` | The expander answers, no two lights' wires touch, and the board is marked rev C |
-| `screen`, `keys` | A screen answers. The test plug's wires read right, or every key was pressed |
+| `w72` | NXP's built-in loader answers. Only on a blank W72 with DIP switch 6 on |
+| `debug-lights` | The expander answers, no two lights' wires touch, the APPROVE lights' wire goes high and low, and the board is marked rev C |
+| `screen`, `keys` | A screen answers. The test plug's wires read right, or every key was pressed and DIP switch 5 was seen on and off |
 | `case-switch`, `coin-cell` | Seen open and closed. Memory and clock survived a power cut |
 | `usb-pc` | 64 KB sent to the board and back at high speed, unchanged |
 
@@ -29,7 +29,7 @@ A test that couldn't run is reported as `SKIP`, never as a pass. If a test hangs
 
 ## By hand
 
-Open `SERIAL USB` at 115200 baud. The commands are two letters: `RT` runs all tests, `KT` waits for every key and the case switch, and `LT` steps through the lights and screen. The tests also run by themselves at every start.
+Open `SERIAL USB` at 115200 baud. The commands are two letters: `RT` runs all tests, `KT` waits for every key, DIP switch 5 and the case switch, and `LT` steps through the lights and screen. The tests also run by themselves at every start.
 
 ## Building
 

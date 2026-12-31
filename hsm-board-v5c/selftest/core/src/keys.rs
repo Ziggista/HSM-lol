@@ -23,8 +23,10 @@ pub type Places = u32;
 pub const fn place(half: usize, col: usize, row: usize) -> Places {
     1 << (half * 12 + col * ROWS + row)
 }
-/// The 20 keys: every place but those of 3B, which has no wire.
+/// The 20 keys: every place but those of 3B, which doesn't leave the board.
 pub const ALL: Places = (1 << 20) - 1;
+/// DIP switch 5, zeroise arm, sits at 3B row 4, where no key can reach.
+pub const ARM: Places = place(1, 2, 3);
 
 pub fn scan(l: &mut impl Lines) -> Places {
     let mut p = 0;
@@ -58,7 +60,11 @@ pub fn test(l: &mut impl Lines) -> Outcome {
     if !idle {
         return Fail("a key wire is stuck low");
     }
-    match (scan(l), l.ok()) {
+    let p = scan(l);
+    if p & ARM != 0 {
+        return Fail("DIP switch 5, zeroise arm, is on: turn it off");
+    }
+    match (p, l.ok()) {
         (PLUG, false) => Pass,
         (0, true) => Skip("no test plug in the key row"),
         (PLUG, true) => Fail("the OK wire is open"),
