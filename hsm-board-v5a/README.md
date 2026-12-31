@@ -85,7 +85,7 @@ The 64 MB chip already chosen is the cheapest one that fits. With 10 boards, JLC
 
 **JLCPCB, for this run.** It is about A$300 cheaper, its goods stay just under the A$1,000 customs line, and most parts are in its own warehouse. The catch is waiting: the main chip (about 9 days) and the SE052F (about 14 days) must be pre-ordered and arrive before assembly can be ordered. Pre-orders can't be cancelled once quoted.
 
-**Before uploading to PCBWay, ask it about export rules.** Its order page makes you certify that the design and related items aren't subject to the US export rules (EAR). The main chip is listed under those rules as 5A992.c, a common class for chips with encryption. I don't know how PCBWay treats that.
+**Before uploading to PCBWay, ask it about export rules.** Its order page makes you certify that the design and related items aren't subject to the US export rules (EAR). The main chip is listed under those rules as 5A992.c, a common class for chips with encryption. I don't know how PCBWay treats that. Its [order page](https://www.pcbway.com/orderonline.aspx) also says that uploading files covered by those rules breaks its terms of use, so nothing has been uploaded there. An assembly quote needs an account and [takes 1 to 2 days](https://www.pcbway.com/helpcenter/checkingorders/How_long_it_will_take_for_order_review.html).
 
 Both makers were closing for 1 January.
 
