@@ -1,0 +1,2 @@
+# The published firmware image, not a memory dump.
+!firmware/*.bin
