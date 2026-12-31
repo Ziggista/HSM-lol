@@ -118,7 +118,7 @@ pub fn recipient(raw: &[u8]) -> Result<Recipient<'_>, CryptoError> {
         return Err(CryptoError::WrongKeyLength);
     }
     let on_curve = match version {
-        Version::V1 => p256::PublicKey::from_sec1_bytes(point).is_ok(),
+        Version::V1 => crate::domain::key::is_p256_point(point),
         Version::V2 => p384::PublicKey::from_sec1_bytes(point).is_ok(),
     };
     if !on_curve || mlkem::check_public_key(version.kem(), ek).is_err() {

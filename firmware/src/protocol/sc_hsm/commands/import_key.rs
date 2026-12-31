@@ -315,10 +315,17 @@ mod tests {
     #[test]
     fn a_p256_backup_is_refused_unless_deprecated_algorithms_are_on() {
         let mut state = state_with_dkek();
-        for blob in [
-            wrap_test_key(&state, &[0x42; 32], 0x13),
-            wrap_legacy_key(&state, &[0x42; 32], 0x13),
-        ] {
+        let mut blobs: heapless::Vec<_, 2> = heapless::Vec::new();
+        blobs
+            .push(wrap_legacy_key(&state, &[0x42; 32], 0x13))
+            .unwrap();
+        // Wrapping computes the public key, which needs the curve.
+        if crate::crypto::DEPRECATED {
+            blobs
+                .push(wrap_test_key(&state, &[0x42; 32], 0x13))
+                .unwrap();
+        }
+        for blob in blobs {
             let sw = handle(&mut state, &mut NullStore, &make_cmd(2, P2_IMPORT, &blob)).sw;
             let want = if crate::crypto::DEPRECATED {
                 SW_OK

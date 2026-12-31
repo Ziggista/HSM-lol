@@ -65,7 +65,7 @@
 use pico2hsm_core::error::HsmError;
 use sha2::{Digest, Sha256};
 
-use super::key::{domain_id, verify_prehash, DomainKey, DOMAIN_ID_LEN};
+use super::key::{domain_id, is_p256_point, verify_prehash, DomainKey, DOMAIN_ID_LEN};
 use super::records;
 use crate::security::key_management::{AlgorithmId, KeyObject, KeyType as KmType};
 use crate::storage::KeyStore;
@@ -173,7 +173,7 @@ impl MemberCert {
         };
         let mut member_pub = [0u8; 65];
         member_pub.copy_from_slice(&b[33..98]);
-        if p256::PublicKey::from_sec1_bytes(&member_pub).is_err() || member_pub[0] != 0x04 {
+        if !is_p256_point(&member_pub) || member_pub[0] != 0x04 {
             return Err(CertError::MemberKey);
         }
         let cert = MemberCert {
@@ -759,7 +759,8 @@ pub fn import_revocation(
     }
 }
 
-#[cfg(test)]
+// Certificates are P-256, so they exist only with the old curves.
+#[cfg(all(test, feature = "deprecated-algorithms"))]
 mod tests {
     use super::*;
 

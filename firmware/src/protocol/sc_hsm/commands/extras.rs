@@ -74,7 +74,9 @@ pub fn handle(
         // The exchange between two boards, the signed state and the member
         // list all need P-256 keys.  Shares sealed to a board's P-384 and
         // ML-KEM-1024 key (0x68) take their place.
-        0x35..=0x38 | 0x3A | 0x3B | 0x3D | 0x45 | 0x46 if !crate::crypto::DEPRECATED => {
+        0x35..=0x38 | 0x3A | 0x3B | 0x3D | 0x45 | 0x46 | 0x49 | 0x4A
+            if !crate::crypto::DEPRECATED =>
+        {
             ApduResponse::err(pico2hsm_core::apdu::SW_INS_NOT_SUPPORTED)
         }
         // No-PIN sub-commands.
@@ -989,7 +991,7 @@ fn handle_enroll_peer_pubkey(
     }
 
     // Validate that the pubkey is a valid point on P-256.
-    if p256::ecdsa::VerifyingKey::from_sec1_bytes(cmd.data).is_err() {
+    if !crate::domain::key::is_p256_point(cmd.data) {
         return ApduResponse::err(SW_WRONG_DATA);
     }
 
@@ -1232,7 +1234,7 @@ fn handle_issue_member_cert(
         return ApduResponse::err(SW_WRONG_LENGTH);
     };
     if subject[0] != 0x04
-        || p256::ecdsa::VerifyingKey::from_sec1_bytes(&subject).is_err()
+        || !crate::domain::key::is_p256_point(&subject)
         || flags & !FLAG_MAY_SPONSOR != 0
     {
         return ApduResponse::err(SW_WRONG_DATA);

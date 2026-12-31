@@ -273,8 +273,11 @@ Each board's LED/display driver is fully implemented (not stubbed):
 Curves other than P-384 and P-521, SHA-1, SHA-224, 3DES and SmartCard-HSM
 backups are compiled in only with `deprecated-algorithms`
 (`docs/APPROVED_MODE.md`). New code asks `crypto::asymmetric::curve_in_use` before
-it makes or uses a private key. Reading old signatures and backups needs no
-feature. Run the unit tests with and without it.
+it makes or uses a private key. Restoring old backup formats needs no feature.
+Calls into the `p256` and `k256` crates sit behind `crypto::DEPRECATED`, so that
+their code (51 KB) stays out of the image. P-384 signs with our own RFC 6979 nonce
+(`ecdsa_sign_p384`): the crate's signing brings in a second `sha2` version
+(29 KB). Run the unit tests with and without the feature.
 
 ## Security invariants
 

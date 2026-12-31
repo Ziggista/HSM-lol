@@ -35,7 +35,8 @@ generation, 120 signing, 30 verification) and 80 each for ML-KEM-768 and -1024
 NIST's [transitions page](https://csrc.nist.gov/projects/crypto-transitions/timelines)
 (read on 2026-12-31) lists these as deprecated now, and as disallowed for new
 signatures and key agreement after 2027. No build has them unless it asks for
-the feature `deprecated-algorithms`. No ready-made image does.
+the feature `deprecated-algorithms`. No ready-made image does. The code for P-256
+and secp256k1 is not in the image either, which saves about 51 KB.
 
 | Off | Instead | What stops working |
 |---|---|---|
@@ -47,12 +48,12 @@ the feature `deprecated-algorithms`. No ready-made image does.
 | HMAC keys under 128 bits | Longer keys | - |
 | 3DES for the PIV management key | AES-192 (algorithm `0A`), same default key | PIV tools that only know 3DES |
 | Backups in the SmartCard-HSM format (AES-CBC and a separate MAC) | AES-256 key wrap (KWP), key by HKDF-SHA-384 | A real SmartCard-HSM can't read a new backup of an EC, RSA or AES key |
-| Sending the DKEK from board to board, member certificates and state hashes (`80 54` with P1 `35` to `38`, `3A`, `3B`, `3D`, `45`, `46`); they use P-256 keys | Sealed shares (`mldsa-ca.py split`) | The cluster and sync daemon |
+| Sending the DKEK from board to board, member certificates and state hashes (`80 54` with P1 `35` to `38`, `3A`, `3B`, `3D`, `45`, `46`, `49`, `4A`); they use P-256 keys | Sealed shares (`mldsa-ca.py split`) | The cluster and sync daemon |
 | Sealing shares for a version 1 key (P-256 and ML-KEM-768) | Version 2 keys | New splits for old holder keys |
 
-Still on: checking old signatures, opening shares sealed for old keys, and
-restoring backups in every older format. A backup of a key on a curve that is
-off is refused with `6A81`.
+Still on: restoring backups in every older format. A backup of a key on a curve
+that is off is refused with `6A81`. Old signatures are checked on the computer,
+which also opens shares sealed for old keys; neither needs the board.
 
 `mldsa-ca.py modules` warns if a board holds keys that need the feature. To
 have it back: `tools/modules.py build OUT --only rsa+deprecated`, or add
