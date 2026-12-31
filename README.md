@@ -24,6 +24,7 @@ A home-built hardware security module on the RP2350/RP2354A, with ML-DSA-65 cert
 | [openbao/](openbao/) | Patch for OpenBao, a CA server, to use the HSM's ML-DSA-87 and ML-KEM-1024 keys |
 | [w72-firmware/](w72-firmware/) | How version 4's W72 firmware works. A README only; the code is on a branch, below |
 | [bitcoin-multisig/](bitcoin-multisig/) | Plan and first test for Bitcoin multisig signing (PSBT), as a separate firmware build |
+| [usb-multi-signing/](usb-multi-signing/) | Thought experiment: several boards on one USB hub for M-of-N signing. Nothing built |
 | [pqc-chips-at-distributors.md](pqc-chips-at-distributors.md) | Survey of post-quantum chips you can buy |
 
 ## Code on other branches
