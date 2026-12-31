@@ -182,7 +182,7 @@ Follow [version 3's steps](../hsm-board-v3/README.md#first-power-up-what-to-meas
 - [ ] **The W72's angle is checked in JLCPCB's preview.** Pin 1 is at the corner by the small triangle. JLCPCB has no published footprint for this chip, so I couldn't check its angle as was done for the version 3 parts. The file uses KiCad's angle, and the SE052F needed a quarter turn.
 - [ ] **The angles of J5 and Q1 are checked in JLCPCB's preview**, if you fit the screen parts. J5's opening faces right, towards the SE052F.
 - [ ] One real screen has been tried in J5 before a batch.
-- [x] NXP's own hardware design guide for the W72 (UG10273) is compared with this circuit. The [package and footprint](../w72-package-drawing.md) are confirmed, and the [power, crystal and radio wiring](../w72-circuit-check.md) agrees with NXP's, apart from a 0.1 µF capacitor that could be added on pin 22. Both checks were made on rev C, which wires the chip the same way.
+- [x] NXP's own hardware design guide for the W72 (UG10273) is compared with this circuit. The [package and footprint](../w72-package-drawing.md) are confirmed, and the [power, crystal and radio wiring](../w72-circuit-check.md) agrees with NXP's, apart from a 0.1 µF capacitor missing on pin 22. NXP's own board has one, and rev C now does too. Both checks were made on rev C, which wires the chip the same way.
 - [ ] The ground holes and solder paste under the W72 are compared with NXP's guide. That was done for rev C only, where the holes were moved out of the paste. This version's 16 holes were placed before the guide was read. See the [package check](../w72-package-drawing.md#ground-holes-under-the-chip).
 
 ## Known limits

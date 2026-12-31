@@ -39505,6 +39505,166 @@
 		)
 		(uuid "6ac0ef28-df4e-4a67-8777-95f71d8198ea")
 	)
+	(symbol
+		(lib_id "Device:C")
+		(at 325.12 370.84 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "35ad6c82-f581-4c70-b7eb-b001ff722623")
+		(property "Reference" "C85"
+			(at 328.62 369.44 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "100nF"
+			(at 328.62 372.24 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "Capacitor_SMD:C_0402_1005Metric"
+			(at 325.12 370.84 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" "~"
+			(at 325.12 370.84 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Description" ""
+			(at 325.12 370.84 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "MPN" "CL05B104KA5NNNC"
+			(at 325.12 370.84 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "LCSC" "C1525"
+			(at 325.12 370.84 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(pin "1"
+			(uuid "343e69a9-9266-4fb9-956c-5dbd54f4947e")
+		)
+		(pin "2"
+			(uuid "3b90f31f-717c-402d-841f-d92da379c525")
+		)
+		(instances
+			(project "HSM5c"
+				(path "/5c5e000c-0000-4000-8000-00000000005c"
+					(reference "C85")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(label "W_SYS"
+		(at 325.12 367.03 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "4d6d0747-93a0-4102-be60-45fdeec63084")
+	)
+	(symbol
+		(lib_id "power:GND")
+		(at 325.12 374.65 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom no)
+		(on_board yes)
+		(dnp no)
+		(uuid "8bb10b6a-b3bd-475e-a632-de36a12af10a")
+		(property "Reference" "#PWR159"
+			(at 328.62 373.25 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Value" "GND"
+			(at 325.12 378.45 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 325.12 374.65 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" "~"
+			(at 325.12 374.65 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Description" ""
+			(at 325.12 374.65 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(pin "1"
+			(uuid "590682aa-965f-4a6e-a95d-45a6a316ec88")
+		)
+		(instances
+			(project "HSM5c"
+				(path "/5c5e000c-0000-4000-8000-00000000005c"
+					(reference "#PWR159")
+					(unit 1)
+				)
+			)
+		)
+	)
 	(sheet_instances
 		(path "/"
 			(page "1")
