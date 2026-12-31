@@ -89,7 +89,7 @@ name = "Deprecated algorithms"
 group = "Policy"
 about = "P-256, secp256k1 and the other curves but P-384 and P-521, SHA-1 and SHA-224 signatures, 3DES in PIV, and backups in the SmartCard-HSM format."
 clashes = ["approved"]
-off = "NIST lists them as deprecated. Checking old signatures and restoring old backups works without it."
+off = "NIST lists them as deprecated. Old backup formats still restore without it."
 lose = "No new keys, signatures or backups with them. A stored P-256 or secp256k1 key can't sign."
 
 # ── Boards ───────────────────────────────────────────────────────────────────

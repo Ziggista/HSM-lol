@@ -1502,7 +1502,7 @@ mod tests {
     fn cc_policy_and_flags_survive() {
         let mgr = ready([0x21; 32]);
         let mut rng = DeterministicRng::seeded(3);
-        let mut key = ec_key(AlgorithmId::EcdsaP256, &[0x11; 32]);
+        let mut key = ec_key(AlgorithmId::EcdsaP384, &[0x11; 48]);
         key.policy
             .algorithms
             .extend_from_slice(&[0x73, 0x92])
@@ -1520,7 +1520,7 @@ mod tests {
     fn cc_every_bit_flip_is_one_uniform_error() {
         let mgr = ready([0x33; 32]);
         let mut rng = DeterministicRng::seeded(9);
-        let mut key = ec_key(AlgorithmId::EcdsaP256, &[0x44; 32]);
+        let mut key = ec_key(AlgorithmId::EcdsaP384, &[0x44; 48]);
         key.policy.algorithms.push(0x73).unwrap();
         let blob = mgr.wrap_cardcontact(&key, 0x01, &mut rng).unwrap();
         let mut out = blank();
@@ -1604,12 +1604,17 @@ mod tests {
              a9807289b0a4bcd5378b7cf471407f",
         );
         let mut out = blank();
-        let u = mgr.unwrap(&p256, &mut out).unwrap();
-        assert!(u.legacy);
-        assert_eq!(&out.private_key[..], &[0x42; 32]);
-        assert_eq!(out.algorithm, AlgorithmId::EcdsaP256);
-        assert_eq!(out.public_key.len(), 65, "public key filled in");
-        assert_eq!(u.decoded.meta_algo, 0x13);
+        let r = mgr.unwrap(&p256, &mut out);
+        if crate::crypto::DEPRECATED {
+            let u = r.unwrap();
+            assert!(u.legacy);
+            assert_eq!(&out.private_key[..], &[0x42; 32]);
+            assert_eq!(out.algorithm, AlgorithmId::EcdsaP256);
+            assert_eq!(out.public_key.len(), 65, "public key filled in");
+            assert_eq!(u.decoded.meta_algo, 0x13);
+        } else {
+            assert_eq!(r, Err(DkekError::UnsupportedKey));
+        }
 
         let aes = hex(
             "0409ba14596d2b4102a274df7d2c6da6dab7f029fde5e6dd78b050230e58799c3b6480fbc9\
@@ -1637,7 +1642,7 @@ mod tests {
         let mut policy = KeyPolicy::default();
         policy.algorithms.extend_from_slice(&[0x73, 0x92]).unwrap();
         let blob = mgr
-            .wrap_legacy(&[0x6B; 32], 0x13, 0x00, &policy, &mut rng)
+            .wrap_legacy(&[0x6B; 48], 0x15, 0x00, &policy, &mut rng)
             .unwrap();
         assert_eq!(blob[KCV_SIZE], WRAP_VERSION_POLICY);
         let mut out = blank();
@@ -1695,20 +1700,30 @@ mod tests {
     fn authentic_blobs_of_unsupported_keys_are_refused_as_such() {
         let dkek = [0x42u8; 32];
         let mgr = ready(dkek);
-        // EC on brainpoolP256r1: no curve arithmetic in this firmware.
+        // EC on brainpoolP256r1: no curve arithmetic in this firmware. P-256
+        // and secp256k1 have theirs only with the deprecated algorithms.
         let bp_p = hex("A9FB57DBA1EEA9BC3E660A909D838D726E3BF623D52620282013481D1F6E5377");
-        let mut body: heapless::Vec<u8, 256> = heapless::Vec::new();
-        body.extend_from_slice(&[0x01, 0x00]).unwrap();
-        for f in [&[][..], &[], &bp_p[..], &[], &[], &[1u8; 32], &[]] {
-            body.extend_from_slice(&(f.len() as u16).to_be_bytes())
-                .unwrap();
-            body.extend_from_slice(f).unwrap();
+        use crate::crypto::ec_params::{K256_ORDER, K256_PRIME, P256_ORDER, P256_PRIME};
+        let all = [
+            (&bp_p[..], &[][..]),
+            (P256_PRIME, P256_ORDER),
+            (K256_PRIME, K256_ORDER),
+        ];
+        let refused = if crate::crypto::DEPRECATED { 1 } else { 3 };
+        for (prime, order) in &all[..refused] {
+            let mut body: heapless::Vec<u8, 256> = heapless::Vec::new();
+            body.extend_from_slice(&[0x01, 0x00]).unwrap();
+            for f in [&[][..], &[], prime, order, &[], &[1u8; 32], &[]] {
+                body.extend_from_slice(&(f.len() as u16).to_be_bytes())
+                    .unwrap();
+                body.extend_from_slice(f).unwrap();
+            }
+            let blob = craft(&dkek, key_blob::KEY_TYPE_EC, &body);
+            assert_eq!(
+                mgr.unwrap(&blob, &mut blank()),
+                Err(DkekError::UnsupportedKey)
+            );
         }
-        let blob = craft(&dkek, key_blob::KEY_TYPE_EC, &body);
-        assert_eq!(
-            mgr.unwrap(&blob, &mut blank()),
-            Err(DkekError::UnsupportedKey)
-        );
         // An unknown key type code, and AES-512 (pico-hsm only).
         let blob = craft(&dkek, 7, &[0, 16]);
         assert_eq!(
@@ -1723,9 +1738,9 @@ mod tests {
             Err(DkekError::UnsupportedKey)
         );
         // Authentic but inconsistent: Q that is not d·G.
-        let mut key = ec_key(AlgorithmId::EcdsaP256, &[0x05; 32]);
+        let mut key = ec_key(AlgorithmId::EcdsaP384, &[0x05; 48]);
         key.public_key
-            .extend_from_slice(ec_key_pub(&[0x06; 32]).as_slice())
+            .extend_from_slice(ec_key_pub(&[0x06; 48]).as_slice())
             .unwrap();
         let blob = mgr
             .wrap_cardcontact(&key, 0, &mut DeterministicRng::seeded(5))
@@ -1736,9 +1751,9 @@ mod tests {
         );
     }
 
-    fn ec_key_pub(d: &[u8; 32]) -> heapless::Vec<u8, 65> {
-        use p256::elliptic_curve::sec1::ToSec1Point;
-        let sk = p256::SecretKey::from_slice(d).unwrap();
+    fn ec_key_pub(d: &[u8; 48]) -> heapless::Vec<u8, 97> {
+        use p384::elliptic_curve::sec1::ToSec1Point;
+        let sk = p384::SecretKey::from_slice(d).unwrap();
         let mut v = heapless::Vec::new();
         v.extend_from_slice(sk.public_key().to_sec1_point(false).as_bytes())
             .unwrap();

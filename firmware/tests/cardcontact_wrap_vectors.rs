@@ -142,7 +142,10 @@ fn check_unwrap(mgr: &DkekManager, c: &Case<'_>) {
     let mut out = blank();
     let r = mgr.unwrap(&c.bytes("blob"), &mut out);
     let kind = c.get("kind");
-    if kind.starts_with("rsa") && !cfg!(feature = "rsa") {
+    let old_curve = kind == "ec" && matches!(c.get("curve"), "P-256" | "secp256k1");
+    if kind.starts_with("rsa") && !cfg!(feature = "rsa")
+        || old_curve && !cfg!(feature = "deprecated-algorithms")
+    {
         assert_eq!(r.unwrap_err(), DkekError::UnsupportedKey, "{}", c.name);
         return;
     }

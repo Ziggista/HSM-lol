@@ -190,6 +190,9 @@ jobs:
           cargo build --release -p loader-u5
           cargo build --release -p hsm-u5
           cargo build --release -p hsm-u5 --no-default-features
+          cargo build --release -p hsm-u5 --features large
+          # The deprecated curves' code must be gone, not only switched off.
+          if arm-none-eabi-nm -C target/thumbv8m.main-none-eabihf/release/hsm-u5 | grep -E 'k256::|p256::'; then exit 1; fi
           cargo build --release -p emu
           python3 ../tools/sign-firmware.py target/thumbv8m.main-none-eabihf/release/emu
       - name: Emulated board

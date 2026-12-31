@@ -94,6 +94,9 @@ impl DomainKey {
     /// ECDSA-P256 (RFC 6979 deterministic) over a SHA-256 digest; `r || s`.
     pub fn sign_prehash(&self, digest: &[u8; 32]) -> Result<[u8; 64], ()> {
         use ecdsa::signature::hazmat::PrehashSigner;
+        if !crate::crypto::DEPRECATED {
+            return Err(());
+        }
         let sk = p256::ecdsa::SigningKey::from_slice(self.d.as_ref()).map_err(|_| ())?;
         let sig: p256::ecdsa::Signature = sk.sign_prehash(digest).map_err(|_| ())?;
         let mut out = [0u8; 64];
@@ -102,9 +105,18 @@ impl DomainKey {
     }
 }
 
+/// Whether `q` is a point on P-256.  Never without `deprecated-algorithms`,
+/// which keeps the curve's code out of the image.
+pub fn is_p256_point(q: &[u8]) -> bool {
+    crate::crypto::DEPRECATED && p256::PublicKey::from_sec1_bytes(q).is_ok()
+}
+
 /// Verify an `r || s` ECDSA-P256 signature over a SHA-256 digest.
 pub fn verify_prehash(q: &[u8; 65], digest: &[u8; 32], sig: &[u8; 64]) -> bool {
     use ecdsa::signature::hazmat::PrehashVerifier;
+    if !crate::crypto::DEPRECATED {
+        return false;
+    }
     let Ok(vk) = p256::ecdsa::VerifyingKey::from_sec1_bytes(q) else {
         return false;
     };
@@ -150,6 +162,16 @@ mod tests {
         out
     }
 
+    /// Without the old curves nothing signs, verifies or counts as a point.
+    #[cfg(not(feature = "deprecated-algorithms"))]
+    #[test]
+    fn p256_is_switched_off() {
+        let k = DomainKey::derive(&[0x42; 32]).unwrap();
+        assert!(k.sign_prehash(&[0x5A; 32]).is_err());
+        assert!(!is_p256_point(&k.q));
+    }
+
+    #[cfg(feature = "deprecated-algorithms")]
     #[test]
     fn signatures_verify_under_q() {
         let k = DomainKey::derive(&[0x42; 32]).unwrap();

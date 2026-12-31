@@ -5,6 +5,10 @@
 //! independent Python reference `tools/python/pico2hsm/domain.py` (using the
 //! `cryptography` package), not from this firmware.  The host tool's
 //! `pico2hsm-proto` crate checks itself against the same file.
+#![cfg_attr(
+    not(feature = "deprecated-algorithms"),
+    allow(dead_code, unused_imports)
+)]
 
 use pico2hsm_firmware::domain::key::DomainKey;
 use pico2hsm_firmware::domain::member::{self, MemberCert};
@@ -105,6 +109,7 @@ fn shares_combine_to_the_reference_dkek_and_kcv() {
     }
 }
 
+#[cfg(feature = "deprecated-algorithms")] // P-256
 #[test]
 fn member_certificates_match_the_reference_byte_for_byte() {
     for c in cases() {
@@ -164,6 +169,7 @@ fn enrollment_cases() -> Vec<Case<'static>> {
     out
 }
 
+#[cfg(feature = "deprecated-algorithms")] // P-256
 #[test]
 fn revocations_match_the_reference_byte_for_byte() {
     use pico2hsm_firmware::domain::member::{MemberEntry, Revocation, STATUS_REVOKED};

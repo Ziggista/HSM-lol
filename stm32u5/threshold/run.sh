@@ -7,6 +7,7 @@
 #   run.sh size [FEATURES]
 #       the firmware of the last commit with one signer's code linked in, against
 #       the slot.  FEATURES default to rsa,mldsa,applet-piv,applet-openpgp.
+#       BOARD=large builds it for "Large" rev C.
 # The threshold code is another branch's: it is fetched, never copied here.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -63,7 +64,7 @@ edit("app/src/main.rs",
 # Room to link even what is too big, so that its size can be read.
 edit("app/build.rs", ("LENGTH = 823K", "LENGTH = 1600K"))
 P
-    CARGO_TARGET_DIR=$work/target cargo build -q --release -p hsm-u5 --no-default-features --target $target
+    CARGO_TARGET_DIR=$work/target cargo build -q --release -p hsm-u5 --no-default-features --features "${BOARD:-}" --target $target
     arm-none-eabi-objcopy -O binary "$work/target/$target/release/hsm-u5" "$work/fw.bin"
     size=$(stat -c %s "$work/fw.bin")
     room=$((823 * 1024))
