@@ -70,7 +70,7 @@ Every board is a separate smart-card reader, and our PKCS#11 driver already give
 | How many | Windows [stops at 10 readers](https://support.microsoft.com/en-us/kb/3144446). Linux has long [stopped at 16](https://ludovicrousseau.blogspot.com/2021/03/a-lot-of-readers-connected-to-computer.html), and [newer versions raise that to 255](https://lists.infradead.org/pipermail/pcsclite-muscle/2026-May/001585.html). Both are plenty for 5 signers |
 | Slot numbers | **They can change** when boards are plugged in a different order. Never use "slot 0" to mean a certain signer |
 | Serial number | Each board has its own from its chip. The driver finds it in the reader's name, which is how Linux shows it. If the name has none, every board reports `0`. I expect that on Windows |
-| `mldsa-ca.py` | Picks a board by serial number, and stops if several are plugged in and none is named ([PR 17](https://github.com/ziggista/hsm-lol/pull/17), after this study). On Windows it goes by reader name instead |
+| `mldsa-ca.py` | Picks a board by serial number, and stops if several are plugged in and none is named ([PR 17](https://github.com/ziggista/hsm-lol/pull/17), after this study). With [PR 22](https://github.com/ziggista/hsm-lol/pull/22) it asks the board for its number, which should also work on Windows |
 
 **The right name for a signer is its public identity key,** which the threshold method already has. The PC should ask each board for it and match that against the group. Ports, slot numbers and even serial numbers are only hints, because a false device can copy them.
 
