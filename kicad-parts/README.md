@@ -23,7 +23,7 @@ The CH340C symbol, the TS-1187A footprint and the Keystone 3034 holder are alrea
 ## Know before you use them
 
 - **Screens differ between sellers.** The pin row is 2.0 mm below the top edge on both drawings we have. Other modules may differ, and some have power on pin 1 where others have ground. Check yours before connecting it. That is why there are two symbols.
-- **The W72's exact package drawing wasn't found.** NXP's data sheet names SOT619-17(DD). These sizes are from SOT619-17(D).
+- **The W72's sizes are from NXP's SOT619-17(D) drawing.** The chip's own (DD) drawing [agrees with them](../w72-package-drawing.md).
 - **The Murata sheet lists the 2.2 uH part as DFE201612PD.** Only its size was used.
 - **No Gateron drawing was found,** so the switch has Cherry's sizes.
 - **Shapes are simplified.** Outside sizes, leads and pegs follow the drawings. Small details, such as the shell's latches and the shape of the switch housing, are drawn by eye.
