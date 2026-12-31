@@ -88,9 +88,9 @@ mod tests {
     // 0.13) is the real check of what keygen draws.
     #[test]
     fn compat_feeds_0_14_keygen() {
-        let nz = p256::NonZeroScalar::generate_from_rng(&mut Compat(&mut CounterRng(1)));
-        let direct = p256::SecretKey::from(nz);
-        let pair = generate_ec_keypair(KeyType::EcPrivateP256, &mut CounterRng(1)).unwrap();
+        let nz = p384::NonZeroScalar::generate_from_rng(&mut Compat(&mut CounterRng(1)));
+        let direct = p384::SecretKey::from(nz);
+        let pair = generate_ec_keypair(KeyType::EcPrivateP384, &mut CounterRng(1)).unwrap();
         assert_eq!(direct.to_bytes().as_slice(), pair.private_key.as_slice());
     }
 

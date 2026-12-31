@@ -25,7 +25,7 @@ use pico2hsm_firmware::port::flash::PageFlash;
 use pico2hsm_firmware::port::run::{self, ChipWires, Parts, Wires};
 use pico2hsm_firmware::port::{Chip, Light, Locks};
 use pico2hsm_firmware::secure_chip::se05x::{Bus, NoAnswer};
-use pico2hsm_u5boot::install;
+use pico2hsm_u5boot::{image, install};
 use static_cell::StaticCell;
 use zeroize::Zeroizing;
 
@@ -301,6 +301,7 @@ fn main() -> ! {
     hold().boots += 1;
     time::init();
     // What the loader does before the firmware starts.
+    assert!(image::self_test());
     let loaded = install::start(&RamFlash, &KEYS, &mut || {}, &mut || {});
     let version = loaded.map_or(0, |h| h.security_version());
 

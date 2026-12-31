@@ -31,7 +31,7 @@ fn verify(piv: &mut Piv, store: &mut BlobStore) -> u16 {
 fn generate(piv: &mut Piv, store: &mut BlobStore, slot: u8, extra: &[u8]) -> Out {
     piv.state.mgmt_key_authenticated = true;
     let mut ac: heapless::Vec<u8, 32> = heapless::Vec::new();
-    ac.extend_from_slice(&[0xAC, 3 + extra.len() as u8, 0x80, 0x01, 0x11])
+    ac.extend_from_slice(&[0xAC, 3 + extra.len() as u8, 0x80, 0x01, 0x14])
         .unwrap();
     ac.extend_from_slice(extra).unwrap();
     let r = send(piv, store, &apdu(0x47, 0x00, slot, &ac));
@@ -44,11 +44,11 @@ fn sign(piv: &mut Piv, store: &mut BlobStore, slot: u8) -> u16 {
     d.extend_from_slice(&[0x7C, 0x24, 0x82, 0x00, 0x81, 0x20])
         .unwrap();
     d.extend_from_slice(&[0x5A; 32]).unwrap();
-    send(piv, store, &apdu(0x87, 0x11, slot, &d)).0
+    send(piv, store, &apdu(0x87, 0x14, slot, &d)).0
 }
 
 fn ecdh(piv: &mut Piv, store: &mut BlobStore, slot: u8, point: &[u8]) -> Out {
-    let mut d: heapless::Vec<u8, 100> = heapless::Vec::new();
+    let mut d: heapless::Vec<u8, 110> = heapless::Vec::new();
     d.extend_from_slice(&[
         0x7C,
         4 + point.len() as u8,
@@ -59,7 +59,7 @@ fn ecdh(piv: &mut Piv, store: &mut BlobStore, slot: u8, point: &[u8]) -> Out {
     ])
     .unwrap();
     d.extend_from_slice(point).unwrap();
-    send(piv, store, &apdu(0x87, 0x11, slot, &d))
+    send(piv, store, &apdu(0x87, 0x14, slot, &d))
 }
 
 fn fresh() -> (Piv, BlobStore) {
@@ -139,14 +139,14 @@ fn slot_defaults_follow_sp800_73_4() {
     assert_eq!(sign(&mut piv, &mut store, 0x9C), 0x6982);
     // Key management keys (9D, retired 82..95) need the PIN too.
     let peer = crate::crypto::asymmetric::generate_ec_keypair(
-        pico2hsm_core::key::KeyType::EcPrivateP256,
+        pico2hsm_core::key::KeyType::EcPrivateP384,
         &mut crate::protocol::sc_hsm::FwRng,
     )
     .unwrap();
     for slot in [0x9D, 0x82, 0x95] {
         let (sw, r) = ecdh(&mut piv, &mut store, slot, &peer.public_key);
         assert_eq!(sw, SW_OK, "{slot:02X}");
-        assert_eq!(&r[..4], &[0x7C, 0x22, 0x82, 0x20]);
+        assert_eq!(&r[..4], &[0x7C, 0x32, 0x82, 0x30]);
     }
     let mut p2 = Piv::new();
     p2.load_from_store(&mut store);
@@ -161,7 +161,7 @@ fn key_use_follows_the_slot() {
     }
     assert_eq!(verify(&mut piv, &mut store), SW_OK);
     let peer = crate::crypto::asymmetric::generate_ec_keypair(
-        pico2hsm_core::key::KeyType::EcPrivateP256,
+        pico2hsm_core::key::KeyType::EcPrivateP384,
         &mut crate::protocol::sc_hsm::FwRng,
     )
     .unwrap();
@@ -174,12 +174,23 @@ fn key_use_follows_the_slot() {
     let (_, r) = ecdh(&mut piv, &mut store, 0x83, &peer.public_key);
     let obj = store.load(pico2hsm_core::key::KeyId::piv(0x83)).unwrap();
     let z = crate::crypto::asymmetric::ecdh_agree(
-        pico2hsm_core::key::KeyType::EcPrivateP256,
+        pico2hsm_core::key::KeyType::EcPrivateP384,
         &peer.private_key,
         &obj.public_key,
     )
     .unwrap();
     assert_eq!(&r[4..], &z[..]);
+}
+
+#[cfg(not(feature = "deprecated-algorithms"))]
+#[test]
+fn p256_keys_are_refused() {
+    let (mut piv, mut store) = fresh();
+    piv.state.mgmt_key_authenticated = true;
+    let ac = [0xAC, 0x03, 0x80, 0x01, 0x11];
+    let r = send(&mut piv, &mut store, &apdu(0x47, 0x00, 0x9A, &ac));
+    assert_eq!(r.0, 0x6A81);
+    assert!(piv.state.key_index.is_empty());
 }
 
 #[test]
@@ -218,9 +229,9 @@ fn get_metadata_reports_policy_and_credentials() {
     let (sw, m) = send(&mut piv, &mut store, &apdu(0xF7, 0x00, 0x9A, &[]));
     assert_eq!(sw, SW_OK);
     let touch = if crate::presence::ENABLED { 2 } else { 1 };
-    assert!(m.starts_with(&[0x01, 0x01, 0x11, 0x02, 0x02, 0x03, touch, 0x03, 0x01, 0x01]));
+    assert!(m.starts_with(&[0x01, 0x01, 0x14, 0x02, 0x02, 0x03, touch, 0x03, 0x01, 0x01]));
     // 04 carries the same point GENERATE returned.
-    let point = &gen[gen.len() - 65..];
+    let point = &gen[gen.len() - 97..];
     assert!(m.ends_with(point));
     // Default policy reported as the effective one: 9C always.
     generate(&mut piv, &mut store, 0x9C, &[]);
@@ -231,7 +242,7 @@ fn get_metadata_reports_policy_and_credentials() {
         send(&mut piv, &mut store, &apdu(0xF7, 0x00, 0x9D, &[])).0,
         0x6A88
     );
-    // PIN: default, 3 of 3 retries.  Management key: 3DES, default.
+    // PIN: default, 3 of 3 retries.  Management key: default.
     let (_, m) = send(&mut piv, &mut store, &apdu(0xF7, 0x00, 0x80, &[]));
     assert_eq!(
         &m[..],
@@ -261,7 +272,7 @@ fn a_key_needs_a_press_unless_made_without() {
     });
 }
 
-#[cfg(feature = "approved-mode")]
+#[cfg(not(feature = "deprecated-algorithms"))]
 #[test]
 fn management_key_authentication_uses_aes192() {
     use cipher::{BlockDecrypt, KeyInit};

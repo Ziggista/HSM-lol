@@ -18,6 +18,10 @@
 //! - Timing side-channels are mitigated using the `subtle` crate for
 //!   all equality comparisons involving secrets
 
+/// Whether this build still makes keys and signatures with what NIST has
+/// deprecated (docs/APPROVED_MODE.md).
+pub const DEPRECATED: bool = cfg!(feature = "deprecated-algorithms");
+
 pub mod asymmetric;
 /// Runtime-width big integers for the sliced RSA key generator.
 #[cfg(feature = "rsa")]
@@ -26,8 +30,8 @@ pub mod bignum;
 pub mod drbg;
 pub mod ec_params;
 #[cfg(test)]
-// Its vectors include secp256k1 and short hashes, which approved mode refuses.
-#[cfg(not(feature = "approved-mode"))]
+// Its vectors include P-256, secp256k1 and short hashes.
+#[cfg(feature = "deprecated-algorithms")]
 mod ecc_kat;
 pub mod kdf;
 /// `rand_core` 0.6 RNGs presented to the RustCrypto 0.14 ECC crates.

@@ -745,7 +745,8 @@ def write(path, data, secret=False):
 # The firmware's modules (firmware/modules.toml): code, id, name.
 MODULES = ((0x01, "mldsa", "Post-quantum keys"), (0x02, "rsa", "RSA"), (0x03, "piv", "PIV smart card"),
            (0x04, "openpgp", "OpenPGP card"), (0x05, "curve25519", "Ed25519 and X25519"),
-           (0x10, "approved", "Approved algorithms only"))
+           (0x10, "approved", "Approved algorithms only"),
+           (0x11, "deprecated", "Deprecated algorithms"))
 
 
 def modules(r, want=None):

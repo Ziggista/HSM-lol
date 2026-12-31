@@ -220,7 +220,7 @@ fn algorithms_and_keys_do_not_mix() {
     let (sw, _) = run(
         &mut hsm,
         &mut store,
-        &apdu(0x00, 0x46, 2, 0, &[0x5F, 0x29, 0x01, 0x13]),
+        &apdu(0x00, 0x46, 2, 0, &[0x5F, 0x29, 0x01, 0x15]),
     );
     assert_eq!(sw, SW_OK);
     assert_eq!(
@@ -260,6 +260,9 @@ fn two_of_three_restores_an_mldsa_key_on_another_device() {
         ([Version::V1; 3], 0),
         ([Version::V1, Version::V1, Version::V2], 2),
     ] {
+        if holders.iter().any(|v| !v.in_use()) {
+            continue;
+        }
         two_of_three(holders, p2);
     }
 }
@@ -343,9 +346,9 @@ fn two_of_three(versions: [Version; 3], p2: u8) {
 fn a_bad_or_repeated_holder_key_does_not_use_up_a_share() {
     let (mut hsm, mut store) = (officer(), BlobStore::new());
     assert_eq!(extras(&mut hsm, &mut store, 0x61, 0, &[2, 2]).0, SW_OK);
-    let keys = [Version::V1, Version::V2].map(|v| RestoreKey::new(v, &mut FwRng).unwrap());
+    let keys = [Version::V2; 2].map(|v| RestoreKey::new(v, &mut FwRng).unwrap());
     let keys = [keys[0].public(), keys[1].public()];
-    let mut bad = [0u8; 1249];
+    let mut bad = [0u8; 1665];
     bad.copy_from_slice(keys[0]);
     bad[40] ^= 1;
     for wrong in [&bad[..], &keys[0][..1000]] {
@@ -365,7 +368,7 @@ fn a_bad_or_repeated_holder_key_does_not_use_up_a_share() {
     assert!(hsm.state.dkek.is_ready());
     // Nothing to restore on a device that has a DKEK.
     assert_eq!(
-        extras(&mut hsm, &mut store, 0x68, 0, &[]).0,
+        extras(&mut hsm, &mut store, 0x68, 2, &[]).0,
         SW_CONDITIONS_NOT_SATISFIED
     );
 }
@@ -407,7 +410,10 @@ fn split_refusals() {
         SW_CONDITIONS_NOT_SATISFIED,
         "no key made for it"
     );
-    assert_eq!(extras(&mut hsm, &mut store, 0x68, 0, &[]).0, SW_OK);
+    // The P-256 kind of key.
+    let v1 = extras(&mut hsm, &mut store, 0x68, 0, &[]).0 == SW_OK;
+    assert_eq!(v1, crate::crypto::DEPRECATED);
+    assert_eq!(extras(&mut hsm, &mut store, 0x68, 2, &[]).0, SW_OK);
     assert_eq!(
         extras(&mut hsm, &mut store, 0x63, 1, &[0; 56]).0,
         SW_WRONG_DATA

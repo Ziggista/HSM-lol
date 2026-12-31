@@ -18,7 +18,7 @@ pico2hsm implements multiple smartcard applet protocols over USB CCID, with PKCS
 | SmartCard-HSM 2 (SC-HSM) | *(always on)* | OpenSC sc-hsm driver | Hardware-validated |
 | PIV | `applet-piv` | NIST SP 800-73-4 | Hardware-validated |
 | OpenPGP Card 3.4 | `applet-openpgp` | OpenPGP Card 3.4 | Hardware-validated |
-| OpenPGP + Ed25519/X25519 | `applet-openpgp-curve25519` | OpenPGP Card 3.4 | Implemented |
+| OpenPGP + Ed25519/X25519 | `applet-openpgp-curve25519` | OpenPGP Card 3.4 | Switched off: NIST has deprecated these curves |
 
 All applets share one flash keystore with per-applet key namespace isolation. Applets are selected at compile time via feature flags and at runtime via `SELECT AID`. Multiple applets can be active in the same firmware build.
 
@@ -133,8 +133,7 @@ step-by-step guide written for first-time builders.
 
 ## Build Instructions
 
-The default build includes all three applets (SC-HSM, PIV, OpenPGP with
-Ed25519/X25519) and RSA support. Generate your signing key first, then build:
+The default build includes all three applets (SC-HSM, PIV, OpenPGP) and RSA support. Generate your signing key first, then build:
 
 ```bash
 git clone https://github.com/mcarey42/pico2hsm
@@ -163,7 +162,7 @@ because board flags are mutually exclusive):
 cargo build --release \
     --manifest-path firmware/Cargo.toml \
     --no-default-features \
-    --features rp2350_one_4m,rsa,applet-piv,applet-openpgp-curve25519
+    --features rp2350_one_4m,rsa,applet-piv,applet-openpgp
 ```
 
 See [BUILDING.md](BUILDING.md) for the full reference.
@@ -191,8 +190,9 @@ See [BUILDING.md](BUILDING.md) for the full reference.
 - `retire-boot-key` — a board with two signing keys can give up one that leaked
 - `rsa` — Enable RSA-2048/3072/4096 support and the RSA key pool (adds ~115 KB flash, ~57 KB RAM)
 - `applet-piv` — PIV applet (NIST SP 800-73-4); slots 9A/9C/9D/9E and retired 82–95
-- `applet-openpgp` — OpenPGP Card 3.4 applet; NIST ECC (P-256/384/521)
-- `applet-openpgp-curve25519` — Add Ed25519/X25519 to OpenPGP (implies `applet-openpgp`)
+- `applet-openpgp` — OpenPGP Card 3.4 applet; P-384, P-521 and RSA
+- `applet-openpgp-curve25519` — Add Ed25519/X25519 to OpenPGP (implies `applet-openpgp` and `deprecated-algorithms`)
+- `deprecated-algorithms` — bring back P-256, secp256k1, SHA-1, 3DES and SmartCard-HSM backups, which NIST has deprecated ([docs/APPROVED_MODE.md](docs/APPROVED_MODE.md#switched-off))
 - `debug` — Debug mode: debug APDUs (INS `0xFE`: test hooks, BOOTSEL reboot, boot info), skips the production-mode boot checks (NEVER use in production)
 - `insecure-dev-keystore` — let a release build use the fixed, public development storage key on unprovisioned OTP (NEVER use in production)
 
@@ -235,7 +235,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for full design documentation.
 Key security properties:
 - Private keys never leave the device in plaintext
 - All key material is encrypted under a device-tied Storage Master Key derived from OTP fuses
-- HSM-to-HSM backup uses DKEK wrap (AES-256 + CMAC), not plaintext export
+- HSM-to-HSM backup uses DKEK wrap (AES-256 key wrap), not plaintext export
 - PIN retry counter prevents brute force; lockout is enforced in constant time
 - Secure boot verifies the firmware signature before execution once the device is provisioned ([docs/PROVISIONING.md](docs/PROVISIONING.md)); debug access is then left open, key-protected or disabled for good, as the owner chooses
 - The store partitions are closed to BOOTSEL: picotool and UF2 cannot read, write or erase them

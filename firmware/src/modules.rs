@@ -42,16 +42,28 @@ pub const MODULES: &[Module] = modules! {
     0x04 "applet-openpgp"
     0x05 "applet-openpgp-curve25519"
     0x10 "approved-mode"
+    0x11 "deprecated-algorithms"
 };
 
 /// Whether the store holds something of the module `feature`.
 fn has_data(feature: &str, state: &ScHsmState, store: &mut dyn KeyStore) -> bool {
     use pico2hsm_core::key::KeyType;
+    // The owner's keys, not the board's own (0xFC and up): INITIALIZE of an
+    // older firmware made a P-256 one.
     let holds = |ty: &[KeyType]| {
         state
             .key_index
             .iter()
+            .filter(|m| m.key_id as u8 <= 0xFB)
             .any(|m| ty.iter().any(|t| *t as u8 == m.key_type))
+    };
+    // Every PIV key slot, then the three of OpenPGP.
+    let mut card_key = |old: fn(AlgorithmId) -> bool| {
+        (0x82..=0x95)
+            .chain([0x9A, 0x9C, 0x9D, 0x9E])
+            .map(KeyId::piv)
+            .chain((0x90..=0x92).map(KeyId::openpgp))
+            .any(|k| matches!(store.fetch_key(k), Ok(Some(k)) if old(k.algorithm)))
     };
     match feature {
         "mldsa" => state
@@ -65,13 +77,23 @@ fn has_data(feature: &str, state: &ScHsmState, store: &mut dyn KeyStore) -> bool
         ]),
         "applet-piv" => store.holds_any(AppletId::Piv),
         "applet-openpgp" => store.holds_any(AppletId::OpenPgp),
-        // The three OpenPGP key slots.
-        "applet-openpgp-curve25519" => (0x90..=0x92).any(|slot| {
-            matches!(
-                store.fetch_key(KeyId::openpgp(slot)),
-                Ok(Some(k)) if matches!(k.algorithm, AlgorithmId::Ed25519 | AlgorithmId::X25519)
-            )
-        }),
+        // Only OpenPGP has these.
+        "applet-openpgp-curve25519" => {
+            card_key(|a| matches!(a, AlgorithmId::Ed25519 | AlgorithmId::X25519))
+        }
+        "deprecated-algorithms" => {
+            holds(&[
+                KeyType::EcPrivateP256,
+                KeyType::EcPrivateK256,
+                KeyType::EcPrivateBrainpoolP256,
+                KeyType::EcPrivateBrainpoolP384,
+                KeyType::EcPrivateBrainpoolP512,
+                KeyType::Bip32Master,
+            ]) || card_key(|a| {
+                use AlgorithmId::*;
+                matches!(a, EcdsaP256 | EcdhP256 | EcdsaK256 | Ed25519 | X25519)
+            })
+        }
         _ => false,
     }
 }
@@ -130,6 +152,17 @@ mod tests {
             }
             store.save_key(&k).unwrap();
         };
+        // The board's own identity key is nobody's to lose.
+        let own = KeyId::sc_hsm(0, 0xFE);
+        let ec = AlgorithmId::EcdsaP256;
+        put(&mut store, KmType::Ec, own, AppletId::ScHsm, ec, 32);
+        let mut slot = core::mem::MaybeUninit::uninit();
+        let d = crate::apdu::dispatcher::Dispatcher::init_in_place(&mut slot);
+        d.load_keys_from_store(&mut store);
+        assert!(!d.sc_hsm.state.key_index.is_empty());
+        let r = report(&d.sc_hsm.state, &mut store);
+        assert_eq!(flags(&r, 0x11) & HAS_DATA, 0);
+
         let rsa = KeyId::sc_hsm(0, 5);
         put(
             &mut store,
@@ -163,7 +196,7 @@ mod tests {
         for _ in 0..2 {
             d.load_keys_from_store(&mut store);
             let r = report(&d.sc_hsm.state, &mut store);
-            for code in 2..=5 {
+            for code in [2, 3, 4, 5, 0x11] {
                 assert_eq!(flags(&r, code) & HAS_DATA, HAS_DATA, "module {code}");
             }
             assert_eq!(flags(&r, 1) & HAS_DATA, 0);

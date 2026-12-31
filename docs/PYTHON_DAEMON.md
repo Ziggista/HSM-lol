@@ -1,5 +1,10 @@
 # pico2hsm Python Cluster Daemon -- Operations and Reference Guide
 
+> **Needs a build with `deprecated-algorithms`.** The boards agree on their
+> shared key with P-256 keys, which NIST has deprecated, so the default firmware
+> refuses that exchange ([APPROVED_MODE.md](APPROVED_MODE.md#switched-off)).
+> With `mldsa`, use sealed shares instead (`mldsa-ca.py split`).
+
 > **Superseded by [CLUSTER_PLAN_V3.md](CLUSTER_PLAN_V3.md) for production
 > use.** The Python daemon is frozen as the reference implementation and test
 > harness (CLUSTER_PLAN_V3 §10). The production daemon will be

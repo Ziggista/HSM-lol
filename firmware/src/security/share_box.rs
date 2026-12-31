@@ -48,6 +48,11 @@ pub enum Version {
 }
 
 impl Version {
+    /// Version 1 uses P-256, so only with `deprecated-algorithms`.
+    pub const fn in_use(self) -> bool {
+        crate::crypto::DEPRECATED || matches!(self, Self::V2)
+    }
+
     const fn curve(self) -> KeyType {
         match self {
             Self::V1 => KeyType::EcPrivateP256,
@@ -106,6 +111,7 @@ pub fn recipient(raw: &[u8]) -> Result<Recipient<'_>, CryptoError> {
     let version = [Version::V1, Version::V2]
         .into_iter()
         .find(|v| v.recipient_len() == raw.len())
+        .filter(|v| v.in_use())
         .ok_or(CryptoError::WrongKeyLength)?;
     let (point, ek) = raw.split_at(version.point());
     if point[0] != 0x04 {
@@ -270,6 +276,26 @@ mod tests {
 
     const SHARE: [u8; SHARE_LEN] = [0xA7; SHARE_LEN];
 
+    fn in_use() -> impl Iterator<Item = Version> {
+        [Version::V1, Version::V2]
+            .into_iter()
+            .filter(|v| v.in_use())
+    }
+
+    #[cfg(not(feature = "deprecated-algorithms"))]
+    #[test]
+    fn no_new_p256_shares() {
+        assert!(RestoreKey::new(Version::V1, &mut FwRng).is_err());
+        // A good key of version 1, with p256 and ML-KEM's own code.
+        let mut raw = [0u8; Version::V1.recipient_len()];
+        let (point, ek) = raw.split_at_mut(65);
+        let sk = p256::SecretKey::from_slice(&[7; 32]).unwrap();
+        use p256::elliptic_curve::sec1::ToSec1Point;
+        point.copy_from_slice(sk.public_key().to_sec1_point(false).as_bytes());
+        mlkem::public_key(mlkem::Set::MlKem768, &[7; 64], ek).unwrap();
+        assert!(recipient(&raw).is_err());
+    }
+
     #[test]
     fn only_its_recipient_opens_a_share() {
         assert_eq!(
@@ -277,7 +303,7 @@ mod tests {
             (1249, 1222)
         );
         assert_eq!((MAX_RECIPIENT_LEN, MAX_SEALED_LEN), (1665, 1734));
-        for v in [Version::V1, Version::V2] {
+        for v in in_use() {
             let [a, b] = [(); 2].map(|()| RestoreKey::new(v, &mut FwRng).unwrap());
             let mut s = [0u8; MAX_SEALED_LEN];
             let s = &mut s[..v.sealed_len()];
@@ -298,7 +324,7 @@ mod tests {
 
     #[test]
     fn bad_recipient_keys_are_refused() {
-        for v in [Version::V1, Version::V2] {
+        for v in in_use() {
             let key = RestoreKey::new(v, &mut FwRng).unwrap();
             let good = key.public();
             assert_eq!(recipient(good).unwrap().version(), v);

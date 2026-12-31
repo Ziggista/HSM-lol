@@ -25,7 +25,7 @@ cargo build --release -p loader-u5        # HSM_BOOT_KEYS=... for your own keys
 cargo build --release -p hsm-u5           # for the bench: runs on an open chip
 cargo build --release -p hsm-u5 --no-default-features --features all-modules    # for a locked chip
 B=target/thumbv8m.main-none-eabihf/release
-python3 image.py new-key owner            # owner.pem and owner.seed: back both up
+python3 image.py new-key owner            # owner.seed: back it up
 python3 image.py public owner             # for HSM_BOOT_KEYS
 python3 image.py make $B/hsm-u5 hsm.bin --key owner --security 1 --release 2.3.0
 python3 image.py bench $B/loader-u5 hsm.bin all.bin      # for 0x08000000, new chip
@@ -38,13 +38,13 @@ The chip's boot ROM checks no signatures. It can only be told to always start at
 1. With the option bytes below, every start goes to the loader at 0x0C000000, in pages that can't be written.
 2. The loader checks the option bytes. If the debug port is closed but another lock is missing, it stops.
 3. If a signed image is waiting, not older than the lowest accepted version, it is installed. A power cut at any point starts the copy again.
-4. The installed image's two signatures (ECDSA P-256 and ML-DSA-87), its SHA-384 hash and its version are checked twice, with a random pause between. Both signatures must be good and from the same owner, so breaking one algorithm isn't enough to make an image.
+4. The loader tests its SHA-384 and ML-DSA-87 code against known answers. Then the installed image's ML-DSA-87 signature, its SHA-384 hash and its version are checked twice, with a random pause between.
 5. The lowest accepted version goes up to this image's. There is no way down.
 6. The loader hides its own pages and the version log until the next reset, checks that they read as zero, and starts the image.
 
 **There is one installed image and no way back to the one before.** A signed image that doesn't work makes a locked device useless, so try each release on an open board first.
 
-Red light instead of a start: one blink = no good image, two = too old, three = the version log can't be written, four = half-locked chip.
+Red light instead of a start: one blink = no good image, two = too old, three = the version log can't be written, four = half-locked chip, five = the signature check itself doesn't work.
 
 ## Flash
 

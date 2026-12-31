@@ -12,7 +12,7 @@ were tested with throwaway keys on a simulated board, never on real hardware.
 | Keys | Driver |
 |---|---|
 | ML-DSA-87 and -65, ML-KEM-1024 and -768; ML-DSA-65 in board version 4's W72 | this project's `pkcs11/` |
-| RSA, P-256, P-384 | OpenSC's own `opensc-pkcs11`, unchanged |
+| RSA, P-384, P-521 | OpenSC's own `opensc-pkcs11`, unchanged |
 
 Commands, settings and limits: [pkcs11/README.md](../pkcs11/README.md).
 
@@ -67,7 +67,7 @@ mldsa-ca.py issue --key 2 --ca issuing.pem --public-key files.pub --cn "Lab File
 ## What still limits it
 
 - Few programs accept ML-DSA certificates yet. OpenSSL 3.5 does. For browsers
-  and older systems, use a P-256, P-384 or RSA key.
+  and older systems, use a P-384 or RSA key.
 - Only one program can use the board at a time. While OpenBao runs, the other
   tools can't reach it.
 - EJBCA's free edition can't use an HSM at all.

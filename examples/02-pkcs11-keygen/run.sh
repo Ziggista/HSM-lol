@@ -1,11 +1,11 @@
 #!/bin/bash
 # Example 02: PKCS#11 keygen.
-# Generates a P-256 EC keypair on the pico2hsm, lists it, deletes it.
+# Generates a P-384 EC keypair on the pico2hsm, lists it, deletes it.
 set -euo pipefail
 cd "$(dirname "$0")"
 
 LABEL="pico2hsm-example-02"
-CURVE="EC:prime256v1"
+CURVE="EC:secp384r1"
 
 # Default user PIN from QUICKSTART. Override via:  PIN=<your-pin> ./run.sh
 PIN="${PIN:-648219}"
@@ -52,14 +52,14 @@ pkcs11-tool --module "$PKCS11_MODULE" "${SLOT_FLAG[@]}" --login --pin "$PIN" \
 echo "(pre-clean done)"
 echo
 
-echo "=== Step 3: generate P-256 keypair labelled '$LABEL' ==="
+echo "=== Step 3: generate P-384 keypair labelled '$LABEL' ==="
 if ! pkcs11-tool --module "$PKCS11_MODULE" "${SLOT_FLAG[@]}" --login --pin "$PIN" \
     --keypairgen --key-type "$CURVE" --label "$LABEL"; then
   echo
   echo "Error: keypair generation failed."
   echo "  - CKR_PIN_INCORRECT: wrong PIN — rerun with PIN=<correct> ./run.sh"
   echo "  - CKR_DEVICE_ERROR:  device storage full — delete old keys or re-initialize"
-  echo "  - CKR_ATTRIBUTE_VALUE_INVALID: wrong curve — use prime256v1, not P-256"
+  echo "  - CKR_ATTRIBUTE_VALUE_INVALID: wrong curve — use secp384r1, not P-384"
   exit 1
 fi
 echo

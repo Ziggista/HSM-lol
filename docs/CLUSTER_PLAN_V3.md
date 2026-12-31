@@ -1,5 +1,10 @@
 # pico2hsm Domains and Multi-Way Sync: Design Plan V3
 
+> **Needs a build with `deprecated-algorithms`.** The boards agree on their
+> shared key with P-256 keys, which NIST has deprecated, so the default firmware
+> refuses that exchange ([APPROVED_MODE.md](APPROVED_MODE.md#switched-off)).
+> With `mldsa`, use sealed shares instead (`mldsa-ca.py split`).
+
 *Supersedes the domain, enrollment and sync parts of `CLUSTER_PLAN_V2.md`. The V2 DKEK exchange (§1) is kept and generalised. Date: 2026-10-11. Status: approved by the owner on 2026-10-11 (§12). P0 is merged and verified on hardware (single device, 2026-10-11). P1 is merged and verified on hardware; the format decisions it made are folded into §4, §6 and §8 below and listed in §11a. P2 (enrollment) is merged (PR #6, 2026-10-12; host tests pass; hardware test `tests/hw/test_19_enrollment.py`); its decisions are in §4.4, §5.2, §6.4, §8 and §11b.*
 
 ---

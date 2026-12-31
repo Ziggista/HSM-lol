@@ -173,14 +173,19 @@ fn each_key_has_exactly_its_role() {
     let mut pgp = reload(&mut store);
     // Mode 81 only: signs, but neither deciphers nor authenticates.
     assert_eq!(pw1(&mut pgp, &mut store, 0x81), SW_OK);
-    let peer = crate::crypto::asymmetric::generate_ec_keypair(
-        pico2hsm_core::key::KeyType::EcPrivateP256,
-        &mut crate::protocol::sc_hsm::FwRng,
-    )
-    .unwrap();
-    let mut dec: heapless::Vec<u8, 80> = heapless::Vec::new();
-    dec.extend_from_slice(&[0xA6, 0x46, 0x7F, 0x49, 0x43, 0x86, 0x41])
-        .unwrap();
+    // The card starts with P-384, or P-256 with `deprecated-algorithms`.
+    let (curve, head) = if crate::crypto::DEPRECATED {
+        let head = [0xA6, 0x46, 0x7F, 0x49, 0x43, 0x86, 0x41];
+        (pico2hsm_core::key::KeyType::EcPrivateP256, head)
+    } else {
+        let head = [0xA6, 0x66, 0x7F, 0x49, 0x63, 0x86, 0x61];
+        (pico2hsm_core::key::KeyType::EcPrivateP384, head)
+    };
+    let peer =
+        crate::crypto::asymmetric::generate_ec_keypair(curve, &mut crate::protocol::sc_hsm::FwRng)
+            .unwrap();
+    let mut dec: heapless::Vec<u8, 110> = heapless::Vec::new();
+    dec.extend_from_slice(&head).unwrap();
     dec.extend_from_slice(&peer.public_key).unwrap();
     assert_eq!(
         sw(&mut pgp, &mut store, &apdu(0x2A, 0x80, 0x86, &dec)),
@@ -208,15 +213,16 @@ fn each_key_has_exactly_its_role() {
 fn algorithm_attributes_must_fit_the_role() {
     let (mut pgp, mut store) = card();
     let ecdsa_p256 = [0x13, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07];
-    let ecdh_p256 = [0x12, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07];
+    let ecdsa_p384 = [0x13, 0x2B, 0x81, 0x04, 0x00, 0x22];
+    let ecdh_p384 = [0x12, 0x2B, 0x81, 0x04, 0x00, 0x22];
     let put = |pgp: &mut OpenPgp, store: &mut BlobStore, tag: u8, v: &[u8]| {
         sw(pgp, store, &apdu(0xDA, 0x00, tag, v))
     };
     // A key-agreement algorithm for the signature / authentication key,
     // or a signature algorithm for the decryption key: refused.
-    assert_eq!(put(&mut pgp, &mut store, 0xC1, &ecdh_p256), 0x6A80);
-    assert_eq!(put(&mut pgp, &mut store, 0xC3, &ecdh_p256), 0x6A80);
-    assert_eq!(put(&mut pgp, &mut store, 0xC2, &ecdsa_p256), 0x6A80);
+    assert_eq!(put(&mut pgp, &mut store, 0xC1, &ecdh_p384), 0x6A80);
+    assert_eq!(put(&mut pgp, &mut store, 0xC3, &ecdh_p384), 0x6A80);
+    assert_eq!(put(&mut pgp, &mut store, 0xC2, &ecdsa_p384), 0x6A80);
     // RSA (01) and unknown curves are not offered.
     assert_eq!(
         put(
@@ -232,11 +238,14 @@ fn algorithm_attributes_must_fit_the_role() {
         0x6A80
     );
     // The right ones, with or without the trailing format byte.
-    assert_eq!(put(&mut pgp, &mut store, 0xC1, &ecdsa_p256), SW_OK);
-    let mut with_fmt = [0u8; 10];
-    with_fmt[..9].copy_from_slice(&ecdh_p256);
-    with_fmt[9] = 0xFF;
+    assert_eq!(put(&mut pgp, &mut store, 0xC1, &ecdsa_p384), SW_OK);
+    let mut with_fmt = [0u8; 7];
+    with_fmt[..6].copy_from_slice(&ecdh_p384);
+    with_fmt[6] = 0xFF;
     assert_eq!(put(&mut pgp, &mut store, 0xC2, &with_fmt), SW_OK);
+    // P-256 is deprecated.
+    let p256 = put(&mut pgp, &mut store, 0xC1, &ecdsa_p256) == SW_OK;
+    assert_eq!(p256, crate::crypto::DEPRECATED);
     #[cfg(feature = "applet-openpgp-curve25519")]
     {
         let eddsa = [0x16, 0x2B, 0x06, 0x01, 0x04, 0x01, 0xDA, 0x47, 0x0F, 0x01];

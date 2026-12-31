@@ -12,6 +12,9 @@
 #   PROFILE=release ./build-all-debug.sh pico2_4m       # release optimisation (opt-level z,
 #                                                       # as shipped), symbols kept for RTT;
 #                                                       # for benchmarks
+#   DEPRECATED=0 ./build-all-debug.sh pico2_4m          # without the algorithms that shipped
+#                                                       # builds switch off; tests/hw needs
+#                                                       # them (P-256, Ed25519, 3DES)
 #
 # Valid board features:
 #   pico2_4m               Raspberry Pi Pico 2 4MB
@@ -82,7 +85,9 @@ if [[ ! -f "$KEY_FILE" && -f ec_firmware_signing_key.pem ]]; then
 fi
 
 # ── Build (debug profile) ─────────────────────────────────────────────────────
-FEATURES="$FEAT,rsa,mldsa,applet-piv,applet-openpgp-curve25519${EXTRA_FEATURES:+,$EXTRA_FEATURES}"
+CARDS="applet-piv,applet-openpgp-curve25519"
+[[ "${DEPRECATED:-1}" == 0 ]] && CARDS="applet-piv,applet-openpgp"
+FEATURES="$FEAT,rsa,mldsa,$CARDS${EXTRA_FEATURES:+,$EXTRA_FEATURES}"
 section "Build ($PROFILE): $FEAT"
 info "cargo build --no-default-features --features $FEATURES"
 

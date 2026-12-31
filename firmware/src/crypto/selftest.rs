@@ -108,7 +108,7 @@ const fn hex<const N: usize>(s: &str) -> [u8; N] {
 }
 
 // Answers from hashlib, OpenSSL (through Python's `cryptography`) and, for
-// the DRBG, an independent implementation; ECDSA from RFC 6979 A.2.5 and
+// the DRBG, an independent implementation; ECDSA from RFC 6979 A.2.6 and
 // the ML-DSA keys from NIST ACVP keyGen FIPS204, tests 26 (ML-DSA-65) and 65
 // (ML-DSA-87, one that signs `M` at the first try).
 const K: [u8; 32] = hex("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f");
@@ -126,12 +126,14 @@ const CBC_OUT: [u8; 32] = hex("f29000b62a499fd0a9f39a6add2e77805ee8e6370c71e7453
 const CMAC_OUT: [u8; 16] = hex("747b74b46829068fd45ab9f2c8262918");
 const KWP_OUT: [u8; 48] = hex("8ad92e1d361b81f70f0716ec9c96e34af66a5245045c0784a261af4658ece4bf47c16d7a90aeaa8ff2070262a8d14d43");
 const DRBG_OUT: [u8; 64] = hex("51a09cca883821457dcf44aacf33a77533fd882f8218c1f62fbc925d37d75a9d4bd7f9d3b5c9068cedf4ba190fa8bd63323776a3aba3e7babc69533a4f798922");
-const ECDH_PEER: [u8; 65] = hex("0419cc7c8b4114074f2f6a1a319d04e653f3d466988e424de0fff887123eecc2721084a3f795a3c6093781b0bbcefb0142c68e712e1c79fe09355de9e243fd663f");
-const ECDH_OUT: [u8; 32] = hex("2a72912fbbb98873c2985a91542971a948af659533cdbd5c2c929f7c6d8d6b15");
-const ECDSA_D: [u8; 32] = hex("c9afa9d845ba75166b5c215767b1d6934e50c3db36e89b127b8a622b120f6721");
-const ECDSA_Q: [u8; 65] = hex("0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299");
-/// Over SHA-256("sample"), DER.
-const ECDSA_SIG: [u8; 72] = hex("3046022100efd48b2aacb6a8fd1140dd9cd45e81d69d2c877b56aaf991c34d0ea84eaf3716022100f7cb1c942d657c41d436c7a1b6e29f65f3e900dbb9aff4064dc4ab2f843acda8");
+const ECDH_PEER: [u8; 97] = hex("0477d0a723e2339e5da25fac5581344aaa5730f4877b33969d2f0ad900c6a7f5f9fccf3c7a42016c0b9f6f3f6a5c71e0d636d51136a4cececfcd2fa9f0c552bd14befe85399f655e893ef9f7ab9a254d87444837f79b71a85611a2f1d21b4fd70f");
+const ECDH_OUT: [u8; 48] = hex("8334b45714dbb1dc523a0c3f3572f31a5d329fa647968235cf7a9c83c452edc934d7de18d15f734ed60f0490753f7f37");
+const ECDSA_D: [u8; 48] = hex("6b9d3dad2e1b8c1c05b19875b6659f4de23c3b667bf297ba9aa47740787137d896d5724e4c70a825f872c9ea60d2edf5");
+const ECDSA_Q: [u8; 97] = hex("04ec3a4e415b4e19a4568618029f427fa5da9a8bc4ae92e02e06aae5286b300c64def8f0ea9055866064a254515480bc138015d9b72d7d57244ea8ef9ac0c621896708a59367f9dfb9f54ca84b3f1c9db1288b231c3ae0d4fe7344fd2533264720");
+/// The ECDH private key: P-384, as the curve every build has.
+const K48: [u8; 48] = hex("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f");
+/// Over SHA-384("sample"), DER.
+const ECDSA_SIG: [u8; 104] = hex("306602310094edbb92a5ecb8aad4736e56c691916b3f88140666ce9fa73d64c4ea95ad133c81a648152e44acf96e36dd1e80fabe4602310099ef4aeb15f178cea1fe40db2603138f130e740a19624526203b6351d0a3a94fa329c145786e679e7b82c71a38628ac8");
 #[cfg(feature = "rsa")]
 const RSA_KEY: &[u8] = include_bytes!("selftest/rsa2048_public_test_key.der");
 #[cfg(feature = "rsa")]
@@ -234,17 +236,17 @@ fn drbg() -> Option<()> {
 }
 
 fn ecdsa() -> Option<()> {
-    let p256 = KeyType::EcPrivateP256;
-    let hash = Sha256::digest(b"sample");
-    // Deterministic (RFC 6979): the RNG is not used for P-256.
-    let sig = asymmetric::ecdsa_sign(p256, &ECDSA_D, &hash, &mut crate::protocol::sc_hsm::FwRng);
-    let good = asymmetric::ecdsa_verify(p256, &ECDSA_Q, &hash, &ECDSA_SIG).ok()?;
-    let bad = asymmetric::ecdsa_verify(p256, &ECDSA_Q, M, &ECDSA_SIG).unwrap_or(false);
+    let p384 = KeyType::EcPrivateP384;
+    let hash = Sha384::digest(b"sample");
+    // Deterministic (RFC 6979): the RNG is not used.
+    let sig = asymmetric::ecdsa_sign(p384, &ECDSA_D, &hash, &mut crate::protocol::sc_hsm::FwRng);
+    let good = asymmetric::ecdsa_verify(p384, &ECDSA_Q, &hash, &ECDSA_SIG).ok()?;
+    let bad = asymmetric::ecdsa_verify(p384, &ECDSA_Q, M, &ECDSA_SIG).unwrap_or(false);
     (sig.ok()?[..] == ECDSA_SIG && good && !bad).then_some(())
 }
 
 fn ecdh() -> Option<()> {
-    let z = asymmetric::ecdh_agree(KeyType::EcPrivateP256, &K, &ECDH_PEER).ok()?;
+    let z = asymmetric::ecdh_agree(KeyType::EcPrivateP384, &K48, &ECDH_PEER).ok()?;
     (z[..] == ECDH_OUT).then_some(())
 }
 

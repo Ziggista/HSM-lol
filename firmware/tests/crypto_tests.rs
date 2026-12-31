@@ -462,6 +462,7 @@ fn test_pbkdf2_sha256_different_salts() {
 // ---------------------------------------------------------------------------
 
 /// ECDSA P-256: generate keypair, sign, verify.
+#[cfg(feature = "deprecated-algorithms")]
 #[test]
 fn test_ecdsa_p256_sign_verify_roundtrip() {
     let mut rng = DeterministicRng::seeded(0xDEAD_BEEF_CAFE_BABEu64);
@@ -480,19 +481,19 @@ fn test_ecdsa_p256_sign_verify_roundtrip() {
     );
 }
 
-/// ECDSA P-256: verify fails for a different hash.
+/// ECDSA P-384: verify fails for a different hash.
 #[test]
-fn test_ecdsa_p256_wrong_hash_fails() {
+fn test_ecdsa_p384_wrong_hash_fails() {
     let mut rng = DeterministicRng::seeded(0x1234_5678u64);
-    let pair = generate_ec_keypair(KeyType::EcPrivateP256, &mut rng).unwrap();
+    let pair = generate_ec_keypair(KeyType::EcPrivateP384, &mut rng).unwrap();
 
     let hash = [0x01u8; 32];
     let different_hash = [0x02u8; 32];
 
-    let sig = ecdsa_sign(KeyType::EcPrivateP256, &pair.private_key, &hash, &mut rng).unwrap();
+    let sig = ecdsa_sign(KeyType::EcPrivateP384, &pair.private_key, &hash, &mut rng).unwrap();
 
     let valid = ecdsa_verify(
-        KeyType::EcPrivateP256,
+        KeyType::EcPrivateP384,
         &pair.public_key,
         &different_hash,
         &sig,
@@ -502,18 +503,18 @@ fn test_ecdsa_p256_wrong_hash_fails() {
     assert!(!valid, "ECDSA verify must fail for a different hash");
 }
 
-/// ECDSA P-256: verify fails for a different public key.
+/// ECDSA P-384: verify fails for a different public key.
 #[test]
-fn test_ecdsa_p256_wrong_pubkey_fails() {
+fn test_ecdsa_p384_wrong_pubkey_fails() {
     let mut rng = DeterministicRng::seeded(0xABCD_1234u64);
-    let pair1 = generate_ec_keypair(KeyType::EcPrivateP256, &mut rng).unwrap();
-    let pair2 = generate_ec_keypair(KeyType::EcPrivateP256, &mut rng).unwrap();
+    let pair1 = generate_ec_keypair(KeyType::EcPrivateP384, &mut rng).unwrap();
+    let pair2 = generate_ec_keypair(KeyType::EcPrivateP384, &mut rng).unwrap();
 
     let hash = [0x55u8; 32];
-    let sig = ecdsa_sign(KeyType::EcPrivateP256, &pair1.private_key, &hash, &mut rng).unwrap();
+    let sig = ecdsa_sign(KeyType::EcPrivateP384, &pair1.private_key, &hash, &mut rng).unwrap();
 
     // Verify with pair2's public key — should fail
-    let valid = ecdsa_verify(KeyType::EcPrivateP256, &pair2.public_key, &hash, &sig).unwrap();
+    let valid = ecdsa_verify(KeyType::EcPrivateP384, &pair2.public_key, &hash, &sig).unwrap();
 
     assert!(
         !valid,
@@ -538,7 +539,7 @@ fn test_ecdsa_p384_sign_verify_roundtrip() {
 }
 
 /// ECDSA K-256 (secp256k1): generate, sign, verify.
-#[cfg(not(feature = "approved-mode"))]
+#[cfg(feature = "deprecated-algorithms")]
 #[test]
 fn test_ecdsa_k256_sign_verify_roundtrip() {
     let mut rng = DeterministicRng::seeded(0x0102_0304u64);
@@ -557,6 +558,7 @@ fn test_ecdsa_k256_sign_verify_roundtrip() {
 // ---------------------------------------------------------------------------
 
 /// ECDH P-256: two parties derive the same shared secret.
+#[cfg(feature = "deprecated-algorithms")]
 #[test]
 fn test_ecdh_p256_shared_secret_symmetric() {
     let mut rng = DeterministicRng::seeded(0xEC_D_CAFE_BABEu64);
@@ -576,19 +578,19 @@ fn test_ecdh_p256_shared_secret_symmetric() {
     );
 }
 
-/// ECDH P-256: different parties produce different shared secrets.
+/// ECDH P-384: different parties produce different shared secrets.
 #[test]
-fn test_ecdh_p256_different_parties_different_secrets() {
+fn test_ecdh_p384_different_parties_different_secrets() {
     let mut rng = DeterministicRng::seeded(0xABCDu64);
-    let alice = generate_ec_keypair(KeyType::EcPrivateP256, &mut rng).unwrap();
-    let bob = generate_ec_keypair(KeyType::EcPrivateP256, &mut rng).unwrap();
-    let carol = generate_ec_keypair(KeyType::EcPrivateP256, &mut rng).unwrap();
+    let alice = generate_ec_keypair(KeyType::EcPrivateP384, &mut rng).unwrap();
+    let bob = generate_ec_keypair(KeyType::EcPrivateP384, &mut rng).unwrap();
+    let carol = generate_ec_keypair(KeyType::EcPrivateP384, &mut rng).unwrap();
 
     let ss_alice_bob =
-        ecdh_agree(KeyType::EcPrivateP256, &alice.private_key, &bob.public_key).unwrap();
+        ecdh_agree(KeyType::EcPrivateP384, &alice.private_key, &bob.public_key).unwrap();
 
     let ss_alice_carol = ecdh_agree(
-        KeyType::EcPrivateP256,
+        KeyType::EcPrivateP384,
         &alice.private_key,
         &carol.public_key,
     )
@@ -760,6 +762,7 @@ fn test_slip10_seed_too_long_fails() {
 // Key generation — basic sanity
 // ---------------------------------------------------------------------------
 
+#[cfg(feature = "deprecated-algorithms")]
 #[test]
 fn test_generate_p256_keypair_sizes() {
     let mut rng = DeterministicRng::seeded(0x1111u64);
@@ -802,7 +805,7 @@ fn test_generate_p384_keypair_sizes() {
     );
 }
 
-#[cfg(not(feature = "approved-mode"))]
+#[cfg(feature = "deprecated-algorithms")]
 #[test]
 fn test_generate_k256_keypair_sizes() {
     let mut rng = DeterministicRng::seeded(0x3333u64);
@@ -820,10 +823,10 @@ fn test_generate_k256_keypair_sizes() {
     );
 }
 
-/// The approved-only build leaves secp256k1 out: no new key, no signature.
-#[cfg(feature = "approved-mode")]
+/// secp256k1 is switched off: no new key, no signature.
+#[cfg(not(feature = "deprecated-algorithms"))]
 #[test]
-fn test_k256_refused_in_approved_mode() {
+fn test_k256_is_refused() {
     let mut rng = DeterministicRng::seeded(0x3333u64);
     assert!(matches!(
         generate_ec_keypair(KeyType::EcPrivateK256, &mut rng),
