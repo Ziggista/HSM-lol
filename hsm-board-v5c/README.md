@@ -12,7 +12,7 @@ The pictures are drawings, not photos. [All views](renders/).
 
 - **Main board, 85 x 48 mm.** Every chip is on the top, so the factory fits one side only.
 - **Key board, 100 x 98 mm, 2 layers.** It holds 21 switches and one row of 12 pins, and nothing else. You solder it.
-- **The W72 is soldered straight on the main board.** There is no daughter board or slot. Leave the chip off for a cheaper box; nothing else changes.
+- **The W72 is soldered straight on the main board.** There is one, fitted by the factory. There is no daughter board, slot or room for a second one.
 - **Keycaps and case are yours to 3D print.** Standard MX caps fit too.
 - The two lights are now small parts fitted by the factory.
 
@@ -22,13 +22,11 @@ The main chip, 64 MB flash, both backup chips, SE052F, clock, coin cell and both
 
 | 5 boxes, with GST and spares, without case or keycaps | Total A$ | A$ a box |
 | --- | --- | --- |
-| **JLCPCB, without the W72** | **660** | **132** |
-| JLCPCB, with the W72, soldered by you | 742 | 148 |
-| PCBWay, without the W72 (estimate) | 838 | 168 |
-| PCBWay, with the W72, soldered by you (estimate) | 920 | 184 |
+| **JLCPCB, all chips fitted, W72 included** | **748** | **150** |
+| PCBWay, all chips fitted, W72 included (estimate) | 925 | 185 |
 | Rev B at JLCPCB, for comparison, with a W72 board and bought keycaps | 880 | 176 |
 
-**JLCPCB is about A$178 cheaper for 5 boxes,** A$36 a box.
+**JLCPCB is about A$177 cheaper for 5 boxes,** A$35 a box. The W72 is about A$18 of each box.
 
 Putting the keys on the same board would save about A$3 a box more, but the board would be bigger and a mistake would cost the whole box.
 
@@ -39,17 +37,20 @@ Putting the keys on the same board would save about A$3 a box more, but the boar
 | Fitting the parts, with fees | 46.92 | 89.26 |
 | Main chips | 94.02 (7, Avnet) | 117 (6, Mouser's price) |
 | SE052F security chips | 39.92 (its own pre-order) | 39.92 (assumed the same) |
+| W72 chips, 6 at DigiKey's 8.11 | 48.66 | 48.66 |
+| Fitting the W72 (estimate) | 3.60 | 3 |
 | All other fitted parts | 66.87 | 66.87 (assumed the same) |
-| **Total, before shipping and GST** | **275** | **380** |
+| **Total, before shipping and GST** | **327** | **432** |
 
-The rest, in A$ and the same for both: shipping 63, screens 58, switches 33, and 40 for pins, sockets, coin cells, spacers and postage. Six W72 chips are about A$82, from DigiKey's US$8.11 each. US$1 is taken as A$1.54.
+The rest, in A$ and the same for both: shipping 63, screens 58, switches 33, and 40 for pins, sockets, coin cells, spacers and postage. US$1 is taken as A$1.54.
 
 **How firm this is**
 
-- The files were uploaded to JLCPCB's quote page with an account signed in. It showed US$132.71 for 5 fitted main boards and US$2.00 for 5 key boards. The main chip and SE052F aren't in that figure, because JLCPCB can't quote them until they are bought. I added their prices and two US$3.09 fees.
+- The files were uploaded to JLCPCB's quote page with an account signed in. It showed US$132.71 for 5 fitted main boards and US$2.00 for 5 key boards. The main chip, SE052F and W72 aren't in that figure. JLCPCB can't quote the first two until they are bought, and the W72 was added to the parts list afterwards. I added their prices and a US$3.09 fee each.
+- JLCPCB had only 3 W72 chips (C49310187, US$6.92) on 31 December, so they have to be bought in before the order, like the main chip.
 - Nothing was ordered or put in the cart at either maker.
 - PCBWay's figures are looser. Its public [calculator](https://www.pcbway.com/orderonline.aspx) priced the boards and the fitting from sizes and part counts, with no files uploaded. It prices parts only after an upload, so those three rows are my estimate.
-- PCBWay's assembly page also showed a US$30 order discount, which isn't counted. With it, PCBWay would be about A$787, still dearer.
+- PCBWay's assembly page also showed a US$30 order discount, which isn't counted. With it, PCBWay would be about A$874, still dearer.
 - Shipping, pins, sockets, coin cell parts and postage are allowances.
 
 **More cuts you could make,** per box: a 0.96 inch screen saves about A$4, 32 MB of flash saves about A$8, and a lead-free solder finish in place of gold saves about A$4. I'd keep the gold, because the W72 and SE052F have fine pads underneath.
@@ -73,7 +74,7 @@ Do this on one board before plugging in anything else.
 2. With no USB plugged in, check with a meter that `3V3` and `GND` aren't shorted.
 3. Plug the `PC` port into USB. `3V3` should read 3.2 to 3.4 V.
 4. Hold BOOT while plugging in to load firmware. ST's own loader answers.
-5. If the W72 is fitted, unplug, bridge `W72 POWER` with solder, and plug in again. `1.8V` should read 1.71 to 1.98 V and `1.1V` about 1.0 to 1.15 V. **If either is higher, unplug at once.**
+5. Unplug, bridge `W72 POWER` with solder, and plug in again. `1.8V` should read 1.71 to 1.98 V and `1.1V` about 1.0 to 1.15 V. **If either is higher, unplug at once.**
 
 Until step 5 is done, the firmware must keep the W72's lines low or floating. Otherwise they feed power into a chip that is off.
 
@@ -96,7 +97,7 @@ Every supply pin was compared with the [data sheet](https://www.nxp.com/docs/en/
 
 The wrong voltage could only come from the 3.3 V supply itself, because the other two are made inside the chip. That is why the power bridge starts open.
 
-**Solder the W72 with hot air or a hot plate,** because its pads are underneath. JLCPCB lists it as C49310187 at US$6.92 but had only 3 on 31 December, so its parts list leaves it off.
+**Check the W72's angle in the factory's preview before paying.** JLCPCB publishes no footprint for this chip, so the placement file uses KiCad's angle, which hasn't been checked there. Pin 1 is at the marked corner. Its pads are underneath, so a wrong one needs hot air to fix.
 
 ## Leaving the permanent locks off
 
@@ -131,7 +132,6 @@ Everything else matches [rev A's pin map](../hsm-board-v5a/README.md#pin-map). T
 | 1x4 socket, 2.54 mm, 8.5 mm tall, for the screen | 1 |
 | 1.3 inch I2C screen, 4 pins | 1 |
 | Keystone 3034 holder and CR2032 | 1 each |
-| W72, optional | 1 |
 
 **Check the order of the screen's first two pins.** The board expects ground first. For power first, cut the left bridge and join the right one on both sets of pads beside the screen socket.
 
@@ -143,7 +143,7 @@ Everything else matches [rev A's pin map](../hsm-board-v5a/README.md#pin-map). T
 | KiCad board check, main board | 0 unconnected, 0 spacing errors, circuit and board match. 4 warnings, all printed lines at the USB sockets |
 | KiCad board check, key board | 0 errors, 0 warnings |
 | Keys, in a model of both boards joined | All 20 keys read as their own place, and all 190 pairs read correctly. Three at once can misread |
-| JLCPCB placement preview | Every part it could show sits on its pads the right way round, including the 64 MB flash. The main chip and SE052F can't be shown, so their angles are from rev A |
+| JLCPCB placement preview | Every part it could show sits on its pads the right way round, including the 64 MB flash. The main chip and SE052F can't be shown, so their angles are from rev A. The W72 was added after this preview and hasn't been checked |
 
 **Not checked:** anything on a real board, how both boards fit your case, and whether the W72's own security part runs without the 32 MHz crystal, which is left off as on version 4.
 

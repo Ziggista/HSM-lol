@@ -25,9 +25,9 @@ Line,Designator,Qty per board,Manufacturer part,Package,Fitted by
 24,U6,1,SE052F2HN2/Z019HJ,NXP_SOT917-7_HVQFN20,factory
 25,U7,1,W25Q512JVEIQ,WSON-8-1EP_8x6mm_P1.27mm_EP3.4x4.3mm,factory
 26,U8,1,CH340C,SOIC-16_3.9x9.9mm_P1.27mm,factory
-27,Y1,1,X322516MLB4SI,Crystal_SMD_3225-4Pin_3.2x2.5mm,factory
-28,Y2,1,Q13FC13500004,Crystal_SMD_3215-2Pin_3.2x1.5mm,factory
-29,U10,1,"MCXW727AMFTBT, optional","HVQFN48, pads underneath",by hand
+27,U10,1,MCXW727AMFTBT,NXP_SOT619-17_HVQFN48,factory
+28,Y1,1,X322516MLB4SI,Crystal_SMD_3225-4Pin_3.2x2.5mm,factory
+29,Y2,1,Q13FC13500004,Crystal_SMD_3215-2Pin_3.2x1.5mm,factory
 30,J3,1,"1x4 socket, 2.54 mm, 8.5 mm tall","through hole, top",by hand
 31,J7,1,"1x12 socket, 2.54 mm, 8.5 mm tall","through hole, top",by hand
 32,BT1,1,"Keystone 3034, CR2032 holder","surface tabs, top",by hand
