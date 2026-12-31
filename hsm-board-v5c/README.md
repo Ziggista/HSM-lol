@@ -78,6 +78,22 @@ Do this on one board before plugging in anything else.
 
 Until step 5 is done, the firmware must keep the W72's lines low or floating. Otherwise they feed power into a chip that is off.
 
+## Debugging and loading firmware
+
+Both processors have SWD, the two-wire version of JTAG. It stops, steps, sets breakpoints, reads and writes memory and registers, and loads flash. Full JTAG isn't wired, because the main chip's extra JTAG pins drive the W72 and the lights.
+
+| Chip | Deepest access | Load or read flash |
+| --- | --- | --- |
+| Main chip, STM32U5A5 | SWD on the 5-hole row by BOOT: `3V3 DIO CLK RST GND` | SWD, or hold BOOT and use either USB-C port |
+| W72 | SWD on `W72 DEBUG`. The inside of its security part stays closed | SWD. Bridging `LOADER` starts NXP's own loader instead, untested |
+| 64 MB flash and both backup chips | No debug port. Watch their wires with a logic analyser | Through the main chip, with our firmware or a loader written for this board |
+| SE052F | None, by design. Only its I2C wires can be watched | Can't be read or loaded |
+| CH340C serial chip | None. Its function is fixed | None |
+
+- One 3.3 V probe with loose wires fits both rows, such as the Raspberry Pi Debug Probe. It hasn't been tried with either chip here.
+- Log messages can come out over SWD or the `SERIAL USB` port. The separate trace pin (SWO) isn't connected, because the W72's ready line uses it.
+- This works only while the chips are unlocked. See [the locks](#leaving-the-permanent-locks-off).
+
 The `W72 DEBUG` and main debug pins are on 2.54 mm holes. The main board's lower edge sits behind the keys, so use the `W72 DEBUG` holes before joining the boards, or solder wires to them.
 
 ## W72 wiring, checked against NXP's data sheet
