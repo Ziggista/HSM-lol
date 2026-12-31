@@ -1,6 +1,6 @@
 # "Large" HSM: specification
 
-Version 0.4, 31 December 2026, for board version 5 rev C, code name "Large". **No box has been built, and no firmware has run on a real chip.**
+Version 0.5, 31 December 2026, for board version 5 rev C, code name "Large". **No box has been built, and no firmware has run on a real chip.**
 
 This is what the finished box must do. The [product specification](product-spec.md) covers versions 3 and 4 and the rules shared by all boards, such as signing keys and gates before boards go to friends. Pins, prices and factory files stay in the [rev C README](../hsm-board-v5c/README.md).
 
@@ -238,4 +238,16 @@ The aim is 2 of 3 first, with up to 5 boxes. It stays out of the normal build un
 4. Keys on the 64 MB flash (F8), then the W72 (F10).
 5. Threshold signing.
 
-**Program space is limited.** By adding up, about 180 KB was free before PIN entry, which took about 7.6 KB. Threshold signing's code alone would have left about 9 KB, so it would now leave only 1 or 2 KB. Something has to be made smaller or left out before that is built.
+### Program space
+
+**Threshold signing now fits, with RSA kept.** [PR 24](https://github.com/ziggista/hsm-lol/pull/24) takes the old curves and the second copy of SHA-2 out of the program. Measured on the release build with every module, after the firmware's own signatures:
+
+| | Before | With PR 24 |
+| --- | --- | --- |
+| The program | 643,276 bytes | 551,116 bytes |
+| Free | 192,244 bytes | **284,404 bytes** |
+| Free with one threshold signer's code added | about 10 KB | **102,320 bytes, about 100 KB** |
+
+- **What saved it:** the P-256 and secp256k1 code 51,976 bytes, one SHA-2 version in place of two 29,208, and its compact form 10,976.
+- **Still to come out of the 100 KB:** the commands, screens and share storage for threshold signing. None of them is written.
+- The threshold code was built into the program to measure it, not run on a chip.

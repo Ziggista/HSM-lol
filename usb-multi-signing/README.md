@@ -16,7 +16,7 @@ A thought experiment, 31 December 2026. Nothing was built, bought or changed, an
 | [Threshold ML-DSA prototype](https://github.com/ziggista/hsm-lol/tree/claude/project-thread-up144y/threshold-mldsa) | Runs on a PC. The signers are programs in folders, not boards |
 | Version 3 and 4 boards | Can't do it. One signer needs at least 825 KiB of memory and the chip has 520 KB |
 | Version 5 and "Large" | 2 of 3 fits, and 3 of 5 in its smaller mode. [Tried on an emulated processor only](../rev5-firmware/README.md#threshold-signing) |
-| Commands, share storage and approval on the board | Not written. About 9 KB of program space is left for them by my estimate, now that ML-DSA-87 and ML-KEM are in |
+| Commands, share storage and approval on the board | Not written. About 100 KB of program space is left for them, measured with [PR 24](https://github.com/ziggista/hsm-lol/pull/24) |
 | The method itself | Not peer reviewed, no standard, and pending patents may cover it. Throwaway keys only |
 
 **Two things that are easy to mix up with it:**
@@ -104,7 +104,7 @@ Every board is a separate smart-card reader, and our PKCS#11 driver already give
 | Firmware | PIN entry on the keypad, [now specified](../product/large-spec.md#pin-entry-on-the-box) | Keeping PINs off the hub |
 | PC program | Run the steps with several boards at once, and optionally show the group as one PKCS#11 slot | Threshold signing |
 
-The biggest unknown is space: about 9 KB is little for all the firmware rows. Leaving RSA out would free about 121 KB.
+Space was the biggest unknown when this was written, with about 9 KB left by my estimate. [PR 24](https://github.com/ziggista/hsm-lol/pull/24) leaves [about 100 KB](../product/large-spec.md#program-space), with RSA kept.
 
 ## Recommendation
 
