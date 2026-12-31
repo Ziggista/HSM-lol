@@ -183,11 +183,21 @@ With the key board plugged in, PINs are typed on the box and never cross USB. Th
 
 ## Size, and threshold signing
 
-The slot takes a program of up to 842,752 bytes. The firmware with every module is about 655,000, and both signatures take 7,232. With one threshold ML-DSA signer's code linked in, about 27 KB was left before ML-DSA-87 and ML-KEM came in; now it is about 9 KB (added up, not built). That build has no commands, share storage or prompts for threshold signing yet.
+The slot takes a program of up to 842,752 bytes. The firmware for "Large" with every module is 551,116, and both signatures take 7,232. With one threshold ML-DSA signer's code linked in, 102,320 bytes are left (built and measured on 2026-12-31). That build has no commands, share storage or prompts for threshold signing yet.
+
+What made that room, measured on the build for "Large":
+
+| Change | Saved |
+| --- | --- |
+| P-256 and secp256k1 left out of builds without `deprecated-algorithms` | 51,976 bytes |
+| One version of the `sha2` crate instead of two | 29,208 bytes |
+| Its compact form (`sha2/force-soft-compact`) | 10,976 bytes |
+
+The compact form needs 62 instructions a byte for SHA-256 instead of 49, and 99 instead of 108 for SHA-512, counted in the emulator on 16 KB. It has not been timed on the chip.
 
 ```sh
 export RUSTUP_TOOLCHAIN=stable       # unless 1.99.1 has the thumbv8m target too
-stm32u5/threshold/run.sh size        # links the signer in and compares with the slot
+BOARD=large stm32u5/threshold/run.sh size   # links the signer in and compares with the slot
 OPT=z stm32u5/threshold/run.sh ram   # one signer on an emulated Cortex-M33, in the RAM left free
 ```
 
