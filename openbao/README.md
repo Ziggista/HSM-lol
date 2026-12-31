@@ -11,7 +11,7 @@ A patch for [OpenBao](https://openbao.org) 2.7.4, a certificate authority and se
 
 The patched server also makes ML-DSA-87 the default where OpenBao used ML-DSA-44.
 
-**Tested only with a software test token**, not yet with this project's driver, firmware or a real board.
+**Tested** with a software test token, and with this project's own driver and the version 5 firmware in an emulator (branch `claude/project-thread-15ng4l`, commit 8f8c34c, 2026-12-31). **Not on a real board.** The emulator presses APPROVE by itself, so waiting for a press is untested.
 
 If you don't need OCSP, use OpenBao's own release with the patched plugin. You then keep its web page and signed downloads.
 
@@ -97,7 +97,14 @@ python3 -m venv /tmp/venv && /tmp/venv/bin/pip install cryptography==51.0.1
 BAO=$PWD/bin/bao PLUGIN=$PWD/bin/openbao-plugin-kms-pkcs11 PYTHON=/tmp/venv/bin/python ./test.sh
 ```
 
-About a minute. It runs a CA on an ML-DSA-87 key, checks the certificates, revocation list and OCSP reply with OpenSSL's code, restarts OpenBao to see it unlock, and swaps the ML-KEM key to see it stay locked. `BITS=65` tries ML-DSA-65. `STOCK=1` tries an unpatched server with the patched plugin. `MODULE=…` tries another PKCS#11 driver.
+About a minute. It runs a CA on an ML-DSA-87 key, checks the certificates, revocation list and OCSP reply with OpenSSL's code, restarts OpenBao to see it unlock, and swaps the ML-KEM key to see it stay locked. `BITS=65` tries ML-DSA-65. `STOCK=1` tries an unpatched server with the patched plugin. `MODULE=…` tries another PKCS#11 driver, without the key swap.
+
+With the project's driver, on a board set up with an ML-DSA-87 key `issuing` and an ML-KEM-1024 key `unseal`:
+
+```sh
+PICO2HSM_PROMPT=0 MODULE=/path/to/libpico2hsm_pkcs11.so PIN=… CA_KEY=issuing UNSEAL_KEY=unseal \
+BAO=$PWD/bin/bao PLUGIN=$PWD/bin/openbao-plugin-kms-pkcs11 PYTHON=/tmp/venv/bin/python ./test.sh
+```
 
 `test-token/` is a PKCS#11 driver that keeps its keys in a plain file. **It protects nothing. Use it only for this test.**
 
