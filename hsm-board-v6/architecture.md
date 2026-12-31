@@ -67,6 +67,7 @@ flowchart LR
 | Stream | Yes, in the same tests | **Only data written once.** Writing twice to one place leaks both versions. ST says to lock the area against writing after filling it |
 
 - The [forum thread][freeze] started in March 2026. ST staff replied and asked for a sample project. A sample was described on 5 October. When read on 31 December, the last post was a user asking for news on 3 December.
+- **There is no fix, but the design avoids it.** What was checked, and rules for the firmware: [the freeze](memory-encryption-freeze.md), tracked in [issue 34](https://github.com/ziggista/hsm-lol/issues/34).
 - It isn't in ST's [errata][errata] that I could read (revision 10).
 - The earlier chip comparison said this affected only the second cipher and that AES would avoid it. **That was wrong.**
 
@@ -82,7 +83,7 @@ The [software seal](sealed-pages.md) has been tried on a PC, and works there. I 
 
 **Threshold signing stays off until three more things are solved:** the signer's code has to ask for each page itself, loading and making keys need far more [stack](sealed-pages.md#stack) than the chip has, and the [memory map](#memory-map) is about 20 KB short. The rest of the board doesn't need any of it.
 
-**Remaining weakness:** stream mode hides the program but doesn't stop someone changing single bits. ST says so itself. An attacker with probes on the memory wires of a running board could alter code after the check. Family 5a has no such wires. For this reason, code that decides about PINs, approvals and keys goes inside the chip, as far as it fits. A sealed case helps, but doesn't remove the risk. Hiding the wires in inner layers would help too, but [the drawn board](README.md) has them on the outer layers.
+**Remaining weakness:** stream mode hides the program but doesn't stop someone changing it. ST says so itself. Our firmware is public, so an attacker with probes on the memory wires of a running board could put in [code of their choosing](memory-encryption-freeze.md#what-stream-mode-is-worth) after the check. Family 5a has no such wires. For this reason, code that decides about PINs, approvals and keys goes inside the chip, as far as it fits. A sealed case helps, but doesn't remove the risk. Hiding the wires in inner layers would help too, but [the drawn board](README.md) has them on the outer layers.
 
 ## Memory map
 
@@ -153,9 +154,10 @@ The chip keeps recently used code in a 32 KB cache, so this cost comes only when
 1. ST's ROM starts our loader at `0x08000000`. On a closed chip there is no other way in.
 2. The loader checks the chip's settings, tests its own ML-DSA-87 and SHA-384 code, and starts the random number source.
 3. It starts the 64 MB flash. If a signed update is waiting, it checks and installs it.
-4. It starts the outside memory with a new random key and copies the firmware in: fast code to ITCM, protected code to main memory, the rest outside.
-5. **It checks the copies, not the flash,** so a swap during copying is caught: ML-DSA-87 signature, hash and lowest accepted version, twice, with a random pause.
-6. It locks the program area against writing, raises the lowest accepted version, hides itself, and starts the firmware.
+4. It starts the outside memory, tests it, then turns on stream encryption with a new random key and copies the firmware in: fast code to ITCM, protected code to main memory, the rest outside.
+5. It writes out and empties the data cache, and locks the program area against writing.
+6. **It checks the copies, not the flash,** so a swap during copying is caught: ML-DSA-87 signature, hash and lowest accepted version, twice, with a random pause.
+7. It raises the lowest accepted version, hides itself, and starts the firmware.
 
 Copying 550 KB over plain SPI at 50 MHz takes about 90 ms.
 
@@ -279,7 +281,7 @@ Estimated on 31 December 2026 from the drawn board, using the factories' calcula
 
 ## Tests
 
-**With the board drawn first, these run on our own first boards.** A failure in test 1 then costs a board run, and a failure in tests 3, 4 or 7 costs firmware work. Buying ST's board while ours is being drawn would still give the answers before anything is ordered.
+**With the board drawn first, these run on our own first boards.** A failure in test 1, with its fallback, then costs a board run, and a failure in tests 3, 4 or 7 costs firmware work. Buying ST's board while ours is being drawn would still give the answers before anything is ordered.
 
 **If a test board is bought, use ST's STM32H7S78-DK.** It has the same family of chip and a memory chip already fitted. The cheaper NUCLEO-H7S3L8 (US$53.01, about A$90) has no memory chip, so it can only do tests 3, 4 and 7.
 
@@ -287,7 +289,7 @@ The DK's chip has two fast ports and a faster, 16-line memory. **So its speeds w
 
 | # | Test | Pass | If it fails |
 | --- | --- | --- | --- |
-| 1 | Program runs from stream-encrypted memory for 24 hours while signing | No freeze, no wrong result | **Stop. Family 6 has no safe way to run its program** |
+| 1 | Program runs from stream-encrypted memory for 24 hours while signing | No freeze, no wrong result | Repeat with the chip's encryption off, which [loses little](memory-encryption-freeze.md#what-stream-mode-is-worth). **If that fails too, stop** |
 | 2 | ML-DSA-87 signing speed with code inside, and with all code outside | Normal split at least 2 times faster than family 5a's 160 MHz chip would be | Move more code inside |
 | 3 | Fast code, built for speed | Fits 192 KB | Build RSA for size, or move key making out |
 | 4 | Deepest stack in all commands | Under 112 KB | Give DTCM 192 KB |
@@ -296,14 +298,14 @@ The DK's chip has two fast ports and a faster, 16-line memory. **So its speeds w
 | 7 | New loader | Under 48 KB, starts in under 2 s | Shrink it |
 | 8 | Closed and back to Open with the password, on a spare chip | Works twice | Stay in Open, test keys only |
 
-**Test 1 decides whether family 6 works at all.** Test 6 decides only threshold signing, and test 5 no longer decides anything. Do test 8 last, because a mistake can lock the board's chip for good.
+**Test 1, with its fallback, decides whether family 6 works at all.** Test 6 decides only threshold signing, and test 5 no longer decides anything. Do test 8 last, because a mistake can lock the board's chip for good.
 
 ## Risks
 
 | Risk | Size | Answer |
 | --- | --- | --- |
 | Threshold signing doesn't fit the chip | High today: stack, and about 20 KB of memory | Cut the stack first, on a PC. The board works without it |
-| Block encryption freezes the chip | **Certain today** | Split by use, software seal, tests 1 and 6 |
+| Block encryption freezes the chip | **Certain in that mode** | [Never switch it on](memory-encryption-freeze.md). Split by use, software seal, tests 1 and 6 |
 | Program changed over the memory wires | Needs probes and a running board | Critical code inside, wires inside the board, sealed case |
 | Old copies of the flash put back | High without a fix | Counters in the SE052F |
 | Firmware port is large | Certain | New loader, storage, clocks, USB and memory code. The Rust chip library already covers this chip family |
