@@ -174,8 +174,9 @@ function draw(said) {
 
 const saver = window.claude?.use ? window.claude.use('downloads') : Promise.resolve(null);
 async function save(name, blob) {
-  const d = await Promise.race([saver, new Promise(r => setTimeout(r, 4000, null))]);
+  const d = await Promise.race([saver, new Promise(r => setTimeout(r, 10000, null))]);
   if (d) return d.save({filename: name, data: blob});
+  if (window.claude?.use) throw new Error('this view can’t save files; open the page in a browser');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = name;
   document.body.append(a); a.click(); a.remove();
