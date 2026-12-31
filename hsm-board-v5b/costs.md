@@ -1,6 +1,6 @@
 # "Large" rev B: what a box costs
 
-**Prices only. Rev B isn't drawn yet and nothing has been ordered.** All figures are for 5 boxes, include GST and spares, and leave out cases. US$1 is taken as A$1.54.
+**Prices only. Nothing has been ordered.** This is the comparison made before rev B was drawn. The one-board version has since been [drawn, routed and priced](README.md#price) at about A$176 a box with soldered mechanical keys, against A$178 worked out here. All figures are for 5 boxes, include GST and spares, and leave out cases. US$1 is taken as A$1.54.
 
 Rev B is [rev A](../hsm-board-v5a/README.md) with three changes: a second USB-C port in place of the RJ45 console, one daughter board slot in place of two, and a smaller board. Rev A stays as it is, so it is easy to go back.
 
@@ -16,7 +16,7 @@ Rev B is [rev A](../hsm-board-v5a/README.md) with three changes: a second USB-C 
 
 **100 × 100 mm is the line that matters.** A 4-layer board up to that size is US$25.70 for 5 with a gold finish. At 100 × 116 mm it is US$50.10. Shrinking the main board alone saves 30 US cents.
 
-To fit in 100 × 100 mm, the screen has to hang about 10 mm past the top edge. That still has to be proven in a layout.
+To fit in 100 × 100 mm, the screen has to hang about 10 mm past the top edge. The layout has since shown that it fits, hanging about 8 mm past the edge.
 
 ## One board or two
 

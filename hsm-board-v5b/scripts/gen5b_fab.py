@@ -8,7 +8,7 @@ for f in kids(b,'footprint'):
     r={p[1]:p[2] for p in kids(f,'property')}['Reference']; J[r]=len([p for p in kids(f,'pad') if p[1]])
 key=lambda r:(re.sub(r'\d','',r),int(re.sub(r'\D','',r)))
 fit=sorted((r for r in P if P[r][9]),key=key); assert set(fit)==set(pos),set(fit)^set(pos)
-JR={**{u:270 for u in('U1','U2','U3','U4','U5','U6','U7','U8','U11','D4')},**{u:180 for u in('U9','D5','D6','D7')}}; JO={'J1':(1.57,0),'J4':(-1.57,0)}
+JR={**{u:270 for u in('U1','U2','U3','U4','U5','U6','U8','U11','D4')},**{u:180 for u in('U9','D5','D6','D7')}}; JO={'J1':(1.57,0),'J4':(-1.57,0)}
 if __name__=='__main__':
     g={}
     for r in fit: g.setdefault((P[r][4],P[r][3],P[r][2].split(':')[1]),[]).append(r)
