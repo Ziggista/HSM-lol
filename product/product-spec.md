@@ -2,6 +2,8 @@
 
 Version 0.2, 30 December 2026 (evening). This is the target the board, firmware and paperwork are built to. It follows the [design review](../review/hsm-design-review.md). **No board has been built or bought, and no firmware has run on a real chip.**
 
+**Board version 5 "Large" has its own [specification](large-spec.md).** This page covers versions 3 and 4 and the rules shared by all boards.
+
 ## Where things stand
 
 | Part | Status | Details kept in |

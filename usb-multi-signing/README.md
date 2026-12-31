@@ -101,7 +101,7 @@ Every board is a separate smart-card reader, and our PKCS#11 driver already give
 | Firmware | Commands to make a group key and to sign, with long messages sent in pieces | Threshold signing |
 | Firmware | Store the share, count every signing session in storage before answering, and wipe a half-done one on unplug or reset | Threshold signing |
 | Firmware | Show the signer set and what is being signed on the screen, then wait for `APPROVE` | Threshold signing |
-| Firmware | PIN entry on the keypad | Keeping PINs off the hub |
+| Firmware | PIN entry on the keypad, [now specified](../product/large-spec.md#pin-entry-on-the-box) | Keeping PINs off the hub |
 | PC program | Run the steps with several boards at once, and optionally show the group as one PKCS#11 slot | Threshold signing |
 
 The biggest unknown is space: about 9 KB is little for all the firmware rows. Leaving RSA out would free about 121 KB.
