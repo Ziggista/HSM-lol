@@ -53,8 +53,8 @@ pub(crate) fn meta_algo_to_ec_key_type(algo: u8) -> Option<pico2hsm_core::key::K
 /// SHA-224, SHA-256, SHA-384, SHA-512 by the low nibble).
 fn card_hash(low_nibble: u8, data: &[u8], out: &mut [u8; 64]) -> Option<usize> {
     let n = match low_nibble {
-        // No SHA-1 signatures in approved mode.
-        1 if cfg!(feature = "approved-mode") => return None,
+        // SHA-1 is disallowed for signatures and SHA-224 deprecated.
+        1 | 2 if !crate::crypto::DEPRECATED => return None,
         1 => {
             out[..20].copy_from_slice(&crate::crypto::symmetric::sha1(data));
             20
@@ -190,14 +190,14 @@ pub(crate) fn compute_signature(
     ApduResponse::ok(&sig)
 }
 
-/// Whether approved mode signs this host-padded block (algorithm `20`):
-/// PKCS#1 v1.5 with SHA-224 or longer, or PSS (trailer `BC`; the hash can't
+/// Whether this build signs this host-padded block (algorithm `20`):
+/// PKCS#1 v1.5 with SHA-256 or longer, or PSS (trailer `BC`; the hash can't
 /// be told from the block).
 #[cfg(feature = "rsa")]
 fn approved_padding(block: &[u8]) -> bool {
     /// DigestInfo's SHA-2 OID up to its last byte.
     const SHA2: &[u8] = &[0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02];
-    if !cfg!(feature = "approved-mode") || (block.len() >= 256 && block.ends_with(&[0xBC])) {
+    if crate::crypto::DEPRECATED || (block.len() >= 256 && block.ends_with(&[0xBC])) {
         return true;
     }
     let Some(rest) = block.strip_prefix(&[0x00, 0x01]) else {
@@ -210,7 +210,7 @@ fn approved_padding(block: &[u8]) -> bool {
     let Some([1..=6, 0x05, 0x00, 0x04, n, hash @ ..]) = info.strip_prefix(SHA2) else {
         return false;
     };
-    pad >= 8 && *n >= 28 && hash.len() == usize::from(*n)
+    pad >= 8 && *n >= 32 && hash.len() == usize::from(*n)
 }
 
 /// RSA signature (`20`, `31`–`35`, `40`).
@@ -318,7 +318,7 @@ fn rsa_sign(
     }
 }
 
-#[cfg(all(test, feature = "approved-mode", feature = "rsa"))]
+#[cfg(all(test, not(feature = "deprecated-algorithms"), feature = "rsa"))]
 mod approved_tests {
     #[test]
     fn only_approved_hashes_are_signed() {
@@ -343,13 +343,9 @@ mod approved_tests {
         assert!(!super::approved_padding(&block(&sha256, 31)));
         assert!(!super::approved_padding(&block(&sha1, 20)));
         assert!(!super::approved_padding(&[0x42; 256]), "no padding");
-        assert!(super::card_hash(1, b"x", &mut [0; 64]).is_none());
-        assert!(crate::crypto::asymmetric::ecdsa_sign(
-            pico2hsm_core::key::KeyType::EcPrivateP256,
-            &[1; 32],
-            &[2; 20],
-            &mut crate::protocol::sc_hsm::FwRng
-        )
-        .is_err());
+        for refused in [1, 2] {
+            assert!(super::card_hash(refused, b"x", &mut [0; 64]).is_none());
+        }
+        assert!(super::card_hash(3, b"x", &mut [0; 64]).is_some());
     }
 }

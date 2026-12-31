@@ -226,6 +226,10 @@ fn rsa_algo_from_template(template: &[u8]) -> Option<u8> {
 
 /// Map SC-HSM AlgorithmId byte to the `pico2hsm_core` KeyType.
 fn algo_to_key_type(algo: u8) -> Option<CoreKeyType> {
+    key_type_of(algo).filter(|t| crate::crypto::asymmetric::curve_in_use(*t))
+}
+
+fn key_type_of(algo: u8) -> Option<CoreKeyType> {
     match algo {
         0x13 | 0x23 => Some(CoreKeyType::EcPrivateP256), // ECDSA/ECDH P-256
         0x15 | 0x25 => Some(CoreKeyType::EcPrivateP384), // ECDSA/ECDH P-384

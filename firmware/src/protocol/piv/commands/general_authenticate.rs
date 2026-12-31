@@ -2,7 +2,7 @@
 //!
 //! Handles:
 //! - Asymmetric sign/decrypt with slots 9A, 9C, 9D, 9E
-//! - 3DES mutual authentication with management key (slot 9B)
+//! - Mutual authentication with the management key (slot 9B)
 //! - Random challenge generation
 
 use pico2hsm_core::{
@@ -17,19 +17,15 @@ use crate::protocol::sc_hsm::FwRng;
 pub const INS_GENERAL_AUTHENTICATE: u8 = 0x87;
 
 /// PIV algorithm IDs.
-/// The management key's: triple DES, or AES-192 (Yubico's 5.7 default) in
-/// approved mode.  Both take 24 bytes.
-pub const ALG_MGMT: u8 = if cfg!(feature = "approved-mode") {
-    0x0A
-} else {
+/// The management key's: AES-192 (Yubico's 5.7 default), or triple DES with
+/// `deprecated-algorithms`.  Both take 24 bytes.
+pub const ALG_MGMT: u8 = if crate::crypto::DEPRECATED {
     0x03
+} else {
+    0x0A
 };
 /// Its block size.
-pub const MGMT_BLOCK: usize = if cfg!(feature = "approved-mode") {
-    16
-} else {
-    8
-};
+pub const MGMT_BLOCK: usize = if crate::crypto::DEPRECATED { 8 } else { 16 };
 const ALG_ECC_P256: u8 = 0x11;
 const ALG_ECC_P384: u8 = 0x14;
 
@@ -364,25 +360,25 @@ fn parse_dat_tags(data: &[u8]) -> DatTags<'_> {
 }
 
 // ---------------------------------------------------------------------------
-// 3DES helpers
+// Management key
 // ---------------------------------------------------------------------------
 
 /// One block under the management key.
 fn mgmt_encrypt(key: &[u8; 24], block: &[u8]) -> Option<[u8; MGMT_BLOCK]> {
     let mut out = [0u8; MGMT_BLOCK];
-    #[cfg(feature = "approved-mode")]
+    #[cfg(not(feature = "deprecated-algorithms"))]
     {
         use cipher::{BlockEncrypt, KeyInit};
         out.copy_from_slice(block);
         aes::Aes192::new(key.into()).encrypt_block((&mut out).into());
     }
-    #[cfg(not(feature = "approved-mode"))]
+    #[cfg(feature = "deprecated-algorithms")]
     out.copy_from_slice(&tdes_encrypt_ecb(key, block)?);
     Some(out)
 }
 
 /// Encrypt an 8-byte block with 3DES-ECB (three-key, 24-byte key).
-#[cfg(feature = "applet-piv")]
+#[cfg(feature = "deprecated-algorithms")]
 fn tdes_encrypt_ecb(key: &[u8; 24], block: &[u8]) -> Option<[u8; 8]> {
     use cipher::BlockEncrypt;
     use cipher::KeyInit;
@@ -398,12 +394,6 @@ fn tdes_encrypt_ecb(key: &[u8; 24], block: &[u8]) -> Option<[u8; 8]> {
     let block_ref = cipher::Block::<TdesEde3>::from_mut_slice(&mut output);
     cipher.encrypt_block(block_ref);
     Some(output)
-}
-
-/// Stub for non-PIV builds.
-#[cfg(not(feature = "applet-piv"))]
-fn tdes_encrypt_ecb(_key: &[u8; 24], _block: &[u8]) -> Option<[u8; 8]> {
-    None
 }
 
 // ---------------------------------------------------------------------------

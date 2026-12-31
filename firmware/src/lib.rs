@@ -43,8 +43,8 @@ pub mod presence;
     not(all(feature = "rp2354a_raid", feature = "insecure-dev-keystore"))
 ))]
 compile_error!("bench-log is only for rp2354a_raid with insecure-dev-keystore");
-#[cfg(all(feature = "approved-mode", feature = "applet-openpgp-curve25519"))]
-compile_error!("approved-mode excludes applet-openpgp-curve25519: use applet-openpgp");
+#[cfg(all(feature = "approved-mode", feature = "deprecated-algorithms"))]
+compile_error!("approved-mode excludes deprecated-algorithms and applet-openpgp-curve25519");
 pub mod port;
 pub mod protocol;
 /// RSA key pool: idle-time pre-generation, rotation and issue (`rsa`).

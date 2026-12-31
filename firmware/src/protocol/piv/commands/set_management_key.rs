@@ -1,6 +1,6 @@
 //! SET MANAGEMENT KEY (INS = 0xFF) for PIV — Yubico extension.
 //!
-//! `00 FF FF FF 1B 03 9B 18 <24-byte 3DES key>` (P2=0xFE "touch required"
+//! `00 FF FF FF 1B 03 9B 18 <24-byte key>` (P2=0xFE "touch required"
 //! is accepted and treated the same).  This is the command `ykman piv
 //! access change-management-key` and `yubico-piv-tool -a set-mgm-key` send.
 //!
@@ -24,7 +24,7 @@ pub fn handle(state: &mut PivState, cmd: &ApduCommand<'_>) -> ApduResponse {
     if !state.mgmt_key_authenticated {
         return ApduResponse::err(SW_SECURITY_STATUS);
     }
-    // Algorithm (03 = 3DES; 0A = AES-192 in approved mode) || 9B (key reference) || 18 (length 24) || key
+    // Algorithm (0A = AES-192; 03 = 3DES with `deprecated-algorithms`) || 9B (key reference) || 18 (length 24) || key
     let key = match cmd.data {
         [super::general_authenticate::ALG_MGMT, 0x9B, 0x18, key @ ..] if key.len() == 24 => key,
         _ => return ApduResponse::err(SW_WRONG_DATA),

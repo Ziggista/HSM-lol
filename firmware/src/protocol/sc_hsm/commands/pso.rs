@@ -374,7 +374,7 @@ mod tests {
     /// Create a state+store with an EC key for PSO tests.
     fn make_ec_state_and_store(key_proto_ref: u8, algo: u8) -> (ScHsmState, TestStore) {
         let mut rng = CounterRng(algo as u64);
-        let kp = generate_ec_keypair(CoreKeyType::EcPrivateP256, &mut rng).expect("P-256 keygen");
+        let kp = generate_ec_keypair(CoreKeyType::EcPrivateP384, &mut rng).expect("P-384 keygen");
 
         let full_key_id = pico2hsm_core::key::KeyId::sc_hsm(0, key_proto_ref).0;
 
@@ -386,7 +386,7 @@ mod tests {
         let meta = KeyMeta {
             key_id: full_key_id,
             key_type: 0,
-            algo: 0x13,
+            algo: 0x15,
             key_flags: 0,
         };
         state.key_index.push(meta).unwrap();
@@ -395,7 +395,7 @@ mod tests {
             KmType::Ec,
             full_key_id,
             AppletId::ScHsm,
-            AlgorithmId::EcdsaP256,
+            AlgorithmId::EcdsaP384,
         );
         let _ = key_obj.private_key.extend_from_slice(&kp.private_key);
         let _ = key_obj.public_key.extend_from_slice(&kp.public_key);
@@ -452,8 +452,8 @@ mod tests {
     }
 
     #[test]
-    fn test_pso_cds_p256_ecdsa() {
-        let (mut state, mut store) = make_ec_state_and_store(0x01, 0x13);
+    fn test_pso_cds_p384_ecdsa() {
+        let (mut state, mut store) = make_ec_state_and_store(0x01, 0x15);
 
         let hash = [0xAAu8; 32];
         let mut buf: heapless::Vec<u8, 512> = heapless::Vec::new();
@@ -464,7 +464,7 @@ mod tests {
     }
 
     #[test]
-    fn test_pso_cds_p256_card_hash() {
+    fn test_pso_cds_p384_card_hash() {
         let (mut state, mut store) = make_ec_state_and_store(0x01, 0x73);
 
         let message = b"hello pico2hsm test message";
@@ -476,12 +476,12 @@ mod tests {
     }
 
     #[test]
-    fn test_pso_decipher_ecdh_p256() {
+    fn test_pso_decipher_ecdh_p384() {
         let mut rng = CounterRng(3);
 
         let alice =
-            generate_ec_keypair(CoreKeyType::EcPrivateP256, &mut rng).expect("Alice keygen");
-        let bob = generate_ec_keypair(CoreKeyType::EcPrivateP256, &mut rng).expect("Bob keygen");
+            generate_ec_keypair(CoreKeyType::EcPrivateP384, &mut rng).expect("Alice keygen");
+        let bob = generate_ec_keypair(CoreKeyType::EcPrivateP384, &mut rng).expect("Bob keygen");
 
         let full_key_id = pico2hsm_core::key::KeyId::sc_hsm(0, 0x01).0;
 
@@ -490,11 +490,11 @@ mod tests {
         state.current_key_id = Some(0x01);
         state.current_algo = Some(0x80);
 
-        // Use algo 0x13 (P-256 keygen algo) in metadata so meta_algo_to_ec_key_type works
+        // Use algo 0x15 (P-384 keygen algo) in metadata so meta_algo_to_ec_key_type works
         let meta = KeyMeta {
             key_id: full_key_id,
             key_type: 0,
-            algo: 0x13,
+            algo: 0x15,
             key_flags: 0,
         };
         state.key_index.push(meta).unwrap();
@@ -503,7 +503,7 @@ mod tests {
             KmType::Ec,
             full_key_id,
             AppletId::ScHsm,
-            AlgorithmId::EcdsaP256,
+            AlgorithmId::EcdsaP384,
         );
         let _ = key_obj.private_key.extend_from_slice(&alice.private_key);
         let _ = key_obj.public_key.extend_from_slice(&alice.public_key);
@@ -511,7 +511,7 @@ mod tests {
 
         let peer_pub = bob.public_key.clone();
         assert_eq!(peer_pub[0], 0x04);
-        assert_eq!(peer_pub.len(), 65);
+        assert_eq!(peer_pub.len(), 97);
 
         let mut buf: heapless::Vec<u8, 512> = heapless::Vec::new();
         let cmd = make_cmd_with_data(&mut buf, 0x80, 0x86, &peer_pub);
@@ -527,7 +527,7 @@ mod tests {
         let mut store = TestStore::empty();
         state.pin_verified = true;
         state.current_key_id = Some(0x01);
-        state.current_algo = Some(0x13);
+        state.current_algo = Some(0x15);
 
         let data = [0x01u8; 4];
         let mut buf: heapless::Vec<u8, 512> = heapless::Vec::new();

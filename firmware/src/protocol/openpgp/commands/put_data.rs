@@ -448,7 +448,7 @@ fn role_allows(role: Role, attrs: &[u8]) -> bool {
         [rest @ .., 0x00 | 0xFF] if rest == ED25519 || rest == X25519 => rest,
         o => o,
     };
-    let nist = [P256, P384, P521].contains(&oid);
+    let nist = [P384, P521].contains(&oid) || (crate::crypto::DEPRECATED && oid == P256);
     let curve25519 = cfg!(feature = "applet-openpgp-curve25519");
     match (role, algo) {
         (Role::Sig | Role::Aut, 0x13) => nist,

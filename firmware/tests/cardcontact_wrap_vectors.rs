@@ -11,7 +11,8 @@
 //!   (minimal-length integers, RSA as type 5, P-521 key size 528).
 //!
 //! Every blob must UNWRAP to the listed key.  Cases marked `exact 1` must
-//! also come out of WRAP byte for byte, given the same 8-byte random prefix.
+//! also come out of WRAP byte for byte, given the same 8-byte random prefix
+//! (only with `deprecated-algorithms`: WRAP uses AES key wrap otherwise).
 
 use pico2hsm_core::key::AppletId;
 use pico2hsm_firmware::security::dkek::{DkekError, DkekImportResult, DkekManager};
@@ -232,6 +233,7 @@ fn picohsm_blobs_unwrap() {
     }
 }
 
+#[cfg(feature = "deprecated-algorithms")]
 #[test]
 fn wrap_matches_the_reference_byte_for_byte() {
     let (g, cases) = parse(CARDCONTACT);

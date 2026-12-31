@@ -2,16 +2,16 @@
 //! Lamport counter numbering changes, object IDs following creation and
 //! deletion, and the domain appearing when the DKEK is completed.
 
-use super::policy_tests::BlobStore;
+#![cfg_attr(
+    not(feature = "deprecated-algorithms"),
+    allow(dead_code, unused_imports)
+)]
+
+use super::policy_tests::{BlobStore, P384_ORDER};
 use super::*;
 use crate::domain::{key::DomainKey, member, object_id, records};
 use crate::security::key_management::{AlgorithmId, KeyObject, KeyType as KmKeyType};
 use crate::storage::KeyStore as _;
-
-const P256_ORDER: [u8; 32] = [
-    0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
-    0xBC, 0xE6, 0xFA, 0xAD, 0xA7, 0x17, 0x9E, 0x84, 0xF3, 0xB9, 0xCA, 0xC2, 0xFC, 0x63, 0x25, 0x51,
-];
 
 fn apdu(cla: u8, ins: u8, p1: u8, p2: u8, data: &[u8]) -> heapless::Vec<u8, 300> {
     let mut v = heapless::Vec::new();
@@ -40,11 +40,11 @@ fn logged_in() -> ScHsm {
     hsm
 }
 
-fn gen_p256(hsm: &mut ScHsm, store: &mut BlobStore, key_ref: u8) -> u16 {
+fn gen_ec(hsm: &mut ScHsm, store: &mut BlobStore, key_ref: u8) -> u16 {
     let mut d: heapless::Vec<u8, 64> = heapless::Vec::new();
-    d.extend_from_slice(&[0x5F, 0x29, 0x01, 0x00, 0x7F, 0x49, 0x22, 0x85, 0x20])
+    d.extend_from_slice(&[0x5F, 0x29, 0x01, 0x00, 0x7F, 0x49, 0x32, 0x85, 0x30])
         .unwrap();
-    d.extend_from_slice(&P256_ORDER).unwrap();
+    d.extend_from_slice(&P384_ORDER).unwrap();
     run(hsm, store, &apdu(0x00, 0x46, key_ref, 0x00, &d)).0
 }
 
@@ -80,14 +80,14 @@ fn lamport_numbers_each_change_and_ids_follow_the_objects() {
     assert_eq!(lamport(&mut store), 0);
 
     // Asymmetric key: numbered, intrinsic ID, no sidecar.
-    assert_eq!(gen_p256(&mut hsm, &mut store, 1), SW_OK);
+    assert_eq!(gen_ec(&mut hsm, &mut store, 1), SW_OK);
     assert_eq!(lamport(&mut store), 1);
     let k1 = KeyId::sc_hsm(0, 1);
     assert!(store.load(records::sidecar(k1)).is_none());
     let obj = store.load(k1).unwrap();
     assert_eq!(
         object_id::intrinsic(&obj).unwrap().bytes,
-        crate::crypto::symmetric::sha1(&obj.public_key[1..33])
+        crate::crypto::symmetric::sha1(&obj.public_key[1..49])
     );
 
     // Symmetric key: numbered, random 16-byte ID in its sidecar.
@@ -128,7 +128,7 @@ fn lamport_numbers_each_change_and_ids_follow_the_objects() {
 fn unauthenticated_commands_spend_no_counter() {
     let (mut hsm, mut store) = (ScHsm::new(), BlobStore::new());
     hsm.state.initialized = true;
-    assert_ne!(gen_p256(&mut hsm, &mut store, 1), SW_OK);
+    assert_ne!(gen_ec(&mut hsm, &mut store, 1), SW_OK);
     assert_ne!(delete(&mut hsm, &mut store, 0xCC01), SW_OK);
     assert_eq!(lamport(&mut store), 0);
 }
@@ -137,7 +137,7 @@ fn unauthenticated_commands_spend_no_counter() {
 fn counter_that_cannot_be_written_refuses_the_change() {
     let (mut hsm, mut store) = (logged_in(), BlobStore::new());
     store.counters.fail_lamport = true;
-    assert_eq!(gen_p256(&mut hsm, &mut store, 1), SW_MEMORY_FAILURE);
+    assert_eq!(gen_ec(&mut hsm, &mut store, 1), SW_MEMORY_FAILURE);
     assert!(store.blobs.is_empty(), "nothing changed");
     assert!(hsm.state.key_index.is_empty());
 }
@@ -146,10 +146,10 @@ fn counter_that_cannot_be_written_refuses_the_change() {
 fn counter_never_goes_down_and_absorbs_seen_versions() {
     let (mut hsm, mut store) = (logged_in(), BlobStore::new());
     hsm.state.lamport_seen = 40;
-    assert_eq!(gen_p256(&mut hsm, &mut store, 1), SW_OK);
+    assert_eq!(gen_ec(&mut hsm, &mut store, 1), SW_OK);
     assert_eq!(lamport(&mut store), 41, "max(counter, seen) + 1");
     hsm.state.lamport_seen = 3;
-    assert_eq!(gen_p256(&mut hsm, &mut store, 2), SW_OK);
+    assert_eq!(gen_ec(&mut hsm, &mut store, 2), SW_OK);
     assert_eq!(lamport(&mut store), 42);
 }
 
@@ -181,6 +181,7 @@ fn import_shares(hsm: &mut ScHsm, store: &mut BlobStore, shares: &[[u8; 32]]) ->
     last
 }
 
+#[cfg(feature = "deprecated-algorithms")]
 #[test]
 fn completing_the_dkek_forms_the_domain_and_self_certifies() {
     let (mut hsm, mut store) = (logged_in(), BlobStore::new());
@@ -208,6 +209,7 @@ fn completing_the_dkek_forms_the_domain_and_self_certifies() {
     assert_eq!(lamport(&mut store), 1);
 }
 
+#[cfg(feature = "deprecated-algorithms")]
 #[test]
 fn two_devices_from_the_same_shares_share_the_domain_not_the_identity() {
     let shares = [[0x21; 32], [0x43; 32], [0x65; 32]];
@@ -223,6 +225,7 @@ fn two_devices_from_the_same_shares_share_the_domain_not_the_identity() {
     assert_ne!(ids[0].1, ids[1].1, "distinct member IDs, no serial clash");
 }
 
+#[cfg(feature = "deprecated-algorithms")]
 #[test]
 fn a_dkek_from_before_the_upgrade_self_certifies_at_boot() {
     let mut store = BlobStore::new();
@@ -253,6 +256,7 @@ fn a_dkek_from_before_the_upgrade_self_certifies_at_boot() {
     );
 }
 
+#[cfg(feature = "deprecated-algorithms")]
 #[test]
 fn initialize_wipes_the_domain_but_not_the_counter() {
     let (mut hsm, mut store) = (logged_in(), BlobStore::new());
@@ -293,9 +297,9 @@ fn read_prkd(
 #[test]
 fn synthesised_prkd_carries_the_intrinsic_ckaid() {
     let (mut hsm, mut store) = (logged_in(), BlobStore::new());
-    assert_eq!(gen_p256(&mut hsm, &mut store, 3), SW_OK);
+    assert_eq!(gen_ec(&mut hsm, &mut store, 3), SW_OK);
     let obj = store.load(KeyId::sc_hsm(0, 3)).unwrap();
-    let want = crate::crypto::symmetric::sha1(&obj.public_key[1..33]);
+    let want = crate::crypto::symmetric::sha1(&obj.public_key[1..49]);
     let (sw, prkd) = read_prkd(&mut hsm, &mut store, 3);
     assert_eq!(sw, SW_OK);
     let mut id_tlv = [0u8; 22];
@@ -451,6 +455,7 @@ fn rev_with_cert(rev: &[u8], cert: &MemberCert) -> std::vec::Vec<u8> {
     v
 }
 
+#[cfg(feature = "deprecated-algorithms")]
 #[test]
 fn issue_needs_the_so_pin_and_the_peer_the_exchange_just_served() {
     let (mut a, mut b) = (Dev::from_shares(), Dev::new());
@@ -490,6 +495,7 @@ fn issue_needs_the_so_pin_and_the_peer_the_exchange_just_served() {
     assert_eq!(issue(&mut a, &b.pubk).0, SW_CONDITIONS_NOT_SATISFIED);
 }
 
+#[cfg(feature = "deprecated-algorithms")]
 #[test]
 fn issue_against_a_pinned_peer_spends_the_pin() {
     // §5.3: C formed from the same shares; A certifies it after pinning it.
@@ -505,6 +511,7 @@ fn issue_against_a_pinned_peer_spends_the_pin() {
     assert_eq!(held.sponsor_id, a.id());
 }
 
+#[cfg(feature = "deprecated-algorithms")]
 #[test]
 fn only_a_member_that_may_sponsor_issues_or_revokes() {
     let (mut a, mut b) = (Dev::from_shares(), Dev::new());
@@ -538,6 +545,7 @@ fn only_a_member_that_may_sponsor_issues_or_revokes() {
     assert_eq!(a.x(0x46, &bid).0, SW_SECURITY_STATUS);
 }
 
+#[cfg(feature = "deprecated-algorithms")]
 #[test]
 fn import_checks_domain_signature_and_duplicates() {
     let (mut a, mut c) = (Dev::from_shares(), Dev::from_shares());
@@ -583,6 +591,7 @@ fn import_checks_domain_signature_and_duplicates() {
     assert!(a.hsm.state.lamport_seen >= 50);
 }
 
+#[cfg(feature = "deprecated-algorithms")]
 #[test]
 fn revoke_marks_the_member_and_the_revocation_travels() {
     let (mut a, mut b, mut c) = (Dev::from_shares(), Dev::new(), Dev::from_shares());
@@ -660,6 +669,7 @@ fn revoke_marks_the_member_and_the_revocation_travels() {
     assert_eq!(c.x(0x4A, &foreign.encode()).0, SW_WRONG_DATA);
 }
 
+#[cfg(feature = "deprecated-algorithms")]
 #[test]
 fn certificates_from_a_revoked_sponsor_after_its_revocation_are_refused() {
     let mut a = Dev::from_shares();
@@ -678,6 +688,7 @@ fn certificates_from_a_revoked_sponsor_after_its_revocation_are_refused() {
     );
 }
 
+#[cfg(feature = "deprecated-algorithms")]
 #[test]
 fn a_full_list_refuses_new_members_with_6a84() {
     let mut a = Dev::from_shares();
@@ -719,6 +730,7 @@ fn a_full_list_refuses_new_members_with_6a84() {
     assert_eq!(a.xp(0x47, 0, &[0x03]).0, SW_WRONG_DATA);
 }
 
+#[cfg(feature = "deprecated-algorithms")]
 #[test]
 fn issue_and_revoke_fail_closed_when_flash_cannot_be_written() {
     let (mut a, mut b) = (Dev::from_shares(), Dev::new());
@@ -741,6 +753,7 @@ fn issue_and_revoke_fail_closed_when_flash_cannot_be_written() {
     assert_eq!(a.entry(&bid).unwrap().status(), member::STATUS_ACTIVE);
 }
 
+#[cfg(feature = "deprecated-algorithms")]
 #[test]
 fn the_list_and_revocations_survive_a_reload_but_the_binding_does_not() {
     let (mut a, mut b) = (Dev::from_shares(), Dev::new());
@@ -767,6 +780,7 @@ fn the_list_and_revocations_survive_a_reload_but_the_binding_does_not() {
     assert_eq!(issue(&mut a, &c.pubk).0, SW_CONDITIONS_NOT_SATISFIED);
 }
 
+#[cfg(feature = "deprecated-algorithms")]
 #[test]
 fn a_member_enrolled_through_b_is_accepted_by_a() {
     // A forms the domain, enrolls B; B enrolls C.  A never saw C's
@@ -803,6 +817,7 @@ fn a_member_enrolled_through_b_is_accepted_by_a() {
 // Security review of P2 (regressions)
 // ---------------------------------------------------------------------------
 
+#[cfg(feature = "deprecated-algorithms")]
 #[test]
 fn the_exchanged_peer_binding_ends_with_a_new_pin_or_a_new_exchange() {
     // A new pin (a new enrollment) ends it.
@@ -820,6 +835,7 @@ fn the_exchanged_peer_binding_ends_with_a_new_pin_or_a_new_exchange() {
     assert_eq!(issue(&mut a, &b.pubk).0, SW_CONDITIONS_NOT_SATISFIED);
 }
 
+#[cfg(feature = "deprecated-algorithms")]
 #[test]
 fn imports_enforce_the_issuers_authority_where_it_is_known() {
     let (mut a, mut b) = (Dev::from_shares(), Dev::new());
@@ -867,6 +883,7 @@ fn imports_enforce_the_issuers_authority_where_it_is_known() {
     assert_eq!(a.entry(&bid).unwrap().status(), member::STATUS_ACTIVE);
 }
 
+#[cfg(feature = "deprecated-algorithms")]
 #[test]
 fn imports_cannot_push_the_lamport_counter_to_its_end() {
     let mut a = Dev::from_shares();
@@ -889,11 +906,12 @@ fn imports_cannot_push_the_lamport_counter_to_its_end() {
     // The ceiling itself is accepted, and numbered changes keep working.
     let c = MemberCert::issue(a.domain(), &p, &pid, member::LAMPORT_CEILING, 1).unwrap();
     assert_eq!(a.x(0x49, &c.encode()).0, SW_OK);
-    assert_eq!(gen_p256(&mut a.hsm, &mut a.store, 1), SW_OK);
+    assert_eq!(gen_ec(&mut a.hsm, &mut a.store, 1), SW_OK);
     assert_eq!(a.lamport(), member::LAMPORT_CEILING + 1);
     assert_eq!(a.x(0x46, &pid).0, SW_OK, "revoke numbers above it");
 }
 
+#[cfg(feature = "deprecated-algorithms")]
 #[test]
 fn duplicate_and_outranked_imports_cost_no_flash_write() {
     let (mut a, c) = (Dev::from_shares(), Dev::from_shares());
@@ -936,10 +954,10 @@ fn key_ref_zero_is_the_device_key() {
     };
     assert_eq!(list(&mut hsm, &mut store), [[0xCC, 0x00]]);
 
-    assert_eq!(gen_p256(&mut hsm, &mut store, 0x00), SW_INCORRECT_P1P2);
+    assert_eq!(gen_ec(&mut hsm, &mut store, 0x00), SW_INCORRECT_P1P2);
     assert!(hsm.state.key_index.is_empty());
 
-    assert_eq!(gen_p256(&mut hsm, &mut store, 0xFF), SW_OK);
+    assert_eq!(gen_ec(&mut hsm, &mut store, 0xFF), SW_OK);
     let files = list(&mut hsm, &mut store);
     assert_eq!(files, [[0xCC, 0x00], [0xCC, 0x01], [0xC4, 0x01]]);
     assert!(!files.contains(&[0xC4, 0x00]));

@@ -69,6 +69,12 @@ pub fn handle(
     cmd: &ApduCommand<'_>,
 ) -> ApduResponse {
     match cmd.p1 {
+        // The exchange between two boards, the signed state and the member
+        // list all need P-256 keys.  Shares sealed to a board's P-384 and
+        // ML-KEM-1024 key (0x68) take their place.
+        0x35..=0x38 | 0x3A | 0x3B | 0x3D | 0x45 | 0x46 if !crate::crypto::DEPRECATED => {
+            ApduResponse::err(pico2hsm_core::apdu::SW_INS_NOT_SUPPORTED)
+        }
         // No-PIN sub-commands.
         0x30 => handle_get_device_public_key(state, store, cmd),
         0x34 => handle_get_generation(store),
@@ -1799,6 +1805,10 @@ fn hmac_sha256(data: &[u8]) -> ApduResponse {
     if data.len() < 1 + key_len {
         return ApduResponse::err(SW_WRONG_LENGTH);
     }
+    // Keys under 128 bits are deprecated.
+    if key_len < 16 && !crate::crypto::DEPRECATED {
+        return ApduResponse::err(SW_WRONG_DATA);
+    }
     let key = &data[1..1 + key_len];
     let message = &data[1 + key_len..];
 
@@ -1812,6 +1822,10 @@ fn hmac_sha256(data: &[u8]) -> ApduResponse {
 
 #[cfg(test)]
 mod tests {
+    #![cfg_attr(
+        not(feature = "deprecated-algorithms"),
+        allow(dead_code, unused_imports)
+    )]
     use super::*;
 
     // Helper: build an APDU-style data buffer from parts
@@ -2070,6 +2084,27 @@ mod tests {
         }
     }
 
+    #[cfg(not(feature = "deprecated-algorithms"))]
+    #[test]
+    fn what_needs_p256_keys_is_switched_off() {
+        let (mut state, mut store) = state_with_device_key();
+        state.dkek.set_dkek_direct(&[7; 32]);
+        crate::protocol::sc_hsm::ScHsm::derive_domain(&mut state);
+        assert!(state.domain.is_none());
+        for p1 in [0x35, 0x36, 0x37, 0x38, 0x3A, 0x3B, 0x3D, 0x45, 0x46] {
+            let apdu = [0x80, INS_EXTRAS, p1, 0, 1, 1];
+            let cmd = ApduCommand::parse(&apdu).unwrap();
+            let sw = handle(&mut state, &mut store, &cmd).sw;
+            assert_eq!(sw, pico2hsm_core::apdu::SW_INS_NOT_SUPPORTED, "{p1:02X}");
+        }
+        // An HMAC key has at least 128 bits.
+        assert_eq!(
+            hmac_sha256(&[&[15; 1][..], &[0; 20]].concat()).sw,
+            SW_WRONG_DATA
+        );
+        assert_eq!(hmac_sha256(&[&[16; 1][..], &[0; 20]].concat()).sw, 0x9000);
+    }
+
     /// Create a ScHsmState with a device static key (key_ref=0xFE) and PIN verified,
     /// along with a DevKeyStore that holds the key material.
     fn state_with_device_key() -> (ScHsmState, DevKeyStore) {
@@ -2081,8 +2116,14 @@ mod tests {
         state.initialized = true;
 
         // Generate a real P-256 keypair for the device identity key.
+        // Without `deprecated-algorithms` any curve does: nothing uses it.
+        let curve = if crate::crypto::DEPRECATED {
+            CoreKeyType::EcPrivateP256
+        } else {
+            CoreKeyType::EcPrivateP384
+        };
         let mut rng = crate::protocol::sc_hsm::FwRng;
-        let pair = generate_ec_keypair(CoreKeyType::EcPrivateP256, &mut rng).unwrap();
+        let pair = generate_ec_keypair(curve, &mut rng).unwrap();
 
         let dev_key_id = KeyId::sc_hsm(0, 0xFE).0;
         let meta = KeyMeta {
@@ -2233,6 +2274,7 @@ mod tests {
         assert!(check_and_add_challenge(&mut state, &challenge_a));
     }
 
+    #[cfg(feature = "deprecated-algorithms")]
     #[test]
     fn test_get_state_hash_returns_104_bytes() {
         let (mut state, mut store) = state_with_device_key();
@@ -2255,6 +2297,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "deprecated-algorithms")]
     #[test]
     fn test_get_state_hash_changes_after_key_add() {
         let (mut state, mut store) = state_with_device_key();
@@ -2321,6 +2364,7 @@ mod tests {
         assert_eq!(&resp2.data[..], &42u64.to_be_bytes());
     }
 
+    #[cfg(feature = "deprecated-algorithms")]
     #[test]
     fn test_sign_enrollment_returns_64_bytes() {
         let (mut state, mut store) = state_with_device_key();
@@ -2342,6 +2386,7 @@ mod tests {
         assert_eq!(resp.data.len(), 64, "expected 64-byte signature");
     }
 
+    #[cfg(feature = "deprecated-algorithms")]
     #[test]
     fn test_sign_enrollment_requires_so_pin() {
         let (mut state, mut store) = state_with_device_key();
@@ -2433,6 +2478,7 @@ mod tests {
         pubkey
     }
 
+    #[cfg(feature = "deprecated-algorithms")]
     #[test]
     fn test_enroll_peer_pubkey_requires_sopin() {
         let (mut state, mut store) = state_with_device_key();
@@ -2452,6 +2498,7 @@ mod tests {
         assert_eq!(resp.sw, SW_SECURITY_STATUS, "should require SO-PIN");
     }
 
+    #[cfg(feature = "deprecated-algorithms")]
     #[test]
     fn test_enroll_peer_pubkey_validates_key_wrong_length() {
         let (mut state, mut store) = state_with_device_key();
@@ -2471,6 +2518,7 @@ mod tests {
         assert_eq!(resp.sw, SW_WRONG_LENGTH, "wrong length should be rejected");
     }
 
+    #[cfg(feature = "deprecated-algorithms")]
     #[test]
     fn test_enroll_peer_pubkey_validates_key_not_on_curve() {
         let (mut state, mut store) = state_with_device_key();
@@ -2492,6 +2540,7 @@ mod tests {
         assert_eq!(resp.sw, SW_WRONG_DATA, "invalid point should be rejected");
     }
 
+    #[cfg(feature = "deprecated-algorithms")]
     #[test]
     fn test_enroll_peer_pubkey_stores_key() {
         let (mut state, mut store) = state_with_device_key();
@@ -2512,6 +2561,7 @@ mod tests {
         assert_eq!(state.pinned_peer.unwrap(), pubkey);
     }
 
+    #[cfg(feature = "deprecated-algorithms")]
     #[test]
     fn test_enroll_peer_pubkey_re_enrollment() {
         let (mut state, mut store) = state_with_device_key();
@@ -2588,6 +2638,7 @@ mod tests {
         ((src, src_store), (tgt, tgt_store))
     }
 
+    #[cfg(feature = "deprecated-algorithms")]
     #[test]
     fn exchange_transfers_dkek_between_enrolled_peers() {
         let ((mut src, mut ss), (mut tgt, mut ts)) = enrolled_pair();
@@ -2625,6 +2676,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "deprecated-algorithms")]
     #[test]
     fn pin_that_cannot_be_spent_keeps_the_dkek_home() {
         let ((mut src, mut ss), (mut tgt, mut ts)) = enrolled_pair();
@@ -2643,6 +2695,7 @@ mod tests {
         assert!(src.pinned_peer.is_some());
     }
 
+    #[cfg(feature = "deprecated-algorithms")]
     #[test]
     fn pin_is_persisted_and_replaced() {
         let (mut st, mut store) = state_with_device_key();
@@ -2655,6 +2708,7 @@ mod tests {
         assert_eq!(fresh.pinned_peer, Some(b));
     }
 
+    #[cfg(feature = "deprecated-algorithms")]
     #[test]
     fn legacy_peer_slot_becomes_the_pin() {
         let (_, mut store) = state_with_device_key();
@@ -2682,6 +2736,7 @@ mod tests {
         assert_eq!(again.pinned_peer, Some(peer));
     }
 
+    #[cfg(feature = "deprecated-algorithms")]
     #[test]
     fn spending_an_unmoved_legacy_pin_erases_it() {
         let (mut st, mut store) = state_with_device_key();
@@ -2706,6 +2761,7 @@ mod tests {
     // DOMAIN_STATUS (P1=0x40) and GET_MEMBERS (P1=0x47)
     // -----------------------------------------------------------------------
 
+    #[cfg(feature = "deprecated-algorithms")]
     #[test]
     fn domain_status_before_and_after_the_dkek() {
         let (mut st, mut store) = state_with_device_key();
@@ -2761,6 +2817,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "deprecated-algorithms")]
     #[test]
     fn get_members_pages() {
         let (mut st, mut store) = state_with_device_key();
@@ -2807,20 +2864,20 @@ mod tests {
         assert!(keys > 32);
         for r in 1..=keys as u8 {
             let pair = crate::crypto::asymmetric::generate_ec_keypair(
-                CoreKeyType::EcPrivateP256,
+                CoreKeyType::EcPrivateP384,
                 &mut rng,
             )
             .unwrap();
             let kid = KeyId::sc_hsm(0, r);
             let mut obj =
-                KeyObject::new(KmType::Ec, kid.0, AppletId::ScHsm, AlgorithmId::EcdsaP256);
+                KeyObject::new(KmType::Ec, kid.0, AppletId::ScHsm, AlgorithmId::EcdsaP384);
             obj.public_key.extend_from_slice(&pair.public_key).unwrap();
             store.save_key(&obj).unwrap();
             st.key_index
                 .push(KeyMeta {
                     key_id: kid.0,
-                    key_type: CoreKeyType::EcPrivateP256 as u8,
-                    algo: 0x13,
+                    key_type: CoreKeyType::EcPrivateP384 as u8,
+                    algo: 0x15,
                     key_flags: 0,
                 })
                 .unwrap();
@@ -2850,7 +2907,7 @@ mod tests {
                 let obj = store.fetch_key(KeyId::sc_hsm(0, e[0])).unwrap().unwrap();
                 assert_eq!(
                     &e[44..64],
-                    &crate::crypto::symmetric::sha1(&obj.public_key[1..33])
+                    &crate::crypto::symmetric::sha1(&obj.public_key[1..49])
                 );
             }
             p2 = r.data[r.data.len() - MANIFEST_V2_ENTRY] + 1;
@@ -2861,6 +2918,7 @@ mod tests {
         assert_eq!(r.data.len(), keys.min(92) * MANIFEST_V1_ENTRY);
     }
 
+    #[cfg(feature = "deprecated-algorithms")]
     #[test]
     fn send_without_verified_respond_is_refused() {
         // The S-02 attack: arm SOURCE with 0x35 (its own challenge), then ask
@@ -2880,6 +2938,7 @@ mod tests {
         assert_eq!(send.sw, SW_CONDITIONS_NOT_SATISFIED);
     }
 
+    #[cfg(feature = "deprecated-algorithms")]
     #[test]
     fn send_to_substituted_ephemeral_is_refused() {
         let ((mut src, mut ss), (mut tgt, mut ts)) = enrolled_pair();
@@ -2900,6 +2959,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "deprecated-algorithms")]
     #[test]
     fn respond_rejects_forged_target_signature() {
         let ((mut src, mut ss), (mut tgt, mut ts)) = enrolled_pair();
@@ -2912,6 +2972,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "deprecated-algorithms")]
     #[test]
     fn exchange_requires_enrolled_peer() {
         let (mut tgt, mut ts) = state_with_device_key();
@@ -2920,6 +2981,7 @@ mod tests {
         assert_eq!(resp.sw, SW_CONDITIONS_NOT_SATISFIED);
     }
 
+    #[cfg(feature = "deprecated-algorithms")]
     #[test]
     fn exchange_requires_so_pin() {
         let ((_src, ss), (mut tgt, mut ts)) = enrolled_pair();
@@ -2928,6 +2990,7 @@ mod tests {
         assert_eq!(resp.sw, SW_SECURITY_STATUS);
     }
 
+    #[cfg(feature = "deprecated-algorithms")]
     #[test]
     fn target_with_dkek_is_never_overwritten() {
         let ((_src, ss), (mut tgt, mut ts)) = enrolled_pair();

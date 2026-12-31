@@ -63,11 +63,20 @@ pub fn openpgp_aid() -> [u8; 16] {
 /// P-256 OID bytes (1.2.840.10045.3.1.7) — used in algorithm attributes.
 pub const P256_OID: &[u8] = &[0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07];
 
-/// Default algorithm attributes for ECDSA (SIG/AUTH): `13` + P-256 OID.
-pub const DEFAULT_ECDSA_ALGO_ATTRS: &[u8] = &[0x13, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07];
+/// Default algorithm attributes for ECDSA (SIG/AUTH): `13` + the P-384 OID
+/// (P-256 with `deprecated-algorithms`).
+pub const DEFAULT_ECDSA_ALGO_ATTRS: &[u8] = if crate::crypto::DEPRECATED {
+    &[0x13, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07]
+} else {
+    &[0x13, 0x2B, 0x81, 0x04, 0x00, 0x22]
+};
 
-/// Default algorithm attributes for ECDH (DEC): `12` + P-256 OID.
-pub const DEFAULT_ECDH_ALGO_ATTRS: &[u8] = &[0x12, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07];
+/// The same for ECDH (DEC): `12` + OID.
+pub const DEFAULT_ECDH_ALGO_ATTRS: &[u8] = if crate::crypto::DEPRECATED {
+    &[0x12, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07]
+} else {
+    &[0x12, 0x2B, 0x81, 0x04, 0x00, 0x22]
+};
 
 /// Ed25519 OID: 1.3.6.1.4.1.11591.15.1
 #[cfg(feature = "applet-openpgp-curve25519")]
