@@ -48,10 +48,13 @@ pub const MODULES: &[Module] = modules! {
 /// Whether the store holds something of the module `feature`.
 fn has_data(feature: &str, state: &ScHsmState, store: &mut dyn KeyStore) -> bool {
     use pico2hsm_core::key::KeyType;
+    // The owner's keys, not the board's own (0xFC and up): INITIALIZE of an
+    // older firmware made a P-256 one.
     let holds = |ty: &[KeyType]| {
         state
             .key_index
             .iter()
+            .filter(|m| m.key_id as u8 <= 0xFB)
             .any(|m| ty.iter().any(|t| *t as u8 == m.key_type))
     };
     // Every PIV key slot, then the three of OpenPGP.
@@ -149,6 +152,17 @@ mod tests {
             }
             store.save_key(&k).unwrap();
         };
+        // The board's own identity key is nobody's to lose.
+        let own = KeyId::sc_hsm(0, 0xFE);
+        let ec = AlgorithmId::EcdsaP256;
+        put(&mut store, KmType::Ec, own, AppletId::ScHsm, ec, 32);
+        let mut slot = core::mem::MaybeUninit::uninit();
+        let d = crate::apdu::dispatcher::Dispatcher::init_in_place(&mut slot);
+        d.load_keys_from_store(&mut store);
+        assert!(!d.sc_hsm.state.key_index.is_empty());
+        let r = report(&d.sc_hsm.state, &mut store);
+        assert_eq!(flags(&r, 0x11) & HAS_DATA, 0);
+
         let rsa = KeyId::sc_hsm(0, 5);
         put(
             &mut store,
