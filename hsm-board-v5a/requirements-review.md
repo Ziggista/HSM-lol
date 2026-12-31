@@ -2,13 +2,13 @@
 
 31 December 2026. A desk review, before any board or firmware work. Nothing here has been built or run.
 
-**Updated the same day** after Ziggista asked for more storage (8 MB, then about 16 MB), a novel design, a boot chip or extra flash, and a TPM-style check of that flash. The PIN is typed on a built-in 12-key pad.
+**Updated the same day** after Ziggista asked for more storage (8 MB, then about 16 MB), a novel design, a boot chip or extra flash, a TPM-style check of that flash, and long-term storage that repairs itself. The PIN is typed on a built-in 12-key pad.
 
 ## Verdict
 
 **Your list works, with four changes that make it safer.** Together they turn version 5 from a USB stick into a small box that can run a CA with no computer attached.
 
-1. **Split the box into two chips: a vault and a front desk.** The vault keeps the keys. The front desk handles USB, the keyboard, serial and 32 MB of extra flash, and never sees a secret. **Proposed, not agreed yet.** [Details](#the-design)
+1. **Split the box into two chips: a vault and a front desk.** The vault keeps the keys. The front desk handles USB, the keyboard, serial and a 64 MB flash chip, and never sees a secret. **Proposed, not agreed yet.** [Details](#the-design)
 2. **Type the PIN on keys built into the box, not on the USB keyboard.** Use the keyboard for names and commands. **Agreed.**
 3. **Use high-speed USB for PKCS#11, and leave Ethernet out.**
 4. **Let the serial port carry only public things:** certificates, requests and logs. Never PINs, keys or backup shares.
@@ -19,7 +19,7 @@ The largest piece of new work is firmware. Today a PC program builds the certifi
 
 | You asked for | Verdict | What I'd do |
 | --- | --- | --- |
-| Largest chip in stock, 8 MB or more | Yes, by splitting the job | 32 MB of flash and 32 MB of memory on the front desk, on top of the vault's own 4 MB. [Details](#the-design) |
+| Largest chip in stock, 8 MB or more | Yes, by splitting the job | A 64 MB flash chip and 32 MB of memory on the front desk, on top of the vault's own 4 MB. [Details](#the-design) |
 | Storage on the package is fine | Yes, and extra flash on the board is now fine too | Keys stay inside the vault chip. The extra flash holds only things that are locked or signed by the vault |
 | High-speed interface for PKCS#11 | Yes, built into the front desk chip | USB at 480 Mbit/s. [Why not Ethernet](#pkcs11-speed) |
 | USB-C keyboard | Yes, built into the front desk chip | A second USB-C socket for a plain wired keyboard. [Details](#keyboard) |
@@ -38,7 +38,7 @@ flowchart LR
   KB[Keyboard, USB-C] --- F
   SER[RJ45 and USB-C serial, printer] --- F
   F[Front desk<br/>ESP32-P4] --- V[Vault<br/>STM32U5A5]
-  F --- X[(32 MB flash)]
+  F --- X[(64 MB flash)]
   V -. checks at power-on .-> X
   V --- PIN[PIN pad and APPROVE]
   V --- SCR[Screen]
@@ -48,7 +48,7 @@ flowchart LR
 | | Vault | Front desk |
 | --- | --- | --- |
 | Chip | STM32U5A5 | Espressif ESP32-P4 |
-| Storage | 4 MB, on the chip itself | 32 MB flash chip on the board |
+| Storage | 4 MB, on the chip itself | 64 MB flash chip on the board, about 15 MB of it usable after protection |
 | Memory | 2.5 MB | 32 MB in the same package |
 | Does | Holds keys, signs, checks the PIN, draws the screen | USB to the PC, keyboard, serial, printing, certificates, logs |
 | Sees keys or the PIN | Yes | **Never** |
@@ -56,7 +56,7 @@ flowchart LR
 
 **Why this is better than one big chip:**
 
-- **Storage stops being a limit.** The flash chip can be 32 MB or larger without the keys ever going near it.
+- **Storage stops being a limit.** The big flash chip never holds an unlocked key.
 - **The exposed parts are kept away from the keys.** USB, keyboard and certificate handling are where bugs are most likely. Someone who breaks in there still has to get past the vault.
 - **The screen and APPROVE button belong to the vault.** You see what is really being signed, even if the front desk is lying.
 - **The working firmware is kept.** The vault runs what we already have. The front desk is new, but it does no secret work.
@@ -78,6 +78,21 @@ Certificates and logs in the flash are signed by the vault. The vault also remem
 **A separate boot ROM chip isn't needed.** It could be unsoldered and swapped. The start-up code that matters is inside each chip.
 
 **A real TPM isn't needed either.** The SE052F already gives certified protection for the PIN count and random numbers. A TPM would only add proof of the box's state to a PC.
+
+### Long-term storage that repairs itself
+
+This is Ziggista's idea: one chip with four times the room, with the data split so it can repair itself. It works, and it does better than four plain copies.
+
+- Each piece of data is cut into 4 parts, and 12 repair parts are worked out from them (Reed-Solomon coding, as used in QR codes and RAID 6).
+- The 16 parts go to 16 separate areas of the chip. **Any 4 of the 16 rebuild the data.** I tested all 1,820 ways to lose 12 areas in a short program, and every one was recovered. That tests the maths, not the chip.
+- Four plain copies use the same space but can be lost if just 4 areas fail.
+- Each part has a checksum, so the box knows which parts are bad. The vault signs the whole, so repaired data is proven genuine.
+- The box reads everything through on a schedule and rewrites weak parts. Flash slowly fades, and the maker promises [20 years](https://www.winbond.com/resource-files/W25Q512JV%20DTR%20RevD%2006292020%20133.pdf).
+- 4 MB is kept for the front desk's running firmware, which has to be stored plainly to start. If it goes bad, the vault can rewrite it from the protected copy.
+
+The chip is a 64 MB Winbond W25Q512JV: 3,885 in stock at JLCPCB, US$8.30. 64 MB is also the most the front desk chip supports.
+
+**What it can't fix is the whole chip dying,** or the box being lost. One chip has one power pin and one controller. Two chips would cover the first case. Backups outside the box are still needed for both, and the CA keys still need their backup shares.
 
 ### Weak points
 
@@ -188,10 +203,10 @@ Over serial, only `HE`, `ST`, `LK`, `LG`, `XC` and sending in a request or certi
 
 | Part | New work |
 | --- | --- |
-| Board | Version 5's vault circuit, plus the front desk chip, 32 MB flash, two more USB-C sockets, both serial paths, keypad and larger screen. About 100 × 80 mm, 4 layers |
+| Board | Version 5's vault circuit, plus the front desk chip, 64 MB flash, two more USB-C sockets, both serial paths, keypad and larger screen. About 100 × 80 mm, 4 layers |
 | Pins | The vault gives up USB and serial and gains the link, screen and keypad. The pin map still has to be drawn up and checked |
 | Vault firmware | Link to the front desk, flash check, screen and keypad |
-| Front desk firmware | All new: USB, keyboard, commands, serial and building certificates |
+| Front desk firmware | All new: self-repairing storage, USB, keyboard, commands, serial and building certificates |
 | Room for it | The vault has about 195 KB free, and threshold signing would use about 170 KB of that. The vault must read a certificate to show it to you, and that may not fit unless RSA is left out (saves about 121 KB) |
 | Case | New |
 
@@ -199,7 +214,7 @@ Over serial, only `HE`, `ST`, `LK`, `LG`, `XC` and sending in a request or certi
 
 ## Cost for 8
 
-Estimates in Australian dollars, before shipping, GST and cases. The board isn't designed, so I assumed 100 × 80 mm, 4 layers, gold finish and about 90 parts of 40 kinds, plus about US$6 a board for the 32 MB flash and the parts around the front desk chip.
+Estimates in Australian dollars, before shipping, GST and cases. The board isn't designed, so I assumed 100 × 80 mm, 4 layers, gold finish and about 90 parts of 40 kinds, plus about US$11 a board for the 64 MB flash and the parts around the front desk chip.
 
 | US$ | JLCPCB | PCBWay |
 | --- | --- | --- |
@@ -207,17 +222,17 @@ Estimates in Australian dollars, before shipping, GST and cases. The board isn't
 | Assembling 8 | 75 | 159 |
 | Vault chips, with spares | 198 (9 at 22.01) | 155 (10 at Mouser's 15.45) |
 | Front desk chips (9 at 8.39) | 75 | 75 |
-| 32 MB flash and parts around it (estimate) | 54 | 54 |
+| 64 MB flash (9 at 8.30) and parts around the front desk chip (estimate) | 95 | 95 |
 | SE052F security chips (9) | 69 | 69 |
 | Other parts, sockets, keypad (estimate) | 131 | 131 |
 | Screens (9, estimate) | 90 | 90 |
-| **Total, US$** | **724** | **820** |
-| **Total, A$** | **about 1,115** | **about 1,265** |
-| **Each, A$** | **about 140** | **about 160** |
+| **Total, US$** | **765** | **861** |
+| **Total, A$** | **about 1,180** | **about 1,325** |
+| **Each, A$** | **about 145** | **about 165** |
 
 - Board prices and PCBWay's assembly price are from both makers' own calculators today. JLCPCB's assembly is worked out from its [published fees](https://jlcpcb.com/help/article/pcb-assembly-price) for its Economic service. If the board needs its Standard service, add about US$75.
 - PCBWay's parts prices are my estimate. It quotes parts only after files are uploaded.
-- At JLCPCB both chips are pre-order: about 9 days for the vault chip and 10 for the front desk chip. The 32 MB flash is in stock (6,509 at US$3.74).
+- At JLCPCB both chips are pre-order: about 9 days for the vault chip and 10 for the front desk chip. The 64 MB flash is in stock.
 - The front desk chip has very fine contacts underneath, so the factory has to fit it.
 - US$1 is taken as A$1.54, as in version 5.
 
