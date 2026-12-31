@@ -142,7 +142,6 @@ fn signatures_verify(set: Set, algo: u8) {
     );
 }
 
-#[cfg(feature = "mlkem")]
 #[test]
 fn an_ml_kem_key_opens_secrets_and_nothing_else() {
     for (set, algo) in [(mlkem::Set::MlKem768, 0xDA), (mlkem::Set::MlKem1024, 0xDB)] {

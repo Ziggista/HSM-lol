@@ -216,10 +216,7 @@ mod tests {
     }
     extern crate std;
 
-    #[cfg(feature = "mlkem")]
     const KINDS: [u8; 4] = [0xD5, 0xD8, 0xDA, 0xDB];
-    #[cfg(not(feature = "mlkem"))]
-    const KINDS: [u8; 2] = [0xD5, 0xD8];
     /// From an independent implementation (Python, OpenSSL).
     const FIXED: [&str; 4] = [
         "0101010101010101d5024242424242424242424242424242424242424242424242424242424242424242d92da2d55a632a0be17d9a30c3fd317a75d2ccdb18cb9c861363af1b7c90fd6d1dbd0b2f17d31fcbd2bdcd3762fa8bcf",

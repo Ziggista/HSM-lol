@@ -21,11 +21,11 @@ format = 1
 id = "mldsa"
 code = 0x01
 feature = "mldsa"
-name = "ML-DSA-65"
+name = "Post-quantum keys"
 group = "Keys"
-about = "Post-quantum certificate keys, and splitting a backup into shares (2 of 3, for example)."
+about = "ML-DSA keys for certificates, ML-KEM keys for encryption, and splitting a backup into shares (2 of 3, for example)."
 always = true
-why = "The firmware checks itself with ML-DSA at every start, and the secure chip's code uses it too."
+why = "The firmware checks itself with ML-DSA at every start and protects backup shares with ML-KEM."
 
 [[module]]
 id = "rsa"

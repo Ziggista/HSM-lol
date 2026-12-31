@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sign the firmware's own integrity check (ML-DSA-65) into a built ELF.
+"""Sign the firmware's own integrity check (ML-DSA-87) into a built ELF.
 
     sign-firmware.py ELF [--key SEED_FILE | --signature-from RELEASE_ELF]
     sign-firmware.py ELF --check
@@ -32,8 +32,8 @@ FLASH, BOOT_BLOCK = 0x10000000, 256
 # STM32U5A5: where the installed image starts, and its header's size (u5boot).
 FLASH_U5, FIRST_U5 = 0x0C014000, 1024
 FIRST = 0
-MAGIC, CONTEXT = b"pico2hsm-imgsig1", b"pico2hsm firmware"
-PK, SIG = 1952, 3309
+MAGIC, CONTEXT = b"pico2hsm-imgsig2", b"pico2hsm firmware"
+PK, SIG = 2592, 4627
 
 
 def segments(elf):
@@ -137,7 +137,7 @@ def main():
         try:
             if not any(pk):
                 sys.exit("not signed")
-            mldsa.MLDSA65PublicKey.from_public_bytes(pk).verify(
+            mldsa.MLDSA87PublicKey.from_public_bytes(pk).verify(
                 bytes(elf[at + sig_at : at + sig_at + SIG]), digest(), CONTEXT
             )
         except InvalidSignature:
@@ -161,7 +161,7 @@ def main():
     seed = open(a.key, "rb").read() if a.key else os.urandom(32)
     if len(seed) != 32:
         seed = bytes.fromhex(seed.decode())
-    key = mldsa.MLDSA65PrivateKey.from_seed_bytes(seed)
+    key = mldsa.MLDSA87PrivateKey.from_seed_bytes(seed)
     pk = key.public_key().public_bytes_raw()
     elf[at + 16 : at + 20] = struct.pack("<I", len(flatten(elf)))
     elf[at + 20 : at + sig_at] = pk

@@ -24,9 +24,8 @@ test = false
 required-features = ["rp2350"]
 
 [features]
-default = ["rp2350_one_4m", "rsa", "mldsa", "mlkem", "applet-piv", "applet-openpgp-curve25519"]
-mldsa = ["dep:pico2hsm-pqc"]  # ML-DSA-65 and -87 (FIPS 204) keys and T-of-N DKEK split; needs an ARM C compiler
-mlkem = ["mldsa"]  # ML-KEM-768 and -1024 (FIPS 203) keys
+default = ["rp2350_one_4m", "rsa", "mldsa", "applet-piv", "applet-openpgp-curve25519"]
+mldsa = ["dep:pico2hsm-pqc"]  # ML-DSA (FIPS 204) and ML-KEM (FIPS 203) keys and T-of-N DKEK split; needs an ARM C compiler
 # Let a release build use the fixed (public) development storage key on an
 # unprovisioned device.  Debug builds always allow it.  NEVER for deployment.
 insecure-dev-keystore = []

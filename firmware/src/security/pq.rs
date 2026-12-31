@@ -10,7 +10,7 @@
 //!
 //! These are pico2hsm IDs, since CardContact defines none (`D7` is an ML-DSA
 //! key inside board version 4's W72).  One ID names the key generation, the
-//! operation and the backup.  ML-KEM needs the feature `mlkem`.
+//! operation and the backup.
 
 use pico2hsm_core::key::KeyType as CoreKeyType;
 use pico2hsm_pqc::{mldsa, mlkem};
@@ -27,13 +27,13 @@ use mldsa::Set::{MlDsa65, MlDsa87};
 use mlkem::Set::{MlKem1024, MlKem768};
 
 impl Kind {
-    /// The kind of key that `algo` makes, if this build has it.
+    /// The kind of key that `algo` makes.
     pub fn from_algo(algo: u8) -> Option<Self> {
         Some(match algo {
             0xD5 => Self::Sign(MlDsa65),
             0xD8 => Self::Sign(MlDsa87),
-            0xDA if cfg!(feature = "mlkem") => Self::Kem(MlKem768),
-            0xDB if cfg!(feature = "mlkem") => Self::Kem(MlKem1024),
+            0xDA => Self::Kem(MlKem768),
+            0xDB => Self::Kem(MlKem1024),
             _ => return None,
         })
     }

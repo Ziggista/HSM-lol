@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ML-DSA-65 certificates and DKEK shares with a pico2hsm (feature `mldsa`).
+"""Post-quantum certificates, keys and DKEK shares with a pico2hsm (feature `mldsa`).
 
   mldsa-ca.py keygen  --key 1 --pub ca.pub
   mldsa-ca.py root    --key 1 --cn "Lab Root" --days 3650 --out root.pem
@@ -10,6 +10,9 @@
   mldsa-ca.py issue   --key 2 --ca issuing.pem --csr leaf.csr --days 90 --out leaf.pem \\
               --crl-url http://pki.lab/issuing.crl --issuer-url http://pki.lab/issuing.cer --purpose server
   mldsa-ca.py crl     --key 2 --ca issuing.pem --revoke leaf.pem --out issuing.crl
+  mldsa-ca.py keygen  --key 4 --pub kem.pub --algorithm ml-kem-1024
+  mldsa-ca.py issue   --key 2 --ca issuing.pem --public-key kem.pub --cn "Lab Files" --out kem.pem
+  mldsa-ca.py decapsulate --key 4 --ciphertext ct.bin --out secret.bin
   mldsa-ca.py holder-key --name alice                      (each holder, on their own computer)
   mldsa-ca.py split   --threshold 2 --holder alice.pub --holder bob.pub --holder carol.pub
   mldsa-ca.py check   --key alice.key --share share-alice.sealed --backup key1.wrapped
@@ -26,6 +29,14 @@
   mldsa-ca.py update-mode
   mldsa-ca.py boot-keys
   mldsa-ca.py retire-boot-key 0
+
+New keys are ML-DSA-87 unless --algorithm says otherwise; keys of the W72
+signing chip are ML-DSA-65, the only one it has.  Keys that exist go on
+working, whichever they are.
+
+An ML-KEM key opens what others encrypt for it: `decapsulate` gives the 32
+bytes that both sides then use as a key.  It can't sign, so it can't ask for a
+certificate by itself: `issue --public-key` takes your word for whose it is.
 
 --crl-url and --issuer-url belong to the CA that signs: they are where a program
 finds that CA's revocation list and certificate.  They can't be added later, and
@@ -45,7 +56,7 @@ in clear, for tests: whoever has T of the files can open every backup.  The
 approved-only firmware refuses to give out or take such shares.
 
 A board with an APPROVE button waits for one press for every signature,
-backup and split.
+decapsulation, backup and split.
 
 Needs `cryptography` 47 or later (ML-DSA) and `pyscard`.
 """
@@ -56,14 +67,42 @@ import hashlib
 import pathlib
 import os
 import sys
+import typing
 
 from cryptography import x509
-from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives import hashes, keywrap, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
-PK_LEN, SIG_LEN = 1952, 3309
+class Algorithm(typing.NamedTuple):
+    name: str
+    id: int            # the device's (firmware/src/security/pq.rs); the next one is for a hash
+    public: int        # bytes; every algorithm has a length of its own
+    output: int        # of the signature or the ciphertext
+    arc: int           # last bytes of its object identifier
+    signs: bool
+
+    @property
+    def der(self):     # RFC 9881 and 9935: no parameters
+        return bytes.fromhex("300b0609608648016503") + self.arc.to_bytes(3, "big")
+
+
+ALGORITHMS = {a.name.lower(): a for a in (
+    Algorithm("ML-DSA-87", 0xD8, 2592, 4627, 0x040313, True),
+    Algorithm("ML-DSA-65", 0xD5, 1952, 3309, 0x040312, True),
+    Algorithm("ML-KEM-1024", 0xDB, 1568, 1568, 0x040403, False),
+    Algorithm("ML-KEM-768", 0xDA, 1184, 1088, 0x040402, False))}
+DEFAULT, IN_CHIP = "ml-dsa-87", 0xD7
 # Largest message one command can carry; longer ones go as µ.
 MAX_MESSAGE = 4000
-OID_MLDSA65 = bytes.fromhex("0609608648016503040312")
+
+
+def algorithm(public):
+    """What a device's raw public key is for."""
+    for a in ALGORITHMS.values():
+        if a.public == len(public):
+            return a
+    raise SystemExit("a public key of an unknown kind: get a newer version of this tool")
 
 
 # --- DER -------------------------------------------------------------------
@@ -87,11 +126,8 @@ def when(t):
     return der(0x18, t.strftime("%Y%m%d%H%M%SZ").encode())
 
 
-ALG = der(0x30, OID_MLDSA65)  # RFC 9881: no parameters
-
-
 def spki(pk):
-    return der(0x30, ALG, der(0x03, b"\0" + pk))
+    return der(0x30, algorithm(pk).der, der(0x03, b"\0" + pk))
 
 
 def extension(ext, critical):
@@ -114,6 +150,10 @@ def key_id(public_key_info):
     # RFC 5280 4.2.1.2 method 1: SHA-1 of the public key bits.
     return x509.SubjectKeyIdentifier.from_public_key(
         serialization.load_der_public_key(public_key_info)).digest
+
+
+def for_encryption(public_key_info):
+    return any(a.der in public_key_info[:24] for a in ALGORITHMS.values() if not a.signs)
 
 
 PURPOSES = {"server": x509.ExtendedKeyUsageOID.SERVER_AUTH,
@@ -157,14 +197,16 @@ def extras(crl_urls=(), issuer_urls=(), purposes=(), as_ca=False):
     return out
 
 
-def certificate(sign, issuer, subject, public_key_info, days, issuer_key_id, ca, path_len=None,
+def certificate(alg, sign, issuer, subject, public_key_info, days, issuer_key_id, ca, path_len=None,
                 names=None, more=()):
-    """A v3 certificate; `sign(tbs)` returns the ML-DSA-65 signature."""
+    """A v3 certificate; `sign(tbs)` returns the signature of kind `alg`."""
     now = now_utc()
     usage = dict.fromkeys(("digital_signature", "content_commitment", "key_encipherment",
                            "data_encipherment", "key_agreement", "key_cert_sign", "crl_sign",
                            "encipher_only", "decipher_only"), False)
-    usage.update({"key_cert_sign": True, "crl_sign": True} if ca else {"digital_signature": True})
+    usage.update({"key_cert_sign": True, "crl_sign": True} if ca
+                 else {"key_encipherment": True} if for_encryption(public_key_info)   # RFC 9935
+                 else {"digital_signature": True})
     exts = [
         extension(x509.BasicConstraints(ca=ca, path_length=path_len), True),
         extension(x509.KeyUsage(**usage), True),
@@ -178,13 +220,13 @@ def certificate(sign, issuer, subject, public_key_info, days, issuer_key_id, ca,
     tbs = der(0x30,
               der(0xA0, integer(2)),
               integer(int.from_bytes(os.urandom(16), "big") >> 1 | 1),
-              ALG,
+              alg,
               issuer.public_bytes(),
               der(0x30, when(now), when(now + dt.timedelta(days=days))),
               subject.public_bytes(),
               public_key_info,
               der(0xA3, der(0x30, *exts)))
-    return x509.load_der_x509_certificate(der(0x30, tbs, ALG, der(0x03, b"\0" + sign(tbs))))
+    return x509.load_der_x509_certificate(der(0x30, tbs, alg, der(0x03, b"\0" + sign(tbs))))
 
 
 def now_utc():
@@ -201,7 +243,7 @@ def root(hsm, key, cn, days, path_len=None):
     pk = hsm.public_key(key)
     name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, cn)])
     info = spki(pk)
-    return certificate(lambda m: hsm.sign(key, pk, m), name, name, info, days, key_id(info), True,
+    return certificate(algorithm(pk).der, lambda m: hsm.sign(key, pk, m), name, name, info, days, key_id(info), True,
                        path_len)
 
 
@@ -210,7 +252,7 @@ def request(hsm, key, cn):
     pk = hsm.public_key(key)
     name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, cn)])
     info = der(0x30, integer(0), name.public_bytes(), spki(pk), der(0xA0))
-    csr = der(0x30, info, ALG, der(0x03, b"\0" + hsm.sign(key, pk, info)))
+    csr = der(0x30, info, algorithm(pk).der, der(0x03, b"\0" + hsm.sign(key, pk, info)))
     return x509.load_der_x509_csr(csr)
 
 
@@ -228,9 +270,27 @@ def signer(hsm, key, ca, crl=False):
     return pk, key_id(info)
 
 
+class Unproven(typing.NamedTuple):
+    """In place of a request, for a key that can't sign one (ML-KEM)."""
+    subject: x509.Name
+    key: object
+    extensions: x509.Extensions = x509.Extensions([])
+
+    def public_key(self):
+        return self.key
+
+
+def unproven(pem, cn):
+    key = serialization.load_pem_public_key(pem)
+    if not for_encryption(key.public_bytes(serialization.Encoding.DER,
+                                           serialization.PublicFormat.SubjectPublicKeyInfo)):
+        raise SystemExit("--public-key is for ML-KEM keys; one that signs makes a CSR")
+    return Unproven(x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, cn)]), key)
+
+
 def issue(hsm, key, ca, csr, days, as_ca=False, path_len=None, more=()):
     """A certificate for `csr`: a leaf, or an intermediate CA.  `more`: see `extras`."""
-    if not csr.is_signature_valid:
+    if not isinstance(csr, Unproven) and not csr.is_signature_valid:
         raise SystemExit("the CSR's signature is not valid")
     pk, issuer_id = signer(hsm, key, ca)
     if now_utc() + dt.timedelta(days=days) > ca.not_valid_after_utc:
@@ -256,7 +316,7 @@ def issue(hsm, key, ca, csr, days, as_ca=False, path_len=None, more=()):
         raise SystemExit("the CSR has no name at all")
     info = csr.public_key().public_bytes(serialization.Encoding.DER,
                                          serialization.PublicFormat.SubjectPublicKeyInfo)
-    return certificate(lambda m: hsm.sign(key, pk, m), ca.subject, csr.subject, info, days,
+    return certificate(algorithm(pk).der, lambda m: hsm.sign(key, pk, m), ca.subject, csr.subject, info, days,
                        issuer_id, as_ca, path_len, names, more)
 
 
@@ -278,11 +338,12 @@ def revocation_list(hsm, key, ca, certs, days, previous=None):
     listed = [der(0x30, integer(n), when(t)) for n, t in sorted(entries.items())]
     exts = [extension(x509.AuthorityKeyIdentifier(issuer_id, None, None), False),
             extension(x509.CRLNumber(number), False)]
-    tbs = der(0x30, integer(1), ALG, ca.subject.public_bytes(),
+    tbs = der(0x30, integer(1), algorithm(pk).der, ca.subject.public_bytes(),
               when(now), when(now + dt.timedelta(days=days)),
               der(0x30, *listed) if listed else b"",
               der(0xA0, der(0x30, *exts)))
-    return x509.load_der_x509_crl(der(0x30, tbs, ALG, der(0x03, b"\0" + hsm.sign(key, pk, tbs))))
+    return x509.load_der_x509_crl(der(0x30, tbs, algorithm(pk).der,
+                                      der(0x03, b"\0" + hsm.sign(key, pk, tbs))))
 
 
 # --- Shares and backups, without a device ----------------------------------
@@ -342,7 +403,32 @@ def combine(shares):
 
 # --- Shares encrypted for a holder or a board (security/share_box.rs) -------
 
-SHARE_KEY_LEN, SEALED_LEN = 65 + 1184, 5 + 65 + 1088 + 64
+class Version(typing.NamedTuple):
+    number: int
+    curve: object
+    field: int         # bytes of a coordinate, and of the private key
+    kem: Algorithm
+    hash: object
+    label: bytes
+
+    @property
+    def point(self):
+        return 1 + 2 * self.field
+
+    @property
+    def public(self):
+        return self.point + self.kem.public
+
+    @property
+    def sealed(self):
+        return 5 + self.point + self.kem.output + 64
+
+
+# 2 is for new keys; holders may still have keys of version 1.
+VERSIONS = {v.number: v for v in (
+    Version(1, ec.SECP256R1(), 32, ALGORITHMS["ml-kem-768"], hashes.SHA256, b"pico2hsm share"),
+    Version(2, ec.SECP384R1(), 48, ALGORITHMS["ml-kem-1024"], hashes.SHA384, b"pico2hsm share 2"))}
+KEM_SEED = 64
 KEY_FILE = b"P2HK\x01"
 ROUNDS = 600_000
 
@@ -352,77 +438,80 @@ def fingerprint(public):
     return " ".join(h[i:i + 4] for i in range(0, 32, 4))
 
 
+def kem_classes(version):
+    from cryptography.hazmat.primitives.asymmetric import mlkem
+    return ((mlkem.MLKEM768PrivateKey, mlkem.MLKEM768PublicKey) if version.number == 1
+            else (mlkem.MLKEM1024PrivateKey, mlkem.MLKEM1024PublicKey))
+
+
 def read_public(data):
-    from cryptography.hazmat.primitives.asymmetric import ec, mlkem
     try:
-        if len(data) != SHARE_KEY_LEN:
-            raise ValueError
-        return (ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), data[:65]),
-                mlkem.MLKEM768PublicKey.from_public_bytes(data[65:]))
+        v, = (v for v in VERSIONS.values() if v.public == len(data))
+        return (v, ec.EllipticCurvePublicKey.from_encoded_point(v.curve, data[:v.point]),
+                kem_classes(v)[1].from_public_bytes(data[v.point:]))
     except ValueError:
         raise SystemExit("not a key for shares, or a damaged one") from None
 
 
-class ShareKey:
-    """A holder's private key: P-256 scalar (32) and ML-KEM-768 seed (64)."""
+POINT = (serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
 
-    def __init__(self, raw=None):
-        from cryptography.hazmat.primitives.asymmetric import ec, mlkem
-        point = (serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
-        self.ec = (ec.derive_private_key(int.from_bytes(raw[:32], "big"), ec.SECP256R1()) if raw
-                   else ec.generate_private_key(ec.SECP256R1()))
-        self.kem = mlkem.MLKEM768PrivateKey.from_seed_bytes(raw[32:] if raw else os.urandom(64))
-        self.public = (self.ec.public_key().public_bytes(*point)
+
+class ShareKey:
+    """A holder's private key: P-384 scalar (48) and ML-KEM-1024 seed (64), or
+    in version 1 P-256 (32) and ML-KEM-768 (64)."""
+
+    def __init__(self, raw=None, version=2):
+        if raw:
+            version, = (v.number for v in VERSIONS.values() if v.field + KEM_SEED == len(raw))
+        self.version = v = VERSIONS[version]
+        self.ec = (ec.derive_private_key(int.from_bytes(raw[:v.field], "big"), v.curve) if raw
+                   else ec.generate_private_key(v.curve))
+        self.kem = kem_classes(v)[0].from_seed_bytes(raw[v.field:] if raw else os.urandom(KEM_SEED))
+        self.public = (self.ec.public_key().public_bytes(*POINT)
                        + self.kem.public_key().public_bytes_raw())
 
     def raw(self):
-        return (self.ec.private_numbers().private_value.to_bytes(32, "big")
+        return (self.ec.private_numbers().private_value.to_bytes(self.version.field, "big")
                 + self.kem.private_bytes_raw())
 
     def open(self, sealed):
-        from cryptography.hazmat.primitives import keywrap
-        from cryptography.hazmat.primitives.asymmetric import ec
-        if len(sealed) != SEALED_LEN or sealed[:5] != b"P2KE\x01":
+        v = self.version
+        if sealed[:4] != b"P2KE" or len(sealed) not in [x.sealed for x in VERSIONS.values()]:
             raise SystemExit("not an encrypted share")
         clear, wrapped = sealed[:-64], sealed[-64:]
         try:
-            once = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), clear[5:70])
-            z = self.ec.exchange(ec.ECDH(), once) + self.kem.decapsulate(clear[70:])
-            return keywrap.aes_key_unwrap_with_padding(share_wrap_key(z, self.public, clear), wrapped)
+            if len(sealed) != v.sealed or sealed[4] != v.number:
+                raise ValueError
+            once = ec.EllipticCurvePublicKey.from_encoded_point(v.curve, clear[5:5 + v.point])
+            z = self.ec.exchange(ec.ECDH(), once) + self.kem.decapsulate(clear[5 + v.point:])
+            return keywrap.aes_key_unwrap_with_padding(share_wrap_key(v, z, self.public, clear), wrapped)
         except (ValueError, keywrap.InvalidUnwrap):
             raise SystemExit("this share is for another key, or damaged") from None
 
 
-def share_wrap_key(z, recipient, clear):
-    from cryptography.hazmat.primitives import hashes
-    from cryptography.hazmat.primitives.kdf.hkdf import HKDF
-    return HKDF(hashes.SHA256(), 32, hashlib.sha256(recipient + clear).digest(),
-                b"pico2hsm share").derive(z)
+def share_wrap_key(v, z, recipient, clear):
+    salt = hashlib.new(v.hash.name, recipient + clear).digest()
+    return HKDF(v.hash(), 32, salt, v.label).derive(z)
 
 
 def seal(share, recipient):
-    from cryptography.hazmat.primitives import keywrap
-    from cryptography.hazmat.primitives.asymmetric import ec
-    point = (serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
-    to_ec, to_kem = read_public(recipient)
-    once = ec.generate_private_key(ec.SECP256R1())
+    v, to_ec, to_kem = read_public(recipient)
+    once = ec.generate_private_key(v.curve)
     kem, ct = to_kem.encapsulate()
-    clear = b"P2KE\x01" + once.public_key().public_bytes(*point) + ct
-    key = share_wrap_key(once.exchange(ec.ECDH(), to_ec) + kem, recipient, clear)
+    clear = b"P2KE" + bytes([v.number]) + once.public_key().public_bytes(*POINT) + ct
+    key = share_wrap_key(v, once.exchange(ec.ECDH(), to_ec) + kem, recipient, clear)
     return clear + keywrap.aes_key_wrap_with_padding(key, share)
 
 
 def lock_key(key, passphrase):
     """The key file: magic, salt (16), and the key under the passphrase."""
-    from cryptography.hazmat.primitives import keywrap
     salt = os.urandom(16)
     k = hashlib.pbkdf2_hmac("sha256", passphrase.encode(), salt, ROUNDS)
     return KEY_FILE + salt + keywrap.aes_key_wrap_with_padding(k, key.raw())
 
 
 def unlock_key(data, passphrase):
-    from cryptography.hazmat.primitives import keywrap
-    if len(data) != 5 + 16 + 104 or data[:5] != KEY_FILE:
+    if len(data) not in (5 + 16 + 104, 5 + 16 + 120) or data[:5] != KEY_FILE:
         raise SystemExit("not a holder's key file")
     k = hashlib.pbkdf2_hmac("sha256", passphrase.encode(), data[5:21], ROUNDS)
     try:
@@ -432,20 +521,26 @@ def unlock_key(data, passphrase):
 
 
 def open_backup(dkek, blob):
-    """The public key of an ML-DSA backup (layout: security/mldsa_blob.rs)."""
-    from cryptography.hazmat.primitives import hashes, keywrap
-    from cryptography.hazmat.primitives.asymmetric import mldsa
-    from cryptography.hazmat.primitives.kdf.hkdf import HKDF
-    if len(blob) < 58 or blob[8:10] != b"\xd5\x02":
-        raise SystemExit("not a backup of an ML-DSA key")
+    """The raw public key of a post-quantum backup, and its algorithm (layout:
+    security/pq_blob.rs)."""
+    from cryptography.hazmat.primitives.asymmetric import mldsa, mlkem
+    kinds = {a.id: a for a in ALGORITHMS.values()}
+    if len(blob) < 58 or blob[8] not in kinds or blob[9] != 2:
+        raise SystemExit("not a backup of an ML-DSA or ML-KEM key")
     if blob[:8] != hashlib.sha256(dkek).digest()[:8]:
         raise SystemExit("this backup needs the shares of another split")
-    key = HKDF(hashes.SHA256(), 32, blob[10:42], b"pico2hsm ML-DSA-65 key wrap").derive(dkek)
+    kind = kinds[blob[8]]
+    # ML-DSA-65 keeps the hash that its older backups have.
+    digest = hashes.SHA256() if kind.name == "ML-DSA-65" else hashes.SHA384()
+    key = HKDF(digest, 32, blob[10:42], f"pico2hsm {kind.name} key wrap".encode()).derive(dkek)
     try:
         plain = keywrap.aes_key_unwrap_with_padding(key, blob[42:])
     except keywrap.InvalidUnwrap:
         raise SystemExit("the backup is damaged") from None
-    return mldsa.MLDSA65PrivateKey.from_seed_bytes(plain[:32]).public_key()
+    private = {"ML-DSA-65": mldsa.MLDSA65PrivateKey, "ML-DSA-87": mldsa.MLDSA87PrivateKey,
+               "ML-KEM-768": mlkem.MLKEM768PrivateKey, "ML-KEM-1024": mlkem.MLKEM1024PrivateKey}
+    seed = plain[:32 if kind.signs else KEM_SEED]
+    return private[kind.name].from_seed_bytes(seed).public_key().public_bytes_raw(), kind
 
 
 # --- Device ----------------------------------------------------------------
@@ -492,28 +587,40 @@ class Hsm:
         pin = so_pin(pin) if security_officer else pin.encode()
         self.command(0x00, 0x20, 0x00, 0x88 if security_officer else 0x81, pin)
 
-    def generate(self, key, allow_hash=False, chip=False):
+    def generate(self, key, kind, allow_hash=False, chip=False):
         """A new key; `chip`: made in the W72, which it never leaves."""
-        policy = bytes.fromhex("9102D5D6") if allow_hash else b""
-        algorithm = bytes.fromhex("5F2901D7" if chip else "5F2901D5")
-        r = self.command(0x00, 0x46, key, 0, algorithm + policy)
-        return r[-PK_LEN:]
+        policy = bytes([0x91, 2, kind.id, kind.id + 1]) if allow_hash else b""
+        r = self.command(0x00, 0x46, key, 0,
+                         bytes([0x5F, 0x29, 1, IN_CHIP if chip else kind.id]) + policy)
+        return r[-kind.public:]
 
     def public_key(self, key):
         return self.command(0x80, 0x54, 0x60, key)
 
     def sign(self, key, pk, message):
+        kind = algorithm(pk)
+        if not kind.signs:
+            raise SystemExit(f"key {key} is an {kind.name} key: it can't sign")
         print("press APPROVE on the device", file=sys.stderr)
         if len(message) <= MAX_MESSAGE:
-            sig = self.command(0x80, 0x68, key, 0xD5, message)
+            sig = self.command(0x80, 0x68, key, kind.id, message)
         else:
             try:
-                sig = self.command(0x80, 0x68, key, 0xD6, external_mu(pk, message))
+                sig = self.command(0x80, 0x68, key, kind.id + 1, external_mu(pk, message))
             except SystemExit as e:
                 raise SystemExit(f"{e} (over {MAX_MESSAGE} bytes: needs a key made with "
                                  "--allow-hash)") from None
-        assert len(sig) == SIG_LEN
+        assert len(sig) == kind.output
         return sig
+
+    def decapsulate(self, key, ciphertext):
+        kind = algorithm(self.public_key(key))
+        if kind.signs:
+            raise SystemExit(f"key {key} is an {kind.name} key: it only signs")
+        if len(ciphertext) != kind.output:
+            raise SystemExit(f"an {kind.name} ciphertext has {kind.output} bytes, this has {len(ciphertext)}")
+        print("press APPROVE on the device", file=sys.stderr)
+        return self.command(0x80, 0x62, key, kind.id, ciphertext)
 
 
 def health(answer):
@@ -636,7 +743,7 @@ def write(path, data, secret=False):
 
 
 # The firmware's modules (firmware/modules.toml): code, id, name.
-MODULES = ((0x01, "mldsa", "ML-DSA-65"), (0x02, "rsa", "RSA"), (0x03, "piv", "PIV smart card"),
+MODULES = ((0x01, "mldsa", "Post-quantum keys"), (0x02, "rsa", "RSA"), (0x03, "piv", "PIV smart card"),
            (0x04, "openpgp", "OpenPGP card"), (0x05, "curve25519", "Ed25519 and X25519"),
            (0x10, "approved", "Approved algorithms only"))
 
@@ -675,7 +782,9 @@ def main():
     days = lambda n: ("--days", {"type": int, "default": n})
     path_len = ("--path-len", {"type": int, "help": "how many levels of CAs may follow"})
     ca, csr = ("--ca", {"required": True}), ("--csr", {"required": True})
+    files = lambda flag, text: (flag, {"required": True, "help": text})
     cmd("keygen", ("--pub", {"required": True}),
+        ("--algorithm", {"choices": ALGORITHMS, "help": f"default: {DEFAULT}"}),
         ("--allow-hash", {"action": "store_true",
                           "help": "let the key sign a hash too, which the device can't check"}),
         ("--in-chip", {"action": "store_true",
@@ -688,7 +797,11 @@ def main():
     cmd("root", ("--cn", {"required": True}), days(3650), path_len, out)
     cmd("csr", ("--cn", {"required": True}), out)
     cmd("intermediate", ca, csr, days(1825), ("--path-len", {"type": int, "default": 0}), *where, out)
-    cmd("issue", ca, csr, days(90), *where, out)
+    cmd("issue", ca, ("--csr", {}), ("--public-key", {"metavar": "PUB", "help": "instead of --csr, "
+        "for an ML-KEM key; with --cn"}), ("--cn", {"help": "the name, with --public-key"}),
+        days(90), *where, out)
+    cmd("decapsulate", files("--ciphertext", "what the other side sent"),
+        files("--out", "for the 32-byte secret"))
     cmd("crl", ca, ("--revoke", {"action": "append", "default": [], "metavar": "CERT"}),
         ("--previous", {"help": "the CRL this one replaces: its entries are kept"}), days(30), out)
     cmd("backup", out)
@@ -729,8 +842,8 @@ def main():
         dkek = combine([read(f) for f in a.files])
         print(f"these {len(a.files)} shares belong together and give their key")
         for f in a.backup:
-            pub = open_backup(dkek, read(f)).public_bytes_raw()
-            print(f"{f}: opens; public key SHA-256 {hashlib.sha256(pub).hexdigest()}")
+            pub, kind = open_backup(dkek, read(f))
+            print(f"{f}: opens; {kind.name}, public key SHA-256 {hashlib.sha256(pub).hexdigest()}")
         return
     if a.cmd == "holder-key":
         phrase = getpass.getpass("New passphrase: ")
@@ -777,7 +890,15 @@ def main():
         raise SystemExit("give --board-key FILE (or the files of shares in clear)")
     if a.cmd in ("intermediate", "issue"):
         more = extras(a.crl_url, a.issuer_url, a.purpose, a.cmd == "intermediate")   # before any PIN or press
+    if a.cmd == "issue" and (bool(a.csr) == bool(a.public_key) or bool(a.public_key) != bool(a.cn)):
+        raise SystemExit("give --csr FILE, or for an ML-KEM key --public-key FILE and --cn NAME")
+    if a.cmd == "keygen":
+        kind = ALGORITHMS[a.algorithm or ("ml-dsa-65" if a.in_chip else DEFAULT)]
+        if a.allow_hash and not kind.signs:
+            raise SystemExit("--allow-hash is for keys that sign")
     if a.cmd == "keygen" and a.in_chip:
+        if kind.name != "ML-DSA-65":
+            raise SystemExit("the signing chip makes ML-DSA-65 keys only")
         if a.allow_hash:
             raise SystemExit("keys in the signing chip never sign a hash: leave out --allow-hash")
         print("This key exists only in this board's signing chip.  There is no backup: if the board\n"
@@ -841,15 +962,18 @@ def main():
         return
     hsm.login(a.cmd in ("split", "restore", "touch", "update-mode", "retire-boot-key"))
     if a.cmd == "keygen":
-        key = serialization.load_der_public_key(spki(hsm.generate(a.key, a.allow_hash, a.in_chip)))
+        key = serialization.load_der_public_key(spki(hsm.generate(a.key, kind, a.allow_hash, a.in_chip)))
         write(a.pub, key.public_bytes(pem, serialization.PublicFormat.SubjectPublicKeyInfo))
+        print(f"{kind.name} key {a.key}")
+    elif a.cmd == "decapsulate":
+        write(a.out, hsm.decapsulate(a.key, read(a.ciphertext)), secret=True)
     elif a.cmd == "root":
         write(a.out, root(hsm, a.key, a.cn, a.days, a.path_len).public_bytes(pem))
     elif a.cmd == "csr":
         write(a.out, request(hsm, a.key, a.cn).public_bytes(pem))
     elif a.cmd in ("issue", "intermediate"):
         ca = x509.load_pem_x509_certificate(read(a.ca))
-        csr = x509.load_pem_x509_csr(read(a.csr))
+        csr = x509.load_pem_x509_csr(read(a.csr)) if a.csr else unproven(read(a.public_key), a.cn)
         as_ca = a.cmd == "intermediate"
         cert = issue(hsm, a.key, ca, csr, a.days, as_ca, a.path_len if as_ca else None,
                      more)
@@ -900,7 +1024,10 @@ def main():
     elif a.cmd == "restore":
         missing = None
         if a.board_key:
-            board = hsm.command(0x80, 0x54, 0x68, 0)
+            try:
+                board = hsm.command(0x80, 0x54, 0x68, 2)
+            except SystemExit:
+                board = hsm.command(0x80, 0x54, 0x68, 0)   # firmware before version 2 of the keys
             write(a.board_key, board)
             print(f"fingerprint: {fingerprint(board)}\n"
                   "Send this file to the holders, and read out the fingerprint yourself.  It is\n"
