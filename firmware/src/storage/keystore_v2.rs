@@ -152,7 +152,7 @@ fn fill_random(b: &mut [u8]) -> Result<(), StorageError> {
     }
 }
 
-fn random<const N: usize>() -> Result<[u8; N], StorageError> {
+pub(crate) fn random<const N: usize>() -> Result<[u8; N], StorageError> {
     let mut b = [0u8; N];
     fill_random(&mut b)?;
     Ok(b)

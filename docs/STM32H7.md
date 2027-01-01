@@ -1,0 +1,159 @@
+# Board family 6, ball version: STM32H7S3L8H6H
+
+The firmware of [family 5a "Large"](STM32U5.md) on ST's STM32H7S3L8H6H (Cortex-M7 at 400 MHz, 64 KB of flash inside). The keys and the firmware are outside the chip: on the 64 MB flash and on two 4 MB backup chips (M95P32), each of which holds a full copy of both.
+
+**It has never run on a real chip.** It builds, and it runs on two kinds of pretend board. [What was tested where](#what-was-tested-where) lists the gaps. Don't close a chip before the bench list there is done.
+
+What is the same as on "Large" is in its guide: the screen, the APPROVE lights, zeroise, PINs on the keys, the build marker. The [two-letter commands](SERIAL_CLI.md) work on `SERIAL USB`.
+
+## Parts
+
+| Where | What |
+| --- | --- |
+| `firmware/src/storage/vouched*.rs` | The key store on three memories that nobody trusts |
+| `firmware/src/port/*outside.rs` | Start-up, update, daily check and wipe of those memories |
+| `u5boot/src/outside.rs` | The loader's decisions, tested on a PC |
+| `stm32h7/hw` | The chip's registers |
+| `stm32h7/loader` | The loader (41 KB of its 48 KB) |
+| `stm32h7/app` | The firmware: pins, clocks, USB, serial port (658 KB of 1 MB) |
+| `stm32h7/emu*` | The same firmware on an emulated Cortex-M7 (QEMU) |
+| `stm32h7/tests` | Tests, and `whole.py`, a model of the whole board |
+| `stm32h7/image.py` | Makes, signs and checks images |
+
+Build one program at a time:
+
+```sh
+cd stm32h7
+cargo build --release -p loader-h7        # HSM_BOOT_KEYS=... for your own keys
+cargo build --release -p hsm-h7           # for the bench: runs on an open chip
+cargo build --release -p hsm-h7 --no-default-features --features all-modules,serial-cli   # for a closed chip
+python3 image.py make target/thumbv7em-none-eabihf/release/hsm-h7 hsm.bin --key owner --security 1 --release 2.3.0
+```
+
+## Start-up
+
+1. The chip starts the loader in its own flash.
+2. The loader checks the option bytes. A closed chip with another lock missing goes no further.
+3. It tests its own signature check, then takes the first good image from the 64 MB flash, backup A or backup B.
+4. It copies the image to the working memory and checks the copy there, twice: ML-DSA-87 signature, SHA-384 hash and version. The firmware runs from that copy, which is read-only from then on.
+5. An image older than the lowest accepted version is refused. That version goes up only once a newer image starts from the 64 MB flash.
+6. The loader hides itself until the next reset and starts the image.
+
+Red blinks instead of a start:
+
+| Blinks | Meaning |
+| --- | --- |
+| 1 | No good image on any of the three memories |
+| 2 | Only images that are too old |
+| 3 | The chip's own flash failed |
+| 4 | The chip is closed, but another lock is missing |
+| 5 | The signature check itself doesn't work |
+| 6 | The working memory doesn't answer |
+
+If the board starts over and over with a dark screen, the chip's noise source has failed.
+
+## The three memories
+
+| At | 64 MB flash | Backup A, backup B |
+| --- | --- | --- |
+| 1 MB | Firmware | The same firmware |
+| 2 MB | Key store | The same key store |
+| 4 MB | An update that waits | |
+
+The SE052F keeps a hash of the newest key store and the PIN counts. So no copy has to be trusted: one that is old, damaged or from another box doesn't match.
+
+| What happens | What the box does |
+| --- | --- |
+| One memory is lost or damaged | Works on. Screen and red light say which. It is mended as soon as the chip takes it |
+| Two are lost | Keys still work; new keys are refused |
+| Power fails during a change | The change is either done or dropped. Nothing else is lost, and no PIN try comes back |
+| All copies are older than the SE052F remembers | Refused. `OD` opens the store to read only, and `AS` accepts it, with the officer's PIN and a press |
+| The SE052F is missing, or another box's | Nothing opens |
+
+After each start, and then once a day, it reads all three copies of the key store and of the firmware, and mends what differs.
+
+**Losing the SE052F loses the keys**, whatever is on the three memories. Only a backup (`BK`) helps then.
+
+### Backup lock (switch 8)
+
+Switch 8 on: the firmware sets both chips' write protection and the switch holds it. Nothing can change them until the switch is off. Meanwhile:
+
+- new keys are refused, because only one memory could take them;
+- updates and the wipe are refused;
+- the screen says `Backups locked`, and then `Backups behind` after any change.
+
+Switch 8 off: both chips are brought up to date by themselves.
+
+**The switch alone protects nothing.** It only holds a setting that the firmware has to make, so a new chip isn't protected by it.
+
+## Setting up a new board
+
+1. Write `loader-h7` into the chip at `0x08000000`.
+2. Write the signed image at 1 MB (`0x100000`) of the 64 MB flash. The firmware fills both backups from it, in the first few minutes that the board is on. **No tool for this step exists yet.**
+3. Start it, then `SU 5` on the serial port, or `mldsa-ca.py set-up`.
+
+Closing a chip has never been tried. The loader expects these option bytes:
+
+| What | Value |
+| --- | --- |
+| `NVSTATE` | `0x51`, closed |
+| `IROT_SELECT` | `0x6A`, our loader instead of ST's |
+| `WRPS` | sectors 0 to 5 protected |
+| `HDP` area | blocks 0 to 223, which is sectors 0 to 6 |
+
+**The chip's hidden key changes when it is closed.** Everything stored before is lost, so close first, then set up.
+
+## Compromises
+
+- **Keys in use and code are outside the processor.** The firmware runs from the 32 MB working memory, and everything that fits is kept inside, but the code itself isn't. Someone with probes on the open board can read it, and could try to change it while it runs. Variables and the stack, so also keys in use, are inside the chip.
+- **The working memory isn't encrypted yet.** It holds code only, no keys.
+- **Slower than the chip can go:** 400 of 600 MHz, and 50 MHz to both fast memories, so that no setting depends on a tuning that ST says can fail.
+- **PIV and OpenPGP PIN counts** are only as good as the key store's state. The SE052F counts the SmartCard-HSM PINs itself.
+- **An open chip** uses a key that everyone can work out. It is for the bench.
+- **An SE052F can't move to another main chip.** It stays paired with the first.
+- **Each start writes once** to the three memories and the SE052F.
+- **Updates wait for all three memories.** With the backups locked, an update is refused.
+- **Nothing talks to the W72**, and a wipe doesn't reach it.
+
+## Differences from the specification
+
+`product/family-6-ball-spec.md` on `main` was written at the same time. This is what was built where it says something else:
+
+| Subject | Built |
+| --- | --- |
+| A change that power cut short | Dropped, not finished later |
+| Pairing with the SE052F | At the first start. The link's keys are worked out from the chip's hidden key, not stored |
+| PIV and OpenPGP PIN counts | In the key store, which the SE052F vouches for |
+| Who installs an update | The firmware, not the loader |
+| `OD` | Opens to read only, as the way to `AS` |
+| Encryption of the working memory (M3) | Not yet |
+| Most sensitive code inside the chip (M6) | Not done: all firmware code runs from the working memory |
+
+## What was tested where
+
+| Part | PC tests | Emulated Cortex-M7 | Model of the whole board | Real board |
+| --- | --- | --- | --- | --- |
+| Key store on three memories, power cuts, recovery | Yes | Yes | First start and restarts | No |
+| Applets and crypto | Yes | Yes | The start-up self-tests | No |
+| Loader's decisions: copies, old and wrong images | Yes | Yes | Yes | No |
+| Updates | Yes | Yes | No | No |
+| SE052F | Against a model | Against the model | Against the model, over I2C | No |
+| Backup lock, zeroise | Yes | Yes | Yes, with the chips' write protection | No |
+| The finished loader and firmware, pins, clocks, memory drivers, light and screen chips | No | No: stand-ins | Yes | No |
+| Keys, serial port, battery clock | Keys | No | Yes | No |
+| Closed chip: hidden loader, case switch | No | No | Yes, as the manual describes it | No |
+| A dead memory, SE052F or noise source | Yes | Yes | Yes | No |
+| **USB** | No | No: a stand-in | No: only its absence | No |
+| Speeds, signal quality, temperature, power use | No | No | No | No |
+| Flash cut short by a power loss inside the chip | Yes | No | No | No |
+
+**The model is ours**, made from the data sheets. Where we read a data sheet wrongly, the model is wrong in the same way.
+
+First on a bench chip, in this order: clocks and power; the working memory and the 64 MB flash; the loader's blinks without an image; the backup chips; noise source and hidden key; SE052F; USB; then one chip taken through every lock.
+
+```sh
+cd stm32h7
+cargo build --release -p emu-loader-h7 && cargo build --release -p emu-h7
+cargo build --release -p loader-h7 && cargo build --release -p hsm-h7
+python3 -m pytest tests                  # needs QEMU, `unicorn` and the test boot key (U5_BOOT_KEY)
+```

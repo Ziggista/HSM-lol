@@ -206,6 +206,33 @@ jobs:
         # Without U5_BOOT_KEY the update tests are skipped.
         run: python3 -m pytest -q tests
 
+  # Board family 6, ball version: the STM32H7S3 loader and firmware, on an
+  # emulated Cortex-M7 and on a model of the whole board (docs/STM32H7.md).
+  stm32h7:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable, 2026-10-16
+        with:
+          toolchain: stable
+          targets: thumbv7em-none-eabihf
+          components: rustfmt
+      - run: sudo apt-get update && sudo apt-get install -y gcc-arm-none-eabi qemu-system-arm
+      - run: pip install pytest 'cryptography>=47' unicorn
+      - name: Build
+        working-directory: stm32h7
+        # One at a time: the loaders must not get the firmware's features.
+        run: |
+          cargo fmt --all -- --check
+          cargo build --release -p loader-h7
+          cargo build --release -p hsm-h7
+          cargo build --release -p emu-loader-h7
+          cargo build --release -p emu-h7
+      - name: Emulated and modelled board
+        working-directory: stm32h7
+        # Without U5_BOOT_KEY all of them are skipped.
+        run: python3 -m pytest -q tests
+
   lint:
     runs-on: ubuntu-latest
     steps:

@@ -10,4 +10,5 @@ pub mod install;
 pub mod map;
 #[cfg(feature = "model")]
 pub mod model;
+pub mod outside;
 pub mod version;

@@ -1,0 +1,18 @@
+# The STM32H7S3 binaries (board family 6, ball version).  A workspace of
+# their own, as for the STM32U5: another processor and newer chip support.
+[workspace]
+members = ["hw", "loader", "app", "emu", "emu-hw", "emu-loader"]
+resolver = "2"
+
+[workspace.package]
+version = "2.3.0"
+edition = "2021"
+license = "MIT"
+
+# As in the main workspace; `strip` off, because the image tools read the ELF.
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+debug = false

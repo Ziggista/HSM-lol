@@ -3087,7 +3087,8 @@ fn handle_store_status(store: &mut dyn KeyStore) -> ApduResponse {
 }
 
 /// The copies of a redundant store (`storage::mirror`):
-/// `version u8 (1) | chips u8 (bit 0 chip A, bit 1 chip B in use)
+/// `version u8 (1) | chips u8 (bit 0 chip A, bit 1 chip B in use; bit 2 on
+/// family 6 only: the 64 MB flash is NOT)
 /// | internal sectors repaired u16 | chip A u16 | chip B u16
 /// | counter log u16 | binding u16 | sectors nothing could repair u16
 /// | failed chip writes u16 | lifetime repairs u32` (big-endian; all but the
@@ -3112,7 +3113,7 @@ fn handle_store_health(store: &mut dyn KeyStore, cmd: &ApduCommand<'_>) -> ApduR
         .unwrap_or(0);
     let mut out = [0u8; 20];
     out[0] = 1;
-    out[1] = u8::from(h.chip_ok[0]) | u8::from(h.chip_ok[1]) << 1;
+    out[1] = u8::from(h.chip_ok[0]) | u8::from(h.chip_ok[1]) << 1 | u8::from(h.main_lost) << 2;
     let counts = [
         h.internal_repaired,
         h.chip_repaired[0],

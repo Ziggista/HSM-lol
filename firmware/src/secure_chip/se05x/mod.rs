@@ -26,10 +26,11 @@
 //! the secrets and use up the attempts.  They can't read a secret.
 
 mod scp03;
+mod state;
 mod t1;
 
 #[cfg(test)]
-mod model;
+pub(crate) mod model;
 
 pub use scp03::Keys;
 
@@ -282,6 +283,11 @@ impl<B: Bus> Se05x<B> {
             key_set: None,
             foreign: false,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn bus_mut(&mut self) -> &mut B {
+        &mut self.bus
     }
 
     /// Whether a chip that knows this board answers, and to which keys.
@@ -673,5 +679,21 @@ impl<B: Bus> SecureChip for Se05x<B> {
         } else {
             Err(ChipError::Link)
         }
+    }
+
+    fn state(&mut self) -> Result<State, ChipError> {
+        self.newest_state()
+    }
+    fn commit_state(&mut self, next: &State) -> Result<(), ChipError> {
+        self.make_newest(next)
+    }
+    fn forget_old_key(&mut self) -> Result<(), ChipError> {
+        self.overwrite_old_key()
+    }
+    fn forget_store_keys(&mut self) -> Result<(), ChipError> {
+        self.overwrite_all_keys()
+    }
+    fn check_version(&mut self, mine: u32) -> Result<(), ChipError> {
+        self.witness_version(mine)
     }
 }
