@@ -37,6 +37,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   USB, and PINs from the computer are refused unless the SO-PIN allows them.
   OpenSC sees a reader with a PIN pad. Never run on a real board.
 - `mldsa-ca.py set-up`, `new-user-pin`, `change-pin` and `pins-from`.
+- **Family 6, ball version** (STM32H7S3L8H6H, `stm32h7/`, `docs/STM32H7.md`):
+  keys and firmware on three memories outside the chip, none of them trusted,
+  with the SE052F vouching for the newest key store. The loader starts from any
+  of the three. The backup lock, zeroise, the serial commands and the battery
+  clock work on a model of the whole board. Never run on a real board.
+- `HL` also says whether the backup lock is on.
 - **Two-letter commands on a serial port** (feature `serial-cli`,
   `docs/SERIAL_CLI.md`): a whole certificate authority from a terminal, with
   sub CAs, revocation lists, backups, a log and storage repair. PINs, paper

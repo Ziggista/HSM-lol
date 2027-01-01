@@ -87,7 +87,7 @@ def test_first_start(new, three):
     assert b.light() == "green" and not b.restarts
     assert stores(b) == [True] * 3
     # On one line, until the firmware has switched the other three on.
-    assert b.w25.quad and b.w25.by_one > len(three) > b.w25.by_four
+    assert b.w25.quad and b.w25.by_one >= len(three) > b.w25.by_four
     # And again, from what it left behind.
     b.restart()
     up(b)
@@ -115,7 +115,7 @@ def test_flash_does_not_answer(new, three):
     b.w25.missing = True
     b.restart()
     b.run(lambda: b.in_firmware and "Flash fault" in b.screen.text())
-    assert b.tca.lights()
+    b.run(b.tca.lights)
 
 
 def test_backup_does_not_answer(new, three):

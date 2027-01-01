@@ -83,6 +83,7 @@ class Board(base.Device):
     def __init__(self, img, number=1, chip=None, starts=True):
         """`chip`: an SE052F that lives longer than this board."""
         self.monitor = tempfile.mktemp(prefix="hsm-qemu-")
+        self.port = self.monitor + "-serial"  # this emulator has none
         self.own_chip = chip is None
         self.chip = chip or SecureChip()
         self.factory = tempfile.NamedTemporaryFile(prefix="hsm-image-")
