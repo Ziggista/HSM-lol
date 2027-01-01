@@ -29,8 +29,6 @@ mod simd;
 mod slot;
 mod steer;
 
-use gauss::Bench;
-use zeroize::Zeroize;
 use keygen::keygen;
 pub use link::CHUNK;
 pub use params::{Row, ROWS};
@@ -42,8 +40,8 @@ pub use slot::{Ask, Slot, Status};
 pub type Digest = [u8; 64];
 pub type Key = [u8; 32];
 
-/// Words of 64 bits that a session works in, beside the [Bench] of a single draw.
-const SPACE: usize = 59 * 1024 / 8;
+/// Words of 64 bits that a session works in.
+const SPACE: usize = 60 * 1024 / 8;
 
 /// Why a step ended. The session is over in each case.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -94,16 +92,6 @@ pub fn message_code(ctx: &[u8], msg: &[u8]) -> [u8; CODE] {
     s.absorb(ctx);
     s.absorb(msg);
     s.digest()
-}
-
-/// Calls f with room for one draw of a nonce, on the stack.
-#[inline(never)]
-fn bench<T>(f: impl FnOnce(&mut Bench) -> T) -> T {
-    const EMPTY: Bench = Bench::new();
-    let mut bench = EMPTY;
-    let out = f(&mut bench);
-    bench.zeroize();
-    out
 }
 
 /// The first T of the space, and the space after it.

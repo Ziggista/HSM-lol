@@ -13,7 +13,7 @@
 //!
 //! Rime's library takes the same values in another order within steps 3 and 4. The order here lets the box hash them as
 //! they pass. It keeps no nonce between the steps, since each follows from a token of 64 bytes.
-use crate::gauss;
+use crate::gauss::{sample, Sets};
 use crate::hash::{h, hk, Framed, COIN, F, MASK, NONCE, TAG};
 use crate::keccak::{Stream, Xof};
 use crate::link::{Link, Want};
@@ -22,7 +22,7 @@ use crate::ring::{freeze, freeze64, image_row, ntt, pack, sample_in_ball, unpack
 use crate::sets::{has, members, place, quorum, Parties, Party};
 use crate::share::{Share, Short};
 use crate::steer::{Reach, Steer};
-use crate::{bench, same, take, xor, Abort, Digest, Key, Show, CODE};
+use crate::{same, take, xor, Abort, Digest, Key, Show, CODE};
 use core::hint::black_box;
 use zeroize::{Zeroize, Zeroizing};
 
@@ -58,11 +58,11 @@ struct Signer<'a> {
 }
 impl Signer<'_> {
     /// Draws the nonce of attempt k.
-    fn nonce(&self, k: usize, y: &mut Nonce<'_>) -> Result<(), Abort> {
+    fn nonce(&self, k: usize, sets: &mut Sets, y: &mut Nonce<'_>) -> Result<(), Abort> {
         let label = h(b"nonce").part(&self.tk[..]).word(k as u16).public();
         let mut f = F::new(&self.share.own, NONCE, &label);
         let patterns = &self.row.tables[512..];
-        let good = bench(|b| gauss::sample(self.row.v, patterns, b, |m, b| f.block(m, b), y.one, y.two));
+        let good = sample(self.row.v, patterns, sets, |m, b| f.block(m, b), y.one, y.two);
         if good {
             Ok(())
         } else {
@@ -282,11 +282,12 @@ impl Signer<'_> {
         pad.squeeze(&mut cm);
         link.write(&cm).await;
         let (one, space) = take(space);
-        let (two, _) = take(space);
+        let (two, space) = take(space);
+        let (sets, _) = take::<Sets>(space);
         let mut y = Nonce { one, two };
         for k in 0..self.row.attempts {
             link.breathe().await;
-            self.nonce(k, &mut y)?;
+            self.nonce(k, sets, &mut y)?;
             y.one.iter_mut().for_each(ntt);
             for r in 0..K {
                 let mut out = [0; PART / K];
@@ -390,13 +391,14 @@ impl Signer<'_> {
     ) -> Result<(), Abort> {
         let (share, space) = take::<Short>(space);
         let (one, space) = take(space);
-        let (two, _) = take(space);
+        let (two, space) = take(space);
+        let (sets, _) = take::<Sets>(space);
         let mut y = Nonce { one, two };
         self.share.scaled(self.s, share)?;
         let mut bits = [0u8; MOST_ATTEMPTS.div_ceil(8)];
         for (k, pick) in picks.iter().enumerate().filter(|(_, p)| **p != NONE) {
             link.breathe().await;
-            self.nonce(k, &mut y)?;
+            self.nonce(k, sets, &mut y)?;
             let c = Turns::new(&sample_in_ball(pick));
             if !self.accepts(lb, k, &c, share, &y) {
                 continue;

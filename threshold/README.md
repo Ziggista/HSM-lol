@@ -1,0 +1,82 @@
+# M-of-N signing
+
+Several boxes hold one ML-DSA-87 key, and some of them have to agree before a certificate is signed: any 3 of 5, for example. No box and no computer ever holds the key. The certificate is an ordinary one.
+
+**Only the ball board (family 6, STM32H7S3L8H6H) has this.** The other boards can't build it.
+
+**Throwaway keys only, for now:**
+
+- The method is [Rime](https://github.com/anthropics/crypto-notes) (note 000001). It is new, was written with AI, and has not been reviewed by others. There is no standard yet.
+- Pending patents on a related method may cover it.
+- This code has run in emulators only, never on a real box.
+
+## Use it
+
+Build the computer's part once with `cargo build --release` in `threshold/pc`. The rest is `tools/python/mofn-ca.py`; its `--help` lists every command.
+
+| Step | On the computer | On the boxes |
+| --- | --- | --- |
+| Make the key | `mofn-ca.py make --need 3 --name "Lab root" --out root.mofn` with all 5 boxes plugged in | PIN. Compare the code on all screens and the computer, then `APPROVE` on each |
+| Root certificate | `mofn-ca.py root root.mofn --cn "Lab Root" --out root.pem` with any 3 | PIN. Compare the code, then `APPROVE` on those 3 |
+| Sign a request | `mofn-ca.py issue root.mofn --ca root.pem --csr leaf.csr --out leaf.pem` | The same |
+
+- **Keep copies of the `.mofn` file.** It holds no secret, but the boxes can't sign without it.
+- **A box's part has no backup.** With 3 of 5, two boxes may break. If a third one goes, the key is gone.
+- **Sometimes it asks for the presses again.** That is part of the method: about 1 key in 100, and 1 signature in 40 at 3 of 5.
+- All the boxes of a step have to be plugged into one computer at the same time.
+
+Sizes: 2 to 5 boxes, and 2 or more of them sign. A box has room for parts of 8 keys.
+
+## What a box protects against
+
+| If | Then |
+| --- | --- |
+| The computer is hacked | It can't sign without the presses. It can show you a false name for what you sign, so compare the boxes' code with one worked out on a second computer: `--save-signed FILE`, then `mofn-ca.py code FILE` there |
+| The computer puts its own box into a new key | The codes on the screens differ from box to box, or from the code of the boxes you meant. So compare before you press |
+| A message is changed on the way | The step ends, and nothing that helps a forger leaves the box |
+| Fewer boxes than needed are stolen | They can't sign |
+| A box is unplugged or restarts in the middle | It forgets the session. Nothing of a session is ever stored |
+| One box cheats | It can stop a signature. The others don't learn which box it was |
+
+Not covered: changing which boxes hold a key, splitting a key that exists already, and replacing a lost box. Each needs a new key.
+
+## How it fits
+
+The original program keeps every attempt of a session in memory and needs 1.2 to 2.7 MB at 3 of 5. Here a box keeps 64 bytes and works the values out again in the next step, and the computer sends the long lists a second time. The box checks them against a hash before anything depends on them. So nothing goes to the outside memory.
+
+Measured on an emulated Cortex-M7, 3 of 5, one box:
+
+| | Making a key | Signing |
+| --- | --- | --- |
+| Fixed memory (main SRAM) | 79 KB, shared by both | |
+| Stack at its deepest | 34 KB | 78 KB |
+| Instructions | 1.2 billion | 2.7 billion |
+| At 600 MHz, **estimated** | 2 to 3 s | 5 s |
+
+The emulator counts instructions and not time, so the seconds are a guess until a real chip has run it.
+
+## Folders
+
+| | |
+| --- | --- |
+| `src/` | One box's side, without the firmware around it. `sign.rs` and `keygen.rs` begin with what goes over the wire |
+| `tables/` | Numbers for each size, made by `cargo run --release --bin tables -- ../tables` in `pc/` |
+| `pc/host/` | The computer's side, and the tests |
+| `pc/vendor/` | Rime's own library and what it needs, unchanged but for left-out tests |
+| `board/` | Runs one box's part on an emulated Cortex-M7 and measures it: `board/run.sh "3 5"` |
+| [`firmware/.../threshold.rs`](../firmware/src/protocol/sc_hsm/commands/threshold.rs) | The commands: `80 54 70` to `80 54 74` |
+
+## How it is tested
+
+- **Against the original, byte for byte.** For all ten sizes, every message of every box equals the one of Rime's library for the same random bytes, in key making and signing.
+- **With something changed.** One bit is changed at hundreds of places in what the computer sends. No such change gave a signature or a usable key. Also tried: a person who says no, a step left out or repeated, another box, and a full store.
+- **Whole boxes.** `stm32h7/tests/test_threshold.py` runs five emulated ball boards with the full firmware and `mofn-ca.py`. The certificates are checked with the `cryptography` package, which knows nothing of M-of-N.
+
+```sh
+(cd threshold/pc && cargo test --release)
+(cd stm32h7 && python3 -m pytest tests/test_threshold.py)
+```
+
+## Licences
+
+This code is under the MIT licence, like the rest. It follows Rime's library, and `pc/vendor/` holds copies of it: MIT or CC0-1.0, at your choice ([MIT](pc/vendor/LICENSE-MIT), [CC0](pc/vendor/LICENSE-CC0)).

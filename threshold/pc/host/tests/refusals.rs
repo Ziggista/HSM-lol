@@ -191,7 +191,7 @@ fn keygen(i: usize) -> (Vec<Vec<u8>>, usize) {
         for (i, kept) in kept.iter().enumerate() {
             boxes.push(Box::new(Kept(Local::keygen(Owner::new(i, run)), kept.clone())));
         }
-        if make(&mut boxes, 2, b"test").is_ok() {
+        if make(&mut boxes, 2, b"test", |_| {}).is_ok() {
             return (kept[i].lock().unwrap().clone(), run);
         }
     }

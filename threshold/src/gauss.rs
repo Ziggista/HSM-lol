@@ -20,28 +20,19 @@ const PLANES: usize = 64 * 17 * PER;
 const ENTRY_BITS: usize = 104;
 const LEVELS: usize = 12;
 
-/// The working memory of a draw.
-pub struct Bench {
-    /// Bit i of planes[p] is bit p of string i.
-    planes: [u64; PLANES],
-    /// sets[k][s] says whether the index is 4 k + c for a bit c of s.
-    sets: [[Four; 16]; 64],
-    /// The bits of the entry at the index.
-    entry: [Four; ENTRY_BITS],
-}
+/// sets[k][s] says whether the index is 4 k + c for a bit c of s. The 32 KB come from the caller, so that the stack needs
+/// less.
+pub type Sets = [[Four; 16]; 64];
 
-impl Bench {
-    /// An empty bench, for a place that is not zeros yet.
-    pub const fn new() -> Self {
-        Self { planes: [0; PLANES], sets: [[ZERO; 16]; 64], entry: [ZERO; ENTRY_BITS] }
-    }
+/// The working memory of a draw.
+struct Bench<'a> {
+    /// Bit i of planes[p] is bit p of string i.
+    planes: &'a mut [u64; PLANES],
+    sets: &'a mut Sets,
+    /// The bits of the entry at the index.
+    entry: &'a mut [Four; ENTRY_BITS],
 }
-impl Default for Bench {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-impl Zeroize for Bench {
+impl Zeroize for Bench<'_> {
     fn zeroize(&mut self) {
         self.planes.zeroize();
         self.sets.as_flattened_mut().as_flattened_mut().zeroize();
@@ -135,7 +126,7 @@ fn add(y: &mut Number, x: &Number) {
     }
 }
 
-impl Bench {
+impl Bench<'_> {
     /// The planes p, p + step, p + 2 step and p + 3 step.
     #[inline(always)]
     fn read(&self, p: usize, step: usize) -> Four {
@@ -278,17 +269,20 @@ impl Bench {
 
 /// Draws both parts of a nonce of variances 32 v and v from the blocks that `block` gives by number, and says whether
 /// the draw is good. A draw fails, with negligible chance, if four values of one string tie with their thresholds, and
-/// its output is then zero.
+/// its output is then zero. It takes 64 KB of the stack, and leaves no copy of a secret there or in the sets.
+#[inline(never)]
 pub fn sample(
     v: u32,
     patterns: &'static [u8],
-    bench: &mut Bench,
+    sets: &mut Sets,
     block: impl FnMut(u32, &mut [u8]),
     one: &mut [Poly; L],
     two: &mut [Poly; K],
 ) -> bool {
     let (w1, w2) =
         (Width::new(32 * u64::from(v), &patterns[..PATTERN]), Width::new(u64::from(v), &patterns[PATTERN..]));
+    let (mut planes, mut entry) = ([0; PLANES], [ZERO; ENTRY_BITS]);
+    let mut bench = Bench { planes: &mut planes, sets, entry: &mut entry };
     bench.lay(block);
     let first = 48 * LANES + 177;
     let second = first + 4 * L * w1.bits;

@@ -17,6 +17,9 @@
 //! All need the user PIN.  Making a key, each signature and deleting wait for
 //! a press of APPROVE, with the code on the screen that the PC shows too.
 
+#[cfg(all(target_arch = "arm", not(feature = "stm32h7s3")))]
+compile_error!("threshold: only the ball board (stm32h7s3) has the memory and the screen");
+
 use core::fmt::Write as _;
 use pico2hsm_core::apdu::{
     ApduCommand, ApduResponse, SW_CONDITIONS_NOT_SATISFIED, SW_FILE_NOT_FOUND, SW_INCORRECT_P1P2,
@@ -86,8 +89,9 @@ fn load(store: &mut dyn KeyStore, at: u8) -> Result<Option<Share>, u16> {
 
 #[inline(never)] // as above
 fn save(store: &mut dyn KeyStore, at: u8, share: &[u8; SHARE]) -> bool {
+    // Of the type of a key, so that a store with a single good copy refuses it.
     let mut o = KeyObject::new(
-        KeyType::Generic,
+        KeyType::MlDsa,
         threshold_share(at).0,
         AppletId::Domain,
         AlgorithmId::EcdsaP256,
@@ -108,7 +112,12 @@ fn text(show: &Show) -> Lines {
         }
         l
     };
-    let mut lines = [Line::new(), half(&code[..12]), half(&code[12..]), Line::new()];
+    let mut lines = [
+        Line::new(),
+        half(&code[..12]),
+        half(&code[12..]),
+        Line::new(),
+    ];
     let (t, n) = (show.t, show.n);
     match show.signers {
         None => {
@@ -144,6 +153,8 @@ fn breathe() -> bool {
     crate::SESSION_EPOCH.load(SeqCst) == crate::APDU_EPOCH.load(SeqCst)
 }
 
+/// The sub-commands but [`exchange`].
+#[inline(never)] // off the frame of the other commands
 pub(crate) fn handle(
     state: &mut ScHsmState,
     store: &mut dyn KeyStore,
@@ -155,9 +166,6 @@ pub(crate) fn handle(
     }
     if cmd.p2 >= THRESHOLD_SLOTS {
         return ApduResponse::err(SW_INCORRECT_P1P2);
-    }
-    if cmd.p1 == P1_EXCHANGE {
-        return exchange(state, store, cmd.data);
     }
     start(state, store, cmd).unwrap_or_else(ApduResponse::err)
 }
@@ -212,7 +220,20 @@ fn start(
     Ok(ApduResponse::ok(&[]))
 }
 
-fn exchange(state: &ScHsmState, store: &mut dyn KeyStore, piece: &[u8]) -> ApduResponse {
+/// One piece for the session, and what it says to it.
+#[inline(never)] // as above
+pub(crate) fn exchange(
+    state: &ScHsmState,
+    store: &mut dyn KeyStore,
+    cmd: &ApduCommand<'_>,
+) -> ApduResponse {
+    if !state.pin_verified {
+        end();
+        return ApduResponse::err(SW_SECURITY_STATUS);
+    }
+    if cmd.p2 != 0 {
+        return ApduResponse::err(SW_INCORRECT_P1P2);
+    }
     let mut response = ApduResponse::ok(&[0]);
     let _ = response.data.resize(1 + CHUNK, 0);
     let out = response
@@ -220,7 +241,7 @@ fn exchange(state: &ScHsmState, store: &mut dyn KeyStore, piece: &[u8]) -> ApduR
         .last_chunk_mut::<CHUNK>()
         .expect("resized to hold it");
     let mut no_press = false;
-    let end = slot().exchange(piece, out, |ask| match ask {
+    let end = slot().exchange(cmd.data, out, |ask| match ask {
         Ask::Approve(show) => {
             let yes = crate::presence::require_saying(&text(&show)).is_ok();
             no_press = !yes;
@@ -246,10 +267,24 @@ mod tests {
     use crate::protocol::sc_hsm::policy_tests::{logged_in, run, BlobStore};
     use crate::protocol::sc_hsm::ScHsm;
 
-    fn send(hsm: &mut ScHsm, store: &mut BlobStore, p1: u8, p2: u8, data: &[u8]) -> (u16, heapless::Vec<u8, 4700>) {
+    fn send(
+        hsm: &mut ScHsm,
+        store: &mut BlobStore,
+        p1: u8,
+        p2: u8,
+        data: &[u8],
+    ) -> (u16, heapless::Vec<u8, 4700>) {
         let mut a: heapless::Vec<u8, 4700> = heapless::Vec::new();
-        a.extend_from_slice(&[0x80, 0x54, p1, p2, 0, (data.len() >> 8) as u8, data.len() as u8])
-            .unwrap();
+        a.extend_from_slice(&[
+            0x80,
+            0x54,
+            p1,
+            p2,
+            0,
+            (data.len() >> 8) as u8,
+            data.len() as u8,
+        ])
+        .unwrap();
         if data.is_empty() {
             a.truncate(4);
         }
@@ -261,7 +296,10 @@ mod tests {
     #[test]
     fn a_session_needs_the_pin_all_along() {
         let (mut hsm, mut store) = (logged_in(), BlobStore::new());
-        assert_eq!(send(&mut hsm, &mut store, P1_EXCHANGE, 0, &[]).0, sw_of(Abort::Refused));
+        assert_eq!(
+            send(&mut hsm, &mut store, P1_EXCHANGE, 0, &[]).0,
+            sw_of(Abort::Refused)
+        );
         assert_eq!(send(&mut hsm, &mut store, P1_MAKE, 0, &[]).0, 0x9000);
         // The identity key of this run: ready for the description.
         let (sw, r) = send(&mut hsm, &mut store, P1_EXCHANGE, 0, &[]);
@@ -269,11 +307,17 @@ mod tests {
         hsm.state.pin_verified = false;
         assert_eq!(send(&mut hsm, &mut store, P1_EXCHANGE, 0, &[]).0, 0x6982);
         hsm.state.pin_verified = true;
-        assert_eq!(send(&mut hsm, &mut store, P1_EXCHANGE, 0, &[]).0, sw_of(Abort::Refused));
+        assert_eq!(
+            send(&mut hsm, &mut store, P1_EXCHANGE, 0, &[]).0,
+            sw_of(Abort::Refused)
+        );
         // Nor does it outlive a command that clears what is under way.
         assert_eq!(send(&mut hsm, &mut store, P1_MAKE, 0, &[]).0, 0x9000);
         hsm.state.clear_dkek_split();
-        assert_eq!(send(&mut hsm, &mut store, P1_EXCHANGE, 0, &[]).0, sw_of(Abort::Refused));
+        assert_eq!(
+            send(&mut hsm, &mut store, P1_EXCHANGE, 0, &[]).0,
+            sw_of(Abort::Refused)
+        );
     }
 
     #[test]
@@ -282,28 +326,47 @@ mod tests {
         for p1 in [P1_SIGN, P1_LIST, P1_DELETE] {
             assert_eq!(send(&mut hsm, &mut store, p1, 3, &[]).0, SW_FILE_NOT_FOUND);
         }
-        assert_eq!(send(&mut hsm, &mut store, P1_MAKE, THRESHOLD_SLOTS, &[]).0, SW_INCORRECT_P1P2);
+        assert_eq!(
+            send(&mut hsm, &mut store, P1_MAKE, THRESHOLD_SLOTS, &[]).0,
+            SW_INCORRECT_P1P2
+        );
         let mut b = [7; SHARE];
         b[..5].copy_from_slice(&[1, 2, 3, 1, 0]);
         assert!(save(&mut store, 3, &b));
         let (sw, r) = send(&mut hsm, &mut store, P1_LIST, 3, &[]);
         assert_eq!((sw, &r[..4], r.len()), (0x9000, &[2, 3, 1, 0][..], 68));
-        assert_eq!(send(&mut hsm, &mut store, P1_SIGN, 3, &[]).0, SW_CONDITIONS_NOT_SATISFIED);
+        assert_eq!(
+            send(&mut hsm, &mut store, P1_SIGN, 3, &[]).0,
+            SW_CONDITIONS_NOT_SATISFIED
+        );
         assert_eq!(send(&mut hsm, &mut store, P1_MAKE, 3, &[]).0, 0x9000);
         b[4] = 1;
         assert!(save(&mut store, 3, &b));
-        assert_eq!(send(&mut hsm, &mut store, P1_MAKE, 3, &[]).0, SW_CONDITIONS_NOT_SATISFIED);
+        assert_eq!(
+            send(&mut hsm, &mut store, P1_MAKE, 3, &[]).0,
+            SW_CONDITIONS_NOT_SATISFIED
+        );
         assert_eq!(send(&mut hsm, &mut store, P1_SIGN, 3, &[]).0, 0x9000);
-        let no = crate::presence::mock::unattended(|| send(&mut hsm, &mut store, P1_DELETE, 3, &[]).0);
+        let no =
+            crate::presence::mock::unattended(|| send(&mut hsm, &mut store, P1_DELETE, 3, &[]).0);
         assert_eq!(no, crate::presence::SW_NOT_APPROVED);
         assert_eq!(send(&mut hsm, &mut store, P1_DELETE, 3, &[]).0, 0x9000);
-        assert_eq!(send(&mut hsm, &mut store, P1_LIST, 3, &[]).0, SW_FILE_NOT_FOUND);
+        assert_eq!(
+            send(&mut hsm, &mut store, P1_LIST, 3, &[]).0,
+            SW_FILE_NOT_FOUND
+        );
     }
 
     #[test]
     fn the_screen_says_who_signs_and_what() {
         let code = *b"fifteen letters";
-        let mut show = Show { t: 5, n: 5, party: 2, signers: Some(0b11111), code };
+        let mut show = Show {
+            t: 5,
+            n: 5,
+            party: 2,
+            signers: Some(0b11111),
+            code,
+        };
         let l = text(&show);
         assert_eq!((&l[0][..], &l[3][..]), ("SIGN 5 of 5", "Boxes 1 2 3 4 5"));
         assert_eq!((l[1].len(), l[2].len()), (14, 14));

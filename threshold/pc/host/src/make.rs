@@ -17,7 +17,13 @@ fn rime<T>(r: Result<T, rime::Abort>) -> Result<T, String> {
 }
 
 /// Makes a key that t of these boxes can use. The person approves once on each box, after comparing the codes.
-pub fn make(boxes: &mut [Box<dyn Talk + Send>], t: usize, name: &[u8]) -> Result<Made, String> {
+/// `show` gets the identifier that the boxes' codes are the start of, before they show them.
+pub fn make(
+    boxes: &mut [Box<dyn Talk + Send>],
+    t: usize,
+    name: &[u8],
+    show: impl FnOnce(&[u8; 64]),
+) -> Result<Made, String> {
     let n = boxes.len();
     let keys = ask_all(boxes, &vec![vec![]; n])?;
     if keys.iter().any(|k| k.len() != IDENTITY) {
@@ -28,6 +34,7 @@ pub fn make(boxes: &mut [Box<dyn Talk + Send>], t: usize, name: &[u8]) -> Result
     let mut relay = rime(Relay::new(&description))?;
     assert_eq!(description[1], SUITE);
 
+    show(&pico2hsm_threshold::hash::hk(b"description").part(&description).public());
     let first = ask_all(boxes, &vec![description.clone(); n])?;
     let second = ask_all(boxes, &rime(relay.round(&first))?)?;
     let replies = rime(relay.round(&second))?;
@@ -68,7 +75,23 @@ fn hidden_images(t: u16, n: u16, third: &[Vec<u8>]) -> Vec<u8> {
     out
 }
 
+const MAGIC: &[u8] = b"pico2hsm M-of-N key 1\n";
+
 impl Made {
+    /// The key as a file: a line, the length of the description in 4 bytes, the description, and the rest.
+    pub fn encode(&self) -> Vec<u8> {
+        let len = (self.description.len() as u32).to_le_bytes();
+        [MAGIC, &len, &self.description, &self.confirmed].concat()
+    }
+    pub fn decode(x: &[u8]) -> Option<Self> {
+        let (len, x) = x.strip_prefix(MAGIC)?.split_first_chunk()?;
+        let (description, confirmed) = x.split_at_checked(u32::from_le_bytes(*len) as usize)?;
+        Some(Self { description: description.to_vec(), confirmed: confirmed.to_vec() })
+    }
+    /// What people call the key.
+    pub fn name(&self) -> &[u8] {
+        &self.description[5..5 + usize::from(self.description[4])]
+    }
     /// The group, after a check of everything in the file.
     pub fn group(&self) -> Result<rime::Group, String> {
         rime(rime::check_confirmed(&self.description, &self.confirmed))
