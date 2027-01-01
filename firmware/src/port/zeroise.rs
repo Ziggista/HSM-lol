@@ -20,7 +20,7 @@ use super::screen::{lines, Line, Lines};
 use crate::presence::Press;
 use crate::storage::mirror::{M95p, SpiPort, Wiped};
 use core::fmt::Write;
-use pico2hsm_u5boot::map;
+use pico2hsm_u5boot::{map, outside};
 
 /// How long APPROVE has to be held.
 pub const HOLD_S: u64 = 10;
@@ -118,7 +118,13 @@ pub fn text(step: Step) -> Lines {
 
 // ─── The mark ────────────────────────────────────────────────────────────────
 
-const MARK_AT: u32 = map::WIPE * PAGE;
+/// The page of the mark, in the main chip.
+const MARK: u32 = if cfg!(feature = "stm32h7s3") {
+    outside::WIPE
+} else {
+    map::WIPE
+};
+const MARK_AT: u32 = MARK * PAGE;
 
 /// A confirmed wipe.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -159,12 +165,12 @@ pub fn requested(flash: &dyn PageFlash) -> Option<Job> {
 
 /// Make it due.
 pub fn request(flash: &dyn PageFlash, job: Job) -> bool {
-    erase(flash, map::WIPE) && flash.program(MARK_AT, &mark(job)) && requested(flash) == Some(job)
+    erase(flash, MARK) && flash.program(MARK_AT, &mark(job)) && requested(flash) == Some(job)
 }
 
 /// Nothing is left: take the mark away.
 pub fn finish(flash: &dyn PageFlash) -> bool {
-    erase(flash, map::WIPE)
+    erase(flash, MARK)
 }
 
 // ─── The wipe ────────────────────────────────────────────────────────────────
@@ -238,10 +244,18 @@ pub struct Targets<'a, A: SpiPort, B: SpiPort> {
     pub bulk: Option<&'a mut dyn Bulk>,
 }
 
+/// What [`Report::internal`] stands for.
+const MAIN_NAME: &str = if cfg!(feature = "stm32h7s3") {
+    "Flash "
+} else {
+    "Main "
+};
+
 /// How it went.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Report {
-    /// Key store, PIN counters, binding and key pool on the main chip.
+    /// Key store, PIN counters, binding and key pool on the main chip; on
+    /// family 6, on the 64 MB flash.
     pub internal: bool,
     pub backups: [Wiped; 2],
     /// The secure chip is blank.
@@ -277,7 +291,7 @@ impl Report {
         // What is still there, shortest names that a person can look up.
         let mut left = Line::new();
         for (bad, name) in [
-            (!self.internal, "Main "),
+            (!self.internal, MAIN_NAME),
             (self.backups[0] != Wiped::Yes, "A "),
             (self.backups[1] != Wiped::Yes, "B "),
             (self.secure_chip_used && !self.secure_chip, "SE052F"),
@@ -327,6 +341,35 @@ pub fn wipe<A: SpiPort, B: SpiPort>(
         r.bulk = t.bulk.as_mut().map(|b| wipe_bulk(*b, each));
     }
     r
+}
+
+/// A memory of family 6.
+pub trait Outside {
+    /// Erase all that the key store ever used, and see that it is blank.
+    fn wipe(&mut self, each: &mut dyn FnMut()) -> Wiped;
+}
+
+/// The same for a board that keeps its keys on three memories outside the
+/// main chip (the flash, backup A, backup B).  The secure chip comes first:
+/// its part of the store key is in no memory, so without it none of them can
+/// be read any more.
+pub fn wipe_outside(
+    job: Job,
+    memories: [&mut dyn Outside; 3],
+    secure_chip: &mut dyn FnMut() -> bool,
+    each: &mut dyn FnMut(&Lines),
+) -> Report {
+    let now = text(Step::Go);
+    each(&now);
+    let secure_chip = secure_chip();
+    let [flash, a, b] = memories.map(|m| m.wipe(&mut || each(&now)));
+    Report {
+        internal: flash == Wiped::Yes,
+        backups: [a, b],
+        secure_chip,
+        secure_chip_used: job.secure_chip,
+        bulk: None,
+    }
 }
 
 #[cfg(test)]

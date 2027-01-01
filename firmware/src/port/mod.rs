@@ -22,6 +22,10 @@ pub mod flash;
 pub mod keypad;
 #[cfg(port)]
 pub mod marker;
+#[cfg(any(feature = "stm32h7s3", test))]
+pub mod nor;
+#[cfg(any(all(port, feature = "stm32h7s3"), test))]
+pub mod outside;
 pub mod panel;
 pub mod pin_pad;
 #[cfg(port)]

@@ -112,7 +112,10 @@ pub struct Health {
 impl Health {
     /// Every copy works and nothing is lost.
     pub fn whole(&self) -> bool {
-        !self.main_lost && self.chip_ok == [true; CHIPS] && self.unrepaired == 0 && self.chip_errors == 0
+        !self.main_lost
+            && self.chip_ok == [true; CHIPS]
+            && self.unrepaired == 0
+            && self.chip_errors == 0
     }
 
     /// Everything put right since power-up.

@@ -74,12 +74,7 @@ fn checked(flash: &dyn PageFlash, page: u32, keys: &[Key]) -> Option<Header> {
 }
 
 /// Twice, with a random delay in between, against a well-timed glitch.
-fn good(
-    flash: &dyn PageFlash,
-    page: u32,
-    keys: &[Key],
-    pause: &mut dyn FnMut(),
-) -> Option<Header> {
+fn good(flash: &dyn PageFlash, page: u32, keys: &[Key], pause: &mut dyn FnMut()) -> Option<Header> {
     let first = checked(flash, page, keys)?;
     pause();
     let second = core::hint::black_box(checked(flash, page, keys))?;
@@ -146,6 +141,9 @@ pub enum Outcome {
     Nothing,
     /// It is in place: restart.  Which of the three took it.
     Done([bool; 3]),
+    /// It is what runs already, and is everywhere now: an install that had
+    /// been cut short.  No restart.
+    Finished([bool; 3]),
     /// The backups are locked, so it waits on.
     Locked,
     /// It may not run here; it is gone.
@@ -158,9 +156,7 @@ fn sector_of(flash: &dyn PageFlash, len: u32, s: u32) -> Option<[u8; SECTOR]> {
     let mut b = [0xFF; SECTOR];
     let at = s * SECTOR as u32;
     let n = (len - at).min(SECTOR as u32) as usize;
-    flash
-        .read(STAGING * PAGE + at, &mut b[..n])
-        .then_some(b)
+    flash.read(STAGING * PAGE + at, &mut b[..n]).then_some(b)
 }
 
 fn same(slot: &mut dyn Slot, s: u32, want: &[u8; SECTOR]) -> bool {
@@ -186,12 +182,12 @@ fn put(slot: &mut dyn Slot, waiting: &dyn PageFlash, len: u32, tick: &mut dyn Fn
 
 /// Install what is waiting on the flash.  For the start of the firmware,
 /// before anything else uses the memories.  `slots`: the flash, A, B.
-/// `running`: the security version of this very firmware.
+/// `running`: the header of this very firmware.
 pub fn install(
     waiting: &dyn PageFlash,
     slots: &mut [&mut dyn Slot; 3],
     keys: &[Key],
-    running: u32,
+    running: &[u8; HEADER],
     locked: bool,
     pause: &mut dyn FnMut(),
     tick: &mut dyn FnMut(),
@@ -208,8 +204,9 @@ pub fn install(
         waiting.erase(STAGING);
         o
     };
-    let Some(h) = good(waiting, STAGING, keys, pause).filter(|h| h.security_version() >= running)
-    else {
+    let oldest = parse(running).map_or(0, |h| h.security_version());
+    let new = good(waiting, STAGING, keys, pause);
+    let Some(h) = new.filter(|h| h.security_version() >= oldest) else {
         return forget(Outcome::Refused);
     };
     let mut took = [false; 3];
@@ -221,18 +218,30 @@ pub fn install(
         return forget(Outcome::Failed);
     }
     took[0] = put(slots[0], waiting, h.len(), tick);
-    forget(Outcome::Done(took))
+    forget(if h.raw == *running {
+        Outcome::Finished(took)
+    } else {
+        Outcome::Done(took)
+    })
 }
 
-/// Put sector `s` of a memory's image right if it differs from the running
-/// one.  `None`: that was past the end.  `Some(true)`: it was wrong and is
-/// right now.
-pub fn restore(slot: &mut dyn Slot, running: &[u8], s: u32) -> Option<bool> {
-    let from = running.get(s as usize * SECTOR..).filter(|r| !r.is_empty())?;
+fn sector_in(image: &[u8], s: u32) -> [u8; SECTOR] {
+    let from = image.get(s as usize * SECTOR..).unwrap_or_default();
     let mut want = [0xFF; SECTOR];
     let n = from.len().min(SECTOR);
     want[..n].copy_from_slice(&from[..n]);
-    Some(!same(slot, s, &want) && slot.replace(s, &want) && same(slot, s, &want))
+    want
+}
+
+/// Sector `s` of a memory's image is that of `running`.
+pub fn same_as(slot: &mut dyn Slot, running: &[u8], s: u32) -> bool {
+    same(slot, s, &sector_in(running, s))
+}
+
+/// Make it so.
+pub fn restore(slot: &mut dyn Slot, running: &[u8], s: u32) -> bool {
+    let want = sector_in(running, s);
+    slot.replace(s, &want) && same(slot, s, &want)
 }
 
 #[cfg(test)]
@@ -300,7 +309,7 @@ mod tests {
                 mem: [mem(), mem(), mem()],
                 inside: Model::leak(PAGES),
                 waiting: Model::leak(STAGING + 5),
-                ram: vec![0; AREA],
+                ram: [img, &vec![0; AREA - img.len()]].concat(),
                 key,
             }
         }
@@ -329,7 +338,9 @@ mod tests {
                 assert!(self.waiting.program(at, q.try_into().unwrap()));
             }
         }
-        fn install(&mut self, running: u32, locked: bool) -> Outcome {
+        /// As the image in RAM.
+        fn install(&mut self, locked: bool) -> Outcome {
+            let running = self.ram.first_chunk().unwrap();
             let [f, a, b] = &mut self.mem;
             install(
                 self.waiting,
@@ -409,16 +420,22 @@ mod tests {
             fuel.0.set(Some(cut));
             // No power for the last step, forgetting the image, either.
             r.waiting.cut_after(Some(0));
-            r.install(3, false);
+            r.install(false);
             fuel.0.set(None);
             r.waiting.cut_after(None);
             // Whatever happened, it starts, and the install goes on.
             let (running, _) = r.start().unwrap();
-            let o = r.install(running, false);
-            assert_eq!(o, Outcome::Done([true; 3]), "{cut}");
+            let first = running == 3;
+            let o = r.install(false);
+            let want = if first {
+                Outcome::Done
+            } else {
+                Outcome::Finished
+            };
+            assert_eq!(o, want([true; 3]), "{cut}");
             assert_eq!(r.holds(&new), [true; 3], "{cut}");
             assert_eq!(r.start(), Ok((4, 0)));
-            assert_eq!(r.install(4, false), Outcome::Nothing);
+            assert_eq!(r.install(false), Outcome::Nothing);
         }
     }
 
@@ -430,13 +447,13 @@ mod tests {
         let mut r = Rig::new(&fuel, key, &old);
         r.mem[1].dead = true;
         r.wait(&new);
-        assert_eq!(r.install(3, true), Outcome::Locked);
+        assert_eq!(r.install(true), Outcome::Locked);
         assert_eq!(r.holds(&old), [true; 3]);
-        assert_eq!(r.install(3, false), Outcome::Done([true, false, true]));
+        assert_eq!(r.install(false), Outcome::Done([true, false, true]));
         let mut r = Rig::new(&fuel, key, &old);
         (r.mem[1].dead, r.mem[2].dead) = (true, true);
         r.wait(&new);
-        assert_eq!(r.install(3, false), Outcome::Failed);
+        assert_eq!(r.install(false), Outcome::Failed);
         assert_eq!(r.holds(&old), [true; 3]);
         assert_eq!(r.start(), Ok((3, 0)));
     }
@@ -451,9 +468,9 @@ mod tests {
         hurt[9_000] ^= 1;
         for bad in [img(&other, 9), img(&sk, 2), hurt] {
             r.wait(&bad);
-            assert_eq!(r.install(3, false), Outcome::Refused);
+            assert_eq!(r.install(false), Outcome::Refused);
             assert_eq!(r.holds(&old), [true; 3]);
-            assert_eq!(r.install(3, false), Outcome::Nothing);
+            assert_eq!(r.install(false), Outcome::Nothing);
         }
     }
 
@@ -465,9 +482,8 @@ mod tests {
         let mut r = Rig::new(&fuel, key, &good);
         r.mem[2].bytes[5_000] ^= 1;
         r.mem[2].bytes[19_999] ^= 1;
-        let fixed: Vec<_> = (0..9)
-            .map_while(|s| restore(&mut r.mem[2], &good, s))
-            .collect();
+        let fixed = [0, 1, 2, 3, 4]
+            .map(|s| !same_as(&mut r.mem[2], &good, s) && restore(&mut r.mem[2], &good, s));
         assert_eq!(fixed, [false, true, false, false, true]);
         assert_eq!(r.holds(&good), [true; 3]);
     }

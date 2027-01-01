@@ -10,15 +10,14 @@
 //! The steps and their order are those of the RP2350's `main.rs`; what is
 //! missing is the hand-over of flash work between two cores.
 
-use super::flash::{PageFlash, Region};
+use super::flash::PageFlash;
 use super::{panel, pin_pad, screen, zeroise};
 use crate::apdu::dispatcher::Dispatcher;
 use crate::mailbox::{Mailbox, Taken};
 use crate::security::key_management::KeyObject;
-use crate::storage::keystore_v2::{FlashKeyStoreV2, StoreStatus};
-use crate::storage::mirror::{Health, M95p, Mirrored, SpiPort};
-use crate::storage::retry_counter::{CounterLog, RetryCounterBackend};
-use crate::storage::twin_log::TwinLog;
+use crate::storage::keystore_v2::StoreStatus;
+use crate::storage::mirror::{Health, M95p, SpiPort};
+use crate::storage::retry_counter::RetryCounterBackend;
 use crate::storage::{KeyStore, SoPin, SoPinHome, StoreReport};
 use crate::transport::ccid::{CcidError, CcidTransport};
 use crate::watchdog::{self, crumb, ResetCause};
@@ -28,9 +27,20 @@ use embassy_time::{Duration, Instant, Timer};
 use heapless::Vec;
 use pico2hsm_core::error::{HsmError, StorageError};
 use pico2hsm_core::key::{AppletId, KeyId};
-use pico2hsm_u5boot::map;
 use static_cell::StaticCell;
 use zeroize::Zeroizing;
+
+#[cfg(not(feature = "stm32h7s3"))]
+#[path = "run_inside.rs"]
+mod home;
+#[cfg(feature = "stm32h7s3")]
+#[path = "run_outside.rs"]
+mod home;
+#[cfg(feature = "rsa")]
+pub use home::BoardPoolRegion;
+#[cfg(feature = "stm32h7s3")]
+pub use home::{staging, FlashWires};
+pub use home::{BoardCounterLog, BoardKeyStore, BoardStoreChip};
 
 // ─── What the board brings ───────────────────────────────────────────────────
 
@@ -74,18 +84,19 @@ pub struct Parts {
     pub chip_a: Wires,
     pub chip_b: Wires,
     pub secure_chip: ChipWires,
+    /// The 64 MB flash, where the key store and the firmware are.
+    #[cfg(feature = "stm32h7s3")]
+    pub big: FlashWires,
+    /// Who may sign a new firmware: the loader's keys.
+    #[cfg(feature = "stm32h7s3")]
+    pub boot_keys: &'static [pico2hsm_u5boot::image::Key],
     /// A big memory chip that the firmware doesn't use, for the wipe.
+    #[cfg(not(feature = "stm32h7s3"))]
     pub bulk: Option<&'static mut (dyn zeroise::Bulk + Send)>,
     /// What the storage key is made from: a value only this chip can
     /// compute (once locked).  `None`: the hardware failed.
     pub hardware_key: Option<Zeroizing<[u8; 32]>>,
 }
-
-pub type BoardStoreChip = Mirrored<Region, Region, M95p<Wires>, M95p<Wires>>;
-pub type BoardCounterLog = CounterLog<TwinLog<Region, Region>>;
-pub type BoardKeyStore = FlashKeyStoreV2<BoardStoreChip, Region, BoardCounterLog>;
-#[cfg(feature = "rsa")]
-pub type BoardPoolRegion = crate::storage::rsa_pool::PoolRegion<Region>;
 
 /// Builds that may run on an unlocked chip, whose key is no secret.
 pub const DEV_STORAGE_KEY_ALLOWED: bool =
@@ -117,60 +128,6 @@ fn storage_key(hardware: Option<Zeroizing<[u8; 32]>>) -> Option<Zeroizing<[u8; 3
         .ok()?;
     super::note_storage_key(secret);
     Some(key)
-}
-
-fn open_store(
-    flash: &'static dyn PageFlash,
-    a: Wires,
-    b: Wires,
-    key: Option<Zeroizing<[u8; 32]>>,
-) -> (BoardKeyStore, Result<(), StorageError>) {
-    use crate::storage::flash_layout as fl;
-    let region =
-        |offset: u32, size: u32| Region::new(flash, offset / fl::SECTOR, size / fl::SECTOR);
-    let main = region(
-        fl::QMI_KEYSTORE_OFFSET,
-        fl::QMI_KEYSTORE_END - fl::QMI_KEYSTORE_OFFSET,
-    );
-    let tags = region(fl::LEGACY_COUNTER_OFFSET, fl::LEGACY_COUNTER_SIZE);
-    let Ok(mut mirrored) = Mirrored::open(main, tags, fl::LEGACY_COUNTER_SECTORS, M95p(a), M95p(b))
-    else {
-        defmt::panic!("storage: the tag log cannot be written");
-    };
-    use crate::storage::store_v2::StoreFlash as _;
-    mirrored.lock_copies(panel::switches().is_some_and(|s| s.backup_lock));
-    if mirrored.scrub_step(0, u32::MAX).is_err() {
-        defmt::error!("storage: the check of the copies failed");
-    }
-    let mut ks = BoardKeyStore::new(mirrored, key);
-    let half = fl::RETRY_COUNTER_SIZE / 2;
-    let twin = TwinLog::open(
-        region(fl::RETRY_COUNTER_OFFSET, half),
-        region(fl::RETRY_COUNTER_OFFSET + half, half),
-        half / fl::SECTOR,
-    );
-    ks.note_log_repairs(twin.repaired());
-    ks.attach_retry_counters(CounterLog::open(twin, half / fl::SECTOR));
-    if ks
-        .attach_binding(
-            region(fl::BINDING_OFFSET, fl::BINDING_SIZE),
-            fl::BINDING_SECTORS,
-        )
-        .is_err()
-    {
-        defmt::error!("storage: binding block unreadable");
-    }
-    let r = ks.init();
-    match ks.status() {
-        StoreStatus::Up => defmt::info!("storage: mounted"),
-        s => defmt::error!("storage: refused: {}", defmt::Debug2Format(&s)),
-    }
-    #[cfg(feature = "rsa")]
-    ks.attach_rsa_pool(crate::storage::rsa_pool::PoolRegion::open(region(
-        fl::RSA_POOL_OFFSET,
-        fl::RSA_POOL_SIZE,
-    )));
-    (ks, r)
 }
 
 fn boot_health(ks_ok: bool, key_present: bool, store: &BoardKeyStore) -> u8 {
@@ -220,7 +177,9 @@ pub fn boot(parts: Parts) -> Device {
     }
     crate::allocator::init();
 
-    let key = storage_key(parts.hardware_key);
+    let flash = parts.flash;
+    let (mut memories, secure_chip, hardware_key) = home::memories(parts);
+    let key = storage_key(hardware_key);
     let key_present = key.is_some();
     if let Some(key) = &key {
         // As on the RP2350 boards: the chip is first asked in `serve`, and
@@ -229,17 +188,17 @@ pub fn boot(parts: Parts) -> Device {
         let (keys, pin_secret) = crate::secure_chip::se05x::board_secrets(key);
         crate::secure_chip::vault::install(
             CHIP.init(Se05x::new(
-                parts.secure_chip,
+                secure_chip,
                 keys,
                 super::storage_key_is_secret(),
             )),
             pin_secret,
         );
     }
-    if let Some(job) = zeroise::requested(parts.flash) {
-        wipe_and_restart(job, parts.flash, parts.chip_a, parts.chip_b, parts.bulk);
+    if let Some(job) = zeroise::requested(flash) {
+        wipe_and_restart(job, flash, &mut memories);
     }
-    let (ks, r) = open_store(parts.flash, parts.chip_a, parts.chip_b, key);
+    let (ks, r) = home::open_store(flash, memories, key);
     let whole = ks.health().is_some_and(|h| h.whole());
     chip().light(Light::Red, r.is_err() || !whole);
     chip().light(Light::Green, true);
@@ -258,7 +217,7 @@ pub fn boot(parts: Parts) -> Device {
     crate::display_snapshot::publish(&dispatcher.display_snapshot());
     pin_pad::announce(store, panel::keys().is_some());
     Device {
-        flash: parts.flash,
+        flash,
         dispatcher,
         store,
     }
@@ -287,9 +246,7 @@ fn clear_stack() {
 fn wipe_and_restart(
     job: zeroise::Job,
     flash: &'static dyn PageFlash,
-    a: Wires,
-    b: Wires,
-    mut bulk: Option<&'static mut (dyn zeroise::Bulk + Send)>,
+    memories: &mut home::Memories,
 ) -> ! {
     use super::{chip, Light};
     let pause = || {
@@ -299,21 +256,15 @@ fn wipe_and_restart(
     defmt::warn!("zeroise: wiping");
     panel::approve_light(false);
     clear_stack();
-    let (mut a, mut b) = (M95p(a), M95p(b));
     loop {
-        let report = zeroise::wipe(
+        let report = home::wipe(
             job,
-            &mut zeroise::Targets {
-                flash,
-                a: &mut a,
-                b: &mut b,
-                // Its link needs random numbers, and without them the chip
-                // would restart here for ever instead of saying so.
-                secure_chip: &mut || {
-                    crate::crypto::rng::reseed().is_ok()
-                        && crate::secure_chip::vault::wipe().is_ok()
-                },
-                bulk: bulk.as_mut().map(|b| &mut **b as &mut dyn zeroise::Bulk),
+            flash,
+            memories,
+            // Its link needs random numbers, and without them the chip
+            // would restart here for ever instead of saying so.
+            &mut || {
+                crate::crypto::rng::reseed().is_ok() && crate::secure_chip::vault::wipe().is_ok()
             },
             &mut |lines| {
                 watchdog::progress();
@@ -401,12 +352,11 @@ impl Front {
         if let Some(s) = panel::switches() {
             if self.lock != Some(s.backup_lock) {
                 self.lock = Some(s.backup_lock);
-                store.lock_copies(s.backup_lock);
-                if !s.backup_lock && Store(store).scrub().is_err() {
-                    defmt::error!("storage: the check of the copies failed");
-                }
+                home::lock(store, s.backup_lock);
             }
         }
+        #[cfg(feature = "stm32h7s3")]
+        home::daily_check(store, self.lock == Some(true));
         self.status(store);
         false
     }
@@ -448,6 +398,8 @@ impl Front {
         let up = store.status() == StoreStatus::Up;
         let health = store.health().unwrap_or_default();
         chip().light(Light::Red, !up || !health.whole() || broken);
+        #[cfg(feature = "stm32h7s3")]
+        let health = home::with_firmware(health);
         let [a, b] = health.chip_ok;
         panel::errors(
             [
@@ -455,12 +407,14 @@ impl Front {
                 (!up, panel::KEY_STORE),
                 (!a, panel::BACKUP_A),
                 (!b, panel::BACKUP_B),
+                (health.main_lost, panel::FLASH),
             ]
             .into_iter()
             .fold(0, |all, (on, bit)| if on { all | bit } else { all }),
         );
         let locked = self.lock == Some(true);
         let copies = match (health.chip_ok, locked) {
+            _ if health.main_lost => "Flash fault",
             ([true, true], _) => "",
             (_, true) => "Backups behind",
             ([false, true], _) => "Backup A fault",
@@ -979,5 +933,3 @@ pub async fn usb<D: embassy_usb::driver::Driver<'static>>(driver: D) {
     };
     embassy_futures::join::join(device.run(), host).await;
 }
-
-const _: () = assert!(map::STORE < map::KEYSTORE);
