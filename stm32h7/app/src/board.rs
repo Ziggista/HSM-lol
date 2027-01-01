@@ -288,6 +288,9 @@ fn spi_config() -> spi::Config {
 struct Big(xspi::Flash);
 
 impl NorPort for Big {
+    fn now_us(&mut self) -> u32 {
+        embassy_time::Instant::now().as_micros() as u32
+    }
     fn send(&mut self, op: u8, at: Option<u32>, data: &[u8]) -> bool {
         self.0.send(op, at, data)
     }

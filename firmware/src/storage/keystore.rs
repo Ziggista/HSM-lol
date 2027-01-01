@@ -174,6 +174,19 @@ pub trait KeyStore {
         None
     }
 
+    /// How worn the memories are: 64 MB flash, backup A, backup B
+    /// (`storage::health_log`).  `None`: nobody counts, or not yet.
+    #[cfg(any(feature = "stm32h7s3", test))]
+    fn wear(&self) -> Option<[super::health_log::Chip; 3]> {
+        None
+    }
+
+    /// The health records as memory `chip` has them, from byte `at` on.
+    fn read_health_log(&mut self, chip: u8, at: u32, out: &mut [u8]) -> Result<(), HsmError> {
+        let _ = (chip, at, out);
+        Err(HsmError::Storage(StorageError::NotFormatted))
+    }
+
     /// Redundant storage: check every copy and repair what differs.
     fn scrub(&mut self) -> Result<(), HsmError> {
         Err(HsmError::Storage(StorageError::NotFormatted))
