@@ -194,11 +194,51 @@ impl Typed {
 
 const KEYS_HINT: &str = "ENT=ok BACK=del";
 
-/// One line of typing.  `hint` is the third line of the screen.
+/// One PIN.  `hint` is the third line of the screen.
 fn read(desk: &mut dyn Desk, verb: &str, kind: Kind, hint: &str) -> Result<Typed, u16> {
+    let mut title = Line::new();
+    let _ = write!(title, "{verb} {}", kind.name);
     let mut t = Typed::default();
-    let mut text = lines(["", "", hint, KEYS_HINT]);
-    let _ = write!(text[0], "{verb} {}", kind.name);
+    line(desk, &title, hint, kind, false, &mut t)?;
+    Ok(t)
+}
+
+/// A line of hex digits that the person may see, such as a row of a share;
+/// `text` is where it starts.  Wiped by the caller.
+#[cfg(feature = "serial-cli")]
+pub(crate) fn read_shown(
+    desk: &mut dyn Desk,
+    title: &str,
+    hint: &str,
+    text: &mut [u8; COLUMNS],
+    len: &mut usize,
+) -> Result<(), u16> {
+    let mut t = Typed {
+        text: *text,
+        len: *len,
+    };
+    line(desk, title, hint, SO, true, &mut t)?;
+    (*text, *len) = (t.text, t.len);
+    Ok(())
+}
+
+/// One line of typing into `t`, shown as stars unless `plain`.
+fn line(
+    desk: &mut dyn Desk,
+    title: &str,
+    hint: &str,
+    kind: Kind,
+    plain: bool,
+    t: &mut Typed,
+) -> Result<(), u16> {
+    let mut text = lines([title, "", hint, KEYS_HINT]);
+    let fill = |l: &mut Line, t: &Typed| {
+        l.zeroize();
+        for &c in t.text() {
+            let _ = l.push(if plain { c.into() } else { '*' });
+        }
+    };
+    fill(&mut text[1], t);
     desk.show(&text);
     let mut keys = Keys::default();
     let mut end = desk.now_ms() + TIMEOUT_MS;
@@ -244,14 +284,14 @@ fn read(desk: &mut dyn Desk, verb: &str, kind: Kind, hint: &str) -> Result<Typed
                 t.len -= 1;
                 t.text[t.len] = 0;
             }
-            Key::Enter if t.len >= kind.min => return Ok(t),
+            Key::Enter if t.len >= kind.min => {
+                text[1].zeroize();
+                return Ok(());
+            }
             Key::Enter => note = "Too short",
             Key::Up | Key::Down => {}
         }
-        text[1].clear();
-        for _ in 0..t.len {
-            let _ = text[1].push('*');
-        }
+        fill(&mut text[1], t);
         text[2].clear();
         let _ = text[2].push_str(note);
         desk.update(&text);

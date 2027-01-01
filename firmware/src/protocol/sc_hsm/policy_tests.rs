@@ -24,6 +24,8 @@ pub(crate) struct BlobStore {
     pub saves: usize,
     /// Fail every save.
     pub fail_saves: bool,
+    /// What the store says of itself.
+    pub report: Option<crate::storage::StoreReport>,
 }
 
 impl BlobStore {
@@ -33,6 +35,7 @@ impl BlobStore {
             counters: Default::default(),
             saves: 0,
             fail_saves: false,
+            report: None,
         }
     }
     pub fn load(&self, kid: KeyId) -> Option<KeyObject> {
@@ -83,6 +86,23 @@ impl crate::storage::KeyStore for BlobStore {
     }
     fn retry_counters(&mut self) -> Option<&mut dyn RetryCounterBackend> {
         Some(&mut self.counters)
+    }
+    fn store_report(&self) -> Option<crate::storage::StoreReport> {
+        self.report
+    }
+    fn open_degraded(&mut self, so_pin_verified: bool) -> Result<(), HsmError> {
+        use crate::storage::StoreState::{Degraded, Refused};
+        let r = self.report.as_mut().ok_or(HsmError::NotSupported)?;
+        assert!(so_pin_verified && r.state == Refused);
+        r.state = Degraded;
+        Ok(())
+    }
+    fn accept_store(&mut self, so_pin_verified: bool, lost: u64) -> Result<(), HsmError> {
+        use crate::storage::StoreState::{Degraded, Up};
+        let r = self.report.as_mut().ok_or(HsmError::NotSupported)?;
+        assert!(so_pin_verified && r.state == Degraded && r.lost == lost);
+        r.state = Up;
+        Ok(())
     }
 }
 

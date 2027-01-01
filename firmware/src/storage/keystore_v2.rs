@@ -1587,6 +1587,10 @@ pub(crate) mod tests {
         let applets = g::AppletSet {
             piv: cfg!(feature = "applet-piv"),
             openpgp: cfg!(feature = "applet-openpgp"),
+            console_and_members: cfg!(all(
+                feature = "serial-cli",
+                feature = "deprecated-algorithms"
+            )),
         };
         let budget = g::non_sc_hsm_objects(applets);
         let cap = MAX_SC_HSM_KEYS as u32;

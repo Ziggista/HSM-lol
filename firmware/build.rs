@@ -81,6 +81,8 @@ fn key_cap(board: &pico2hsm_layout::Board) {
     let applets = AppletSet {
         piv: has("CARGO_FEATURE_APPLET_PIV"),
         openpgp: has("CARGO_FEATURE_APPLET_OPENPGP"),
+        console_and_members: has("CARGO_FEATURE_SERIAL_CLI")
+            && has("CARGO_FEATURE_DEPRECATED_ALGORITHMS"),
     };
     println!("cargo:rerun-if-env-changed=PICO2HSM_MAX_SC_HSM_KEYS");
     let over = std::env::var("PICO2HSM_MAX_SC_HSM_KEYS").ok();
