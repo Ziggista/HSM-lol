@@ -249,7 +249,7 @@ mldsa-ca.py intermediate --key 1 --ca root.pem --csr people.csr  --purpose clien
 
 ## 14. M-of-N issuing
 
-**For the family 6 ball board only, and for throwaway keys only.** It is built in [PR 46](https://github.com/ziggista/hsm-lol/pull/46) and has run on five emulated boards, never on a real one. The [guide](https://github.com/ziggista/hsm-lol/blob/claude/project-thread-i51v90/threshold/README.md) has every command.
+**For the family 6 ball board only, and for throwaway keys only.** It is on the `firmware` branch and has run on five emulated boards, never on a real one. The [guide](https://github.com/ziggista/hsm-lol/blob/firmware/threshold/README.md) has every command.
 
 ![M-of-N issuing: three of five holders approve each certificate](14-m-of-n-issuing.drawio.svg)
 
@@ -265,7 +265,7 @@ mofn-ca.py replace root.mofn                                               # the
 - **Replace a lost or broken box soon.** Any 3 old boxes can give a new one its part, and the key and certificates stay. With fewer than 3 left, the key is gone. A key that needs all its boxes, such as 5 of 5, can't replace any.
 - **Check the new box's own screen when replacing.** If its code differs from the other three, stop: the wrong box would get a real part of the key.
 - **A stolen box still works,** even after it's replaced. Make a new key and CA.
-- **Replacing goes beyond the published method,** and [nobody has proved it safe](https://github.com/ziggista/hsm-lol/blob/claude/project-thread-i51v90/threshold/README.md#how-a-box-is-replaced) in this combination.
+- **Replacing goes beyond the published method,** and [nobody has proved it safe](https://github.com/ziggista/hsm-lol/blob/firmware/threshold/README.md#how-a-box-is-replaced) in this combination.
 - **Start with a new key.** An existing CA key can't be split, and the number of boxes can't change later.
 - **Other sizes work too:** 2 to 5 boxes, with at least 2 signing.
 - **Not ready for real keys.** The method isn't peer reviewed, and pending patents may cover it.
