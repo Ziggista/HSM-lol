@@ -15,6 +15,8 @@
 
 pub mod binding;
 pub mod flash_layout;
+#[cfg(any(feature = "stm32h7s3", test))]
+pub mod health_log;
 pub mod keystore;
 pub mod keystore_v2;
 pub mod mirror;
@@ -31,6 +33,7 @@ pub mod twin_log;
 pub mod vouched;
 #[cfg(any(feature = "stm32h7s3", test))]
 pub mod vouched_store;
+pub mod wear;
 pub use keystore::{KeyStore, SoPin, SoPinHome, StoreReport, StoreState};
 
 pub use keystore::NullKeyStore;

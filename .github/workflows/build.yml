@@ -219,6 +219,12 @@ jobs:
           components: rustfmt
       - run: sudo apt-get update && sudo apt-get install -y gcc-arm-none-eabi qemu-system-arm
       - run: pip install pytest 'cryptography>=47' unicorn
+      - name: Firmware with the store on three memories (host)
+        # docs/STM32H7.md, docs/STORAGE_HEALTH.md
+        run: |
+          cargo test -p pico2hsm-firmware --lib --no-default-features \
+            --features stm32h7s3,serial-cli,rsa \
+            --target x86_64-unknown-linux-gnu
       - name: Build
         working-directory: stm32h7
         # One at a time: the loaders must not get the firmware's features.

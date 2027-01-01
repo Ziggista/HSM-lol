@@ -53,6 +53,9 @@ class M95:
     def __init__(self, board, name):
         self.b, self.name, self.mem, self.status, self.wel, self.busy = board, name, bytearray(b"\xff" * (4 << 20)), 0, False, 0
         self.missing, self.selected, self.rx = False, False, bytearray()
+        # What its error correction says of a sector (bits of the safety
+        # register), and what it said of the last read.
+        self.ailing, self.safety = {}, 0
 
     def select(self, on):
         if self.selected and not on:
@@ -70,7 +73,11 @@ class M95:
             return 0xFF
         if op == 0x9F and 1 <= n <= 3:
             return (0x20, 0x00, 0x16)[n - 1]
+        if op == 0x15 and 1 <= n <= 2:
+            return (0, self.safety)[n - 1]
         if op == 3 and n >= 4:
+            if n == 4:
+                self.safety = self.ailing.get(int.from_bytes(self.rx[1:4], "big") // 4096, 0)
             return self.mem[(int.from_bytes(self.rx[1:4], "big") + n - 4) % len(self.mem)]
         return 0xFF
 
@@ -806,7 +813,7 @@ class Board:
         self.typed, self.said, self.calendar, self.held = bytearray(), b"", None, ""
         self.w25, self.a, self.bb, self.aps = W25(self), M95(self, "A"), M95(self, "B"), Aps(self)
         self.flash = bytearray(self.loader.ljust(0x10000, b"\xff"))
-        self.quick = 0  # see `on_transfer`
+        self.quick = 0  # see `on_transfer`; counts from the next start
         self.backup, self.restarts, self.nxp, self.reds = {}, [], None, []
         if image:
             for m in (self.w25, self.a, self.bb):

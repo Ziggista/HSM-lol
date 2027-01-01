@@ -8,7 +8,7 @@ use crate::port::outside::{self, share, FirmwareCheck, Lock, Shared};
 use crate::port::{chip, Light};
 use crate::secure_chip::vault;
 use crate::storage::keystore_v2::{random, StoreStatus};
-use crate::storage::mirror::{Health, M95p, M95p32};
+use crate::storage::mirror::{Health, M95p32};
 use crate::storage::vouched::{Area, Medium, Vault};
 use crate::storage::vouched_store::{root_key, Attempts, VouchedStore};
 use core::cell::RefCell;
@@ -42,6 +42,9 @@ impl NorPort for FlashWires {
     fn delay_us(&mut self, us: u32) {
         self.0.delay_us(us);
     }
+    fn now_us(&mut self) -> u32 {
+        self.0.now_us()
+    }
 }
 
 type Flash = Shared<Nor<FlashWires>>;
@@ -66,9 +69,9 @@ pub(super) fn memories(parts: Parts) -> (Memories, ChipWires, Option<Zeroizing<[
     static A: StaticCell<Lock<M95p32<Wires>>> = StaticCell::new();
     static B: StaticCell<Lock<M95p32<Wires>>> = StaticCell::new();
     let m = Memories {
-        flash: Shared(FLASH.init(share(Nor(parts.big)))),
-        a: Shared(A.init(share(M95p32(M95p(parts.chip_a))))),
-        b: Shared(B.init(share(M95p32(M95p(parts.chip_b))))),
+        flash: Shared(FLASH.init(share(Nor::new(parts.big)))),
+        a: Shared(A.init(share(M95p32::new(parts.chip_a)))),
+        b: Shared(B.init(share(M95p32::new(parts.chip_b)))),
         keys: parts.boot_keys,
     };
     MEMORIES.lock(|c| *c.borrow_mut() = Some(m));
@@ -198,18 +201,32 @@ pub(super) fn lock(store: &mut BoardKeyStore, on: bool) {
 /// Everything on all three memories is read once a day, a sector in each
 /// look at the switches (ten a second), while no command waits.
 struct Daily {
-    store_done: bool,
+    job: Job,
     firmware: FirmwareCheck,
     next: Option<Instant>,
+    recorded: Instant,
+}
+
+/// One after the other.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Job {
+    Store,
+    Firmware,
+    /// The health records.
+    Record,
 }
 
 static DAILY: ThreadCell<Daily> = Mutex::new(RefCell::new(Daily {
-    store_done: false,
+    job: Job::Store,
     firmware: FirmwareCheck::NEW,
     next: None,
+    recorded: Instant::MIN,
 }));
 /// From the end of one to the start of the next; the first begins at once.
 const DAY: Duration = Duration::from_secs(24 * 3600);
+/// News for the health records waits this long after the last ones, so that
+/// a dying chip doesn't wear out the others.
+const HOUR: Duration = Duration::from_secs(3600);
 
 pub(super) fn daily_check(store: &mut BoardKeyStore, locked: bool) {
     let Some(mut m) = MEMORIES.lock(|c| *c.borrow()) else {
@@ -217,17 +234,32 @@ pub(super) fn daily_check(store: &mut BoardKeyStore, locked: bool) {
     };
     DAILY.lock(|c| {
         let mut d = c.borrow_mut();
-        if d.next.is_some_and(|t| Instant::now() < t) {
+        if d.job != Job::Record && d.next.is_some_and(|t| Instant::now() < t) {
+            if d.recorded.elapsed() >= HOUR && store.record_due() {
+                d.job = Job::Record;
+            }
             return;
         }
-        if !d.store_done {
-            d.store_done = store.check_step();
-            return;
-        }
-        let mut slots: [&mut dyn Slot; 3] = [&mut m.flash, &mut m.a, &mut m.b];
-        if d.firmware.step(&mut slots, chip().image(), locked) {
-            d.store_done = false;
-            d.next = Some(Instant::now() + DAY);
+        match d.job {
+            Job::Store => {
+                if store.check_step() {
+                    d.job = Job::Firmware;
+                }
+            }
+            Job::Firmware => {
+                let mut slots: [&mut dyn Slot; 3] = [&mut m.flash, &mut m.a, &mut m.b];
+                if d.firmware.step(&mut slots, chip().image(), locked) {
+                    store.note_firmware(d.firmware.bad.map(|bad| !bad));
+                    d.next = Some(Instant::now() + DAY);
+                    d.job = Job::Record;
+                }
+            }
+            Job::Record => {
+                if store.record_step() {
+                    d.recorded = Instant::now();
+                    d.job = Job::Store;
+                }
+            }
         }
     });
 }

@@ -325,6 +325,8 @@ impl Cli {
                 if on { "on" } else { "off" }
             );
         }
+        #[cfg(feature = "stm32h7s3")]
+        wear(env);
         say!(env, "Since power-up {} places mended", h.repairs());
         if h.unrepaired > 0 {
             say!(
@@ -424,6 +426,36 @@ impl Cli {
         Err(No::Say(
             "a full wipe takes the ZEROISE switch and APPROVE on the box",
         ))
+    }
+}
+
+/// How worn the memories are, as last recorded.
+#[cfg(feature = "stm32h7s3")]
+fn wear(env: &mut Env<'_>) {
+    use crate::storage::health_log as log;
+    let Some(chips) = env.ks.wear() else {
+        say!(
+            env,
+            "Wear           not recorded yet: a few minutes after the start"
+        );
+        return;
+    };
+    for (name, c) in ["64 MB flash ", "Backup A    ", "Backup B    "]
+        .iter()
+        .zip(chips)
+    {
+        say!(
+            env,
+            "Wear {name}{}% of its life used, {} bad places",
+            c.used,
+            c.bad
+        );
+        if c.warning & (log::LOW_SPARE | log::UNRELIABLE) != 0 {
+            say!(
+                env,
+                "               REPLACE THIS CHIP SOON. Back up your keys (BK)"
+            );
+        }
     }
 }
 

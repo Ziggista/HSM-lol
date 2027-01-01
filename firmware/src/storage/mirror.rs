@@ -49,6 +49,7 @@ use pico2hsm_core::error::StorageError;
 
 use super::retry_counter::CounterFlash;
 use super::store_v2::{Media, StoreFlash};
+use super::wear::{Kind, Wear};
 
 const SECTOR: usize = pico2hsm_core::flash::SECTOR_SIZE;
 /// Page of the external chips: a write never crosses one.
@@ -84,6 +85,10 @@ pub trait MirrorChip {
     fn protect(&mut self, on: bool) -> Result<(), StorageError> {
         let _ = on;
         Ok(())
+    }
+    /// What the driver has counted, if it counts.
+    fn wear(&mut self, f: &mut dyn FnMut(&mut Wear)) {
+        let _ = f;
     }
 }
 
@@ -756,8 +761,8 @@ pub trait SpiPort {
 /// once-per-16-bytes limit of page program (0x0A) does not apply.
 pub struct M95p<S>(pub S);
 
-/// The 4 MiB one of the family, with all of it in use.
-pub struct M95p32<S>(pub M95p<S>);
+/// The 4 MiB one of the family, with all of it in use, and counted.
+pub struct M95p32<S>(pub M95p<S>, pub Wear);
 
 /// Bytes of the largest chip of the family.
 const LARGEST: u32 = 4 << 20;
@@ -854,6 +859,15 @@ impl<S: SpiPort> M95p<S> {
         self.wait()?;
         self.frame(&mut [0x06], &mut [])
     }
+    /// The safety register (0x15, its second byte): what the last read met.
+    /// A chip that isn't there reads as FF.
+    fn safety(&mut self) -> u8 {
+        let mut b = [0x15, 0, 0];
+        match self.frame(&mut b, &mut []) {
+            Ok(()) if b[2] != 0xFF => b[2],
+            _ => 0,
+        }
+    }
     fn check(offset: u32, len: usize) -> Result<(), StorageError> {
         match offset.checked_add(len as u32) {
             Some(end) if end <= LARGEST => Ok(()),
@@ -929,20 +943,70 @@ impl<S: SpiPort> MirrorChip for M95p<S> {
     }
 }
 
+/// Bits of the safety register: one, two, three wrong bits in 16 bytes.  The
+/// chip puts up to two right (DS12964 rev 6, 4.11 and 5.2.2).
+const WRONG_BITS: [(u8, Kind); 3] = [
+    (0x08, Kind::OneBit),
+    (0x04, Kind::TwoBits),
+    (0x02, Kind::ThreeBits),
+];
+
+impl<S: SpiPort> M95p32<S> {
+    pub const fn new(port: S) -> Self {
+        M95p32(M95p(port), Wear::NEW)
+    }
+
+    /// A failure says something about a sector only if the chip is there and
+    /// takes writes.
+    fn failed(&mut self, offset: u32, kind: Kind) {
+        if self.0.size().is_some() && matches!(self.0.protection(), Ok(0)) {
+            self.1.note(offset / SECTOR as u32, kind);
+        }
+    }
+}
+
 impl<S: SpiPort> MirrorChip for M95p32<S> {
     fn probe(&mut self) -> bool {
         self.0.probe() && self.0.size() == Some(LARGEST)
     }
     fn read(&mut self, offset: u32, buf: &mut [u8]) -> Result<(), StorageError> {
-        self.0.read(offset, buf)
+        self.0.read(offset, buf)?;
+        let s = self.0.safety();
+        for (bit, kind) in WRONG_BITS {
+            if s & bit != 0 {
+                self.1.note(offset / SECTOR as u32, kind);
+            }
+        }
+        Ok(())
     }
     fn write(&mut self, offset: u32, data: &[u8]) -> Result<(), StorageError> {
-        self.0.write(offset, data)
+        let r = self.0.write(offset, data);
+        match r {
+            Ok(()) => {
+                self.1.wrote(data.len().div_ceil(PAGE) as u32);
+                // Of all pages of a sector the first stands for the rest:
+                // they are always written in turn.
+                if offset as usize % SECTOR < PAGE {
+                    self.1.cycle(offset / SECTOR as u32);
+                }
+            }
+            Err(_) => self.failed(offset, Kind::WriteFailed),
+        }
+        r
     }
     fn erase_sector(&mut self, sector: u32) -> Result<(), StorageError> {
-        self.0.erase_sector(sector)
+        let r = self.0.erase_sector(sector);
+        match r {
+            // These chips don't get slower with age, says their data sheet.
+            Ok(()) => self.1.erased(sector, 0),
+            Err(_) => self.failed(sector * SECTOR as u32, Kind::EraseFailed),
+        }
+        r
     }
     fn protect(&mut self, on: bool) -> Result<(), StorageError> {
         self.0.protect(on)
+    }
+    fn wear(&mut self, f: &mut dyn FnMut(&mut Wear)) {
+        f(&mut self.1);
     }
 }

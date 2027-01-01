@@ -152,6 +152,9 @@ pub struct BigFlash {
 }
 
 impl NorPort for BigFlash {
+    fn now_us(&mut self) -> u32 {
+        embassy_time::Instant::now().as_micros() as u32
+    }
     fn send(&mut self, op: u8, at: Option<u32>, data: &[u8]) -> bool {
         if !answers(0) || (self.busy > 0 && op != 0x66 && op != 0x99) {
             return true;

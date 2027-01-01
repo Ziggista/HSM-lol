@@ -495,6 +495,13 @@ impl KeyStore for Guarded<'_> {
     fn storage_health(&self) -> Option<crate::storage::mirror::Health> {
         self.store.storage_health()
     }
+    #[cfg(any(feature = "stm32h7s3", test))]
+    fn wear(&self) -> Option<[crate::storage::health_log::Chip; 3]> {
+        self.store.wear()
+    }
+    fn read_health_log(&mut self, chip: u8, at: u32, out: &mut [u8]) -> Result<(), HsmError> {
+        self.store.read_health_log(chip, at, out)
+    }
     fn scrub(&mut self) -> Result<(), HsmError> {
         self.store.scrub()
     }
