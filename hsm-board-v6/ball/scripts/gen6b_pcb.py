@@ -1,4 +1,4 @@
-import os; SEEDS=[int(z) for z in os.environ.get('SEEDS','6').split(',')]   # 6 wires everything; try others after moving parts
+import os; SEEDS=[int(z) for z in os.environ.get('SEEDS','1013').split(',')]   # 1013 wires everything; try others after moving parts
 """Family 6 board, step 2: tracks, planes, vias and labels. Runs in the KiCad 9 container after gen6_place.py. Positions in mm from the lower left corner, y up."""
 import sys,math,subprocess; sys.path.insert(0,'tools')
 import pcbnew,numpy as np
@@ -31,7 +31,7 @@ A=(P['U1'][5],P['U1'][6])
 def cap(ref): return pad(ref,1)
 # --- main chip. Every supply ball drops to its plane through a hole between four balls. Balls of one supply share a hole where they can
 B0={p[8]:p for p in pads if p[7]=='U1'}; W18='/'+V18; VC='/VCORE'; used={}; out_=[]
-ISL18=(54.9,16.2,69.4,31.95)     # 1.8 V island in the power layer
+ISL18=(54.9,15.0,69.4,31.95)     # 1.8 V island in the power layer
 cz=(57.2,31.7,64.8,38.1); strip=(49.0,34.9,57.6,37.0)     # core supply on the back: under the chip, and across to the coil
 def site(k,s): x,y=B0[k][9]; return (round(x+s[0]*.4,3),round(y+s[1]*.4,3))
 pw=[k for k in B0 if B0[k][0] in(V3,G,W18,VC)]
@@ -43,8 +43,8 @@ def okay(k,z):
     return abs(z[0]-MX)<5.7 and abs(z[1]-MY)<5.7
 for k in sorted(pw,key=lambda k:sum(okay(k,site(k,s)) for s in((1,1),(1,-1),(-1,1),(-1,-1)))):
     ox,oy=B0[k][9]; ux,uy=ox-MX,oy-MY
-    if max(abs(ux),abs(uy))>5.5 and not(uy>5.5 and ox>61.5) and not(abs(ux)>5.5 and abs(uy)>5.5):   # a ball in the outer ring goes straight out, so both lanes beside it stay free
-        z=(round(ox+math.copysign(.62,ux),3),oy) if abs(ux)>5.5 else (ox,round(oy+math.copysign(.62,uy),3)); n=B0[k][0]
+    if max(abs(ux),abs(uy))>5.5 and not(uy>5.5 and ox>61.5) and (k=='R15' or not(abs(ux)>5.5 and abs(uy)>5.5)):   # a ball in the outer ring goes straight out, so both lanes beside it stay free
+        z=(round(ox+math.copysign(.62,ux),3),oy) if abs(ux)>5.5 and k!='R15' else (ox,round(oy+math.copysign(.62,uy),3)); n=B0[k][0]
         if n!=VC and not(n==V3 and ISL18[0]-.4<z[0]<ISL18[2]+.4 and z[1]<ISL18[3]+.35) and not(n==W18 and z[1]>ISL18[3]-.35) and all(math.hypot(max(p[1]-z[0],0,z[0]-p[3]),max(p[2]-z[1],0,z[1]-p[4]))>=(.225 if p[0]==n else .33) for p in pads if p[7]!='U1'):
             used[z]=n; via(n.lstrip('/'),*z); tr(n.lstrip('/'),[(ox,oy),z],.2); out_.append(k); continue
     c_=[site(k,s) for s in((1,1),(1,-1),(-1,1),(-1,-1))]; c_=[z for z in c_ if okay(k,z) and used.get(z,B0[k][0])==B0[k][0]]
@@ -68,11 +68,11 @@ BK((59.8,36.5),(60.2,36.1),(60.2,35.3),(60.6,34.9),(61.0,34.5),(61.4,34.1)); BK(
 BK((57.5,32.0),(57.6,32.1),(60.2,32.1),(60.6,32.5)); BK((60.4,37.8),(60.5,37.7),(61.0,37.7),(61.4,37.3)); BK((64.5,37.6),(64.5,36.9),(63.4,36.9),(63.0,36.5))
 if {k for k in used if used[k]==VC}!={(56.6,35.7),(59.8,36.5),(61.4,37.3),(63.0,36.5),(60.6,34.9),(61.4,34.1),(61.4,35.7),(60.6,33.3),(60.6,32.5),(63.0,32.5)}: print('CORE HOLES MOVED',sorted(k for k in used if used[k]==VC))
 tr('VBAT',[pad('U1','C1'),(54.9,38.5),(54.2,39.2),pad('C6',1)],.2)
-# --- PC USB pair, 0.25 mm wide, 0.15 mm apart: up out of the chip's top edge, right, and down to the surge protection
+# --- PC USB pair, 0.12 mm wide, 0.13 mm apart, for 90 ohm on JLC04161H-3313: up out of the chip's top edge, right, and down to the surge protection
 DP,DM='USB_DP','USB_DM'; a9,b9=pad('U1','A9'),pad('U1','B9'); p1,p3=pad('U5',1),pad('U5',3)
 tr(DM,[b9,(62.2,39.7),(62.2,40.5)],TW); tr(DP,[a9,(61.8,40.5)],TW)
-tr(DM,[(62.2,40.5),(62.2,40.7),(62.45,40.95),(76.4,40.95),(76.65,40.7),(76.65,p3[1]+.4),(77.05,p3[1]),p3])
-tr(DP,[(61.8,40.5),(61.8,40.87),(62.28,41.35),(76.57,41.35),(77.05,40.87),(77.05,p1[1]+.3),(77.35,p1[1]),p1])
+tr(DM,[(62.2,40.5),(62.2,40.955),(62.27,41.025),(76.6,41.025),(76.725,40.9),(76.725,p3[1]+.33),(77.05,p3[1]),p3],.12)
+tr(DP,[(61.8,40.5),(61.8,41.0),(62.075,41.275),(76.72,41.275),(76.975,41.02),(76.975,p1[1]+.23),(77.2,p1[1]),p1],.12)
 OFF[:]=[21.2+5.0,8.0]   # the socket's own tracks are in version 5 positions
 tr(DM,[pad('U5',3),pad('U5',4),(54.55,24.88),(54.7,25.03),(54.7,26.27),(54.85,26.42),(55.95,26.42)],.2); tr(DM,[(54.7,25.42),(55.95,25.42)],.2)
 tr(DP,[pad('U5',1),pad('U5',6),(55.0,26.78),(55.14,26.92),(56.9,26.92),(57.1,26.72),(57.1,26.12),(56.9,25.92),(55.95,25.92)],.2)
@@ -132,6 +132,15 @@ for p in sorted(pads,key=lambda p:(p[7]!='U3',p[7])):
     pads,tracks,vias=allp,allt,allv
     if best: via(n.lstrip('/'),best[1],best[2]); tr(n.lstrip('/'),[c,best[1:]])
     else: print('NO VIA',p[7],p[8],n)
+via('SE_SCL',66.2,29.3); tr('SE_SCL',[pad('U1','P15'),(66.2,29.3)],TW)   # the memory wires close this ball in, so it goes down here
+import json
+if os.path.exists('tools/mem6b-routes.json') and not os.environ.get("GEOM"):   # the fast memory and the flash, wired and length-matched beforehand by mem6b.py
+    for n,a,z,segs,vs in json.load(open('tools/mem6b-routes.json')):
+        for v in vs:
+            if not any(q[0]==n and math.dist(q[1:],v)<1e-3 for q in vias): via(n[1:],*v)
+        for l,p0,p1 in segs: tr(n[1:],[p0,p1],.14,(F,B)[l])
+if os.environ.get("GEOM"):
+    import json; json.dump(dict(pads=[[p[0],*p[1:5],int(p[6]),p[7],p[8],list(p[9]),p[10]] for p in pads],tracks=[[t[0],0 if t[1]==F else 1,t[2],t[3],t[4]] for t in tracks],vias=vias),open("out/geom.json","w")); raise SystemExit
 # --- signals: rip-up router
 g=.1; nx,ny=int(W/g)+1,int(H/g)+1; gx,gy=np.meshgrid(np.arange(nx)*g,np.arange(ny)*g)
 def win(x0,y0,x1,y1,m=.8):   # only the grid cells near an item matter
@@ -154,16 +163,19 @@ def masks(n):
             if p[6]: k[w]|=m
         else: v[w]|=d<VD/2+.05
     for t,w,d in TD:
+        if t[0][:3]=='/M_' and t[2][1]<27.5: d=d-.1   # other wires keep twice as far from the memory's
         if t[0]!=n: (f if t[1]==F else k)[w]|=d<TW/2+CL-e; v[w]|=d<VD/2+CL-e
     for q,w,d in VDs:
         m=d<TW/2+CL-e
         if q[0]!=n: f[w]|=m; k[w]|=m
         v[w]|=d<VD/2+(CL if q[0]!=n else .1)-e
+    for q in vias:
+        if q[0]==n: v[cell(q[1:])]=False   # changing sides at a hole of its own is fine
     return f,k,v
 nets={}
 for p in pads:
     if p[0][0]!='/' and p[0] not in(): continue
-    if p[0] in('/VCORE','/SW33','/FB33','/SW12','/1V8','/USB_DP','/USB_DM','/VBUS','/VBUS_USB'): continue
+    if p[0][:3] in('/M_','/F_') or p[0] in('/VCORE','/SW33','/FB33','/SW12','/1V8','/USB_DP','/USB_DM','/VBUS','/VBUS_USB'): continue
     if p[0]==WV and (p[7],p[8]) not in(('J8','1'),('Q1','3'),('R109','1')): continue   # the rest reach the island by vias
     nets.setdefault(p[0],[]).append(p)
 links=[]
@@ -202,7 +214,7 @@ for (n,q,a),line in zip(links,rs.decode().split('\n')):
         if l[i]!=l[i+1]:
             near=[v[1:] for v in vias if v[0]==n and 1e-6<math.dist(v[1:],s[i])<.56]
             if near: tr(n[1:],[s[i],near[0]],TW,F); tr(n[1:],[s[i],near[0]],TW,B)   # use the via that is already there
-            elif (n,s[i]) not in seen: seen.add((n,s[i])); via(n[1:],*s[i])
+            elif (n,s[i]) not in seen and not any(v[0]==n and math.dist(v[1:],s[i])<1e-3 for v in vias): seen.add((n,s[i])); via(n[1:],*s[i])
             i+=1; continue
         j=i+1; d=(round(s[j][0]-s[i][0],3),round(s[j][1]-s[i][1],3))
         while j<len(p)-1 and l[j+1]==l[i] and (round(s[j+1][0]-s[j][0],3),round(s[j+1][1]-s[j][1],3))==d: j+=1
@@ -223,7 +235,14 @@ def stitch():
             x,y=round(float(x),2),round(float(y),2)
             if all(math.dist((x,y),v[1:])>4 for v in vias if v[0]==G) and viaok(G,x,y): via(G,x,y); k+=1
     print('stitching vias',k)
-stitch()
+def near():   # a ground hole beside every hole of the memory, for its return current
+    k=0
+    for q in [v for v in vias if v[0][:3]=='/M_']:
+        if any(v[0]==G and math.dist(v[1:],q[1:])<.9 for v in vias): continue
+        z=next((z for z in sorted(((round(q[1]+i*.1,2),round(q[2]+j*.1,2)) for i in range(-9,10) for j in range(-9,10)),key=lambda z:math.dist(z,q[1:])) if .6<math.dist(z,q[1:])<1.25 and viaok(G,*z)),None)
+        if z: via(G,*z); k+=1
+    print('ground holes added by the memory',k)
+near(); stitch()
 # --- labels
 def st(t,x,y,s=.8,rot=0,l=pcbnew.F_SilkS):
     q=pcbnew.PCB_TEXT(b); q.SetText(t); q.SetPosition(XY(x,y)); q.SetLayer(l); q.SetTextSize(pcbnew.VECTOR2I(mm(s),mm(s))); q.SetTextThickness(mm(max(.1,s*.15))); q.SetTextAngleDegrees(rot); q.SetMirrored(l==pcbnew.B_SilkS); b.Add(q)

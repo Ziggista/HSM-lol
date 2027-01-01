@@ -20,6 +20,7 @@ What you do, what each part of the box does, and where each certificate goes. As
 | [12. Sub CA ceremony](#12-sub-ca-ceremony) | Who does what, with a witness. [Play it](#play-the-ceremony) |
 | [13. Split issuing](#13-split-issuing) | One small CA for each job |
 | [14. M-of-N issuing](#14-m-of-n-issuing) | Three of five people approve each certificate. **Ball board only, throwaway keys** |
+| [Protect a split secret](protect-a-split-secret.md) | Its own page: lock an old secret, such as a Bitcoin key, so that 2 of 3 or 3 of 5 people can open it |
 
 **Colours:** blue is something a person does, red is where a secret is used, green is the secure chip or a step that checks you in, orange erases keys or lowers protection, yellow is a file.
 
