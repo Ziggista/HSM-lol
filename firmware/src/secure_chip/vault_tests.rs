@@ -227,6 +227,45 @@ fn a_device_with_a_chip() {
     life();
 }
 
+/// SP 800-132: the salt is random, so two boxes with the same PINs give their
+/// chips other keys; and it is the one on flash, so a cut can't lose it.
+#[test]
+fn each_box_salts_its_pins() {
+    let salts = |d: &Device| {
+        let s = &d.d.sc_hsm.state;
+        (s.so_pin_salt, s.user_pin_salt)
+    };
+    Shared::fitted();
+    let mut a = Device::new();
+    assert_eq!(a.init(SO, USER), 0x9000);
+    assert!(a.d.chip_bound());
+    let (so, user) = salts(&a);
+    assert!(so != user && so != [0; 16] && user != [0; 16]);
+    // The chip takes a PIN first and flash follows: a new user PIN from the
+    // officer has to work without what flash missed.
+    let before = a.store.clone();
+    assert_eq!(a.so(SO), 0x9000);
+    assert_eq!(a.user(USER), 0x9000);
+    assert_eq!(a.send(0x2C, 2, 0x81, NEW).0, 0x9000);
+    a.store = before;
+    a.replug();
+    assert_eq!(a.user(NEW), 0x9000);
+    // And so has the SO-PIN after an INITIALIZE that flash missed.
+    let before = a.store.clone();
+    assert_eq!(a.init(SO, USER), 0x9000);
+    a.store = before;
+    a.replug();
+    assert_eq!(salts(&a).0, so);
+    assert_eq!(a.init(SO, USER), 0x9000);
+    a.replug();
+    assert_eq!(a.user(USER), 0x9000);
+
+    Shared::fitted();
+    let mut b = Device::new();
+    assert_eq!(b.init(SO, USER), 0x9000);
+    assert!(salts(&b).0 != so && salts(&b).1 != user);
+}
+
 /// `require-secure-chip`: a board for somebody else is never set up without.
 #[cfg(feature = "require-secure-chip")]
 #[test]
@@ -350,14 +389,14 @@ fn another_chip_or_a_new_one_opens_nothing() {
     Shared::fitted();
     let mut d = Device::new();
     assert_eq!(d.init(SO, USER), 0x9000);
-    // Same PINs and even the same link keys, but not the same secret.
+    // Same PINs and even the same link keys, but not the same salts.
     Shared::fitted();
     d.replug();
     assert_eq!(d.user(USER), vault::SW_CHIP);
     let mut other = Device::new();
     assert_eq!(other.init(SO, USER), 0x9000);
-    assert_eq!(d.user(USER), vault::SW_CHIP);
-    assert_eq!(d.so(SO), vault::SW_CHIP);
+    assert_eq!(d.user(USER), 0x63C2);
+    assert_eq!(d.so(SO), 0x63C4);
 }
 
 #[test]
@@ -390,6 +429,11 @@ fn the_dkek_is_locked_away_with_the_session() {
     i.extend_from_slice(USER);
     i.extend_from_slice(&[0x92, 1, 1]);
     assert_eq!(d.send(0x50, 0, 0, &i).0, 0x9000);
+    if cfg!(feature = "approved-mode") {
+        assert_eq!(d.user(USER), 0x9000);
+        assert_eq!(d.send(0x52, 0, 0, &[5; 32]).0, 0x6985, "in clear");
+        return;
+    }
     // A share needs a PIN here, or the DKEK could not be stored.
     assert_eq!(d.send(0x52, 0, 0, &[5; 32]).0, 0x6982);
     assert_eq!(d.user(USER), 0x9000);
@@ -482,7 +526,7 @@ fn a_wipe_leaves_nothing_in_the_chip() {
     let c = Shared::fitted();
     assert!(!vault::answered());
     for (gate, pin) in [(Gate::User, USER), (Gate::SecurityOfficer, SO)] {
-        assert!(vault::seal(gate, pin, 3, &Secret::new([5; 32])).is_ok());
+        assert!(vault::seal(gate, pin, &[9; 16], 3, &Secret::new([5; 32])).is_ok());
     }
     assert!(vault::answered());
     // Two erases, two looks: the link fails at any of them.

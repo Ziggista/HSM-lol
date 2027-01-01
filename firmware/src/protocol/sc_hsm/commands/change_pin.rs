@@ -24,11 +24,6 @@ use crate::security::pin::PinState;
 /// INS byte for CHANGE REFERENCE DATA.
 pub const INS_CHANGE_PIN: u8 = 0x24;
 
-/// Compute PBKDF2-HMAC-SHA256 of `pin` using `salt`.
-fn hash_pin_pbkdf2(pin: &[u8], salt: &[u8; 16]) -> [u8; 32] {
-    PinState::hash_pin(pin, b"pico2hsm-device", salt)
-}
-
 fn find_tlv(data: &[u8], tag: u8) -> Option<&[u8]> {
     let mut i = 0;
     while i + 1 < data.len() {
@@ -116,14 +111,20 @@ pub fn handle(state: &mut ScHsmState, cmd: &ApduCommand<'_>) -> ApduResponse {
                 // The chip swaps the PIN in one step; flash holds nothing
                 // that depends on it.
                 Some(secret) => {
-                    if let Err(sw) = vault::seal(Gate::User, new_pin, state.pin_limit, &secret) {
+                    if let Err(sw) = vault::seal(
+                        Gate::User,
+                        new_pin,
+                        &state.user_pin_salt,
+                        state.pin_limit,
+                        &secret,
+                    ) {
                         return ApduResponse::err(sw);
                     }
                 }
                 None => {
-                    let salt = vault::new_salt(false);
+                    let salt = vault::new_salt();
                     state.user_pin_salt = salt;
-                    state.user_pin_hash = Some(hash_pin_pbkdf2(new_pin, &salt));
+                    state.user_pin_hash = Some(vault::hash_without_chip(new_pin, &salt));
                 }
             }
             state.pin_retry_count = state.pin_limit;
@@ -160,14 +161,20 @@ pub fn handle(state: &mut ScHsmState, cmd: &ApduCommand<'_>) -> ApduResponse {
                 // The chip swaps the PIN in one step; flash holds nothing
                 // that depends on it.
                 Some(secret) => {
-                    if let Err(sw) = vault::seal(Gate::SecurityOfficer, new_pin, 5, &secret) {
+                    if let Err(sw) = vault::seal(
+                        Gate::SecurityOfficer,
+                        new_pin,
+                        &state.so_pin_salt,
+                        5,
+                        &secret,
+                    ) {
                         return ApduResponse::err(sw);
                     }
                 }
                 None => {
-                    let salt = vault::new_salt(false);
+                    let salt = vault::new_salt();
                     state.so_pin_salt = salt;
-                    state.so_pin_hash = Some(hash_pin_pbkdf2(new_pin, &salt));
+                    state.so_pin_hash = Some(vault::hash_without_chip(new_pin, &salt));
                 }
             }
             state.so_pin_retry_count = 5;

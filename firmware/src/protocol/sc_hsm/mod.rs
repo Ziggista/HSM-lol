@@ -717,7 +717,7 @@ impl ScHsmState {
 
     /// The PINs are kept by the secure chip (INITIALIZE decided it).
     pub fn chip_bound(&self) -> bool {
-        self.so_pin_hash.is_some() && vault::is_bound(&self.so_pin_salt)
+        self.so_pin_hash.as_ref().is_some_and(vault::is_bound)
     }
 
     /// No PIN is verified any more: with a secure chip, what its storage
@@ -1609,12 +1609,13 @@ impl ScHsm {
 
     /// Every credential blocked, SO-PIN included, so INITIALIZE refuses too.
     /// Recovery is a full flash erase (physical access), as on a real card.
+    /// The stand-in hashes don't look like the secure chip's (`is_bound`).
     fn lock_out(state: &mut ScHsmState) {
         state.creds_locked = true;
         state.initialized = true;
-        state.so_pin_hash = Some([0xA5; 32]);
+        state.so_pin_hash = Some([0x25; 32]);
         state.so_pin_retry_count = 0;
-        state.user_pin_hash = Some([0xA5; 32]);
+        state.user_pin_hash = Some([0x25; 32]);
         state.pin_retry_count = 0;
         state.puk_retry_count = 0;
         state.pin_verified = false;
@@ -2561,6 +2562,7 @@ mod reserved_slot_and_dkek_tests {
         assert_eq!(hsm.state.current_key_id, None);
     }
 
+    #[cfg(not(feature = "approved-mode"))]
     #[test]
     fn dkek_from_shares_survives_reset() {
         let mut hsm = logged_in();

@@ -23,7 +23,7 @@ from whole import CLOSED, Board
 if not os.path.exists(KEY + ".seed"):
     pytest.skip("U5_BOOT_KEY not set", allow_module_level=True)
 
-NO_IMAGE, TOO_OLD, NOT_SET_UP, NO_WORKING_MEMORY = 1, 2, 4, 6
+NO_IMAGE, TOO_OLD, NOT_SET_UP, NO_WORKING_MEMORY, DAMAGED = 1, 2, 4, 6, 7
 STORE = slice(2 << 20, 4 << 20)
 USER, SO = "64A21F", "57621880ABCDEF01"
 STATUS_LOCK, ALL_BLOCKS = 0x80, 0x1C
@@ -37,9 +37,9 @@ def make(security):
         return pathlib.Path(out).read_bytes()
 
 
-def address(*parts):
+def address(*parts, program="hsm-h7"):
     """Of the function in the firmware with all of these in its name."""
-    names = subprocess.run(["nm", "-C", str(BUILD / "hsm-h7")], check=True, capture_output=True, text=True).stdout
+    names = subprocess.run(["nm", "-C", str(BUILD / program)], check=True, capture_output=True, text=True).stdout
     (found,) = [x for x in names.splitlines() if all(p in x for p in parts)]
     return int(found.split()[0], 16) & ~1
 
@@ -209,13 +209,36 @@ def test_secure_chip_does_not_answer(new, three):
     assert b.screen.text()[0] == "KEY STORE FAULT" and b.light() == "red"
 
 
-def test_noise_source_fails(new, three):
+@pytest.mark.parametrize("fault", [{"no_rng": True}, {"rng_version": 0x41}, {"rng_forgets": 0x10}])
+def test_noise_source_fails(new, three, fault):
     """As on the other boards: no keys without noise, so it starts again and
-    again, and leaves why."""
-    b = new(three, no_rng=True)
+    again, and leaves why.  Noise that isn't the certified kind is none: another
+    version of the source, or a setting that didn't take."""
+    b = new(three, **fault)
     b.run(lambda: len(b.restarts) == 2)
     assert 0x57440003 in b.backup.values()
     assert not b.written
+
+
+def test_hardware_aes_gives_a_wrong_answer(new, three):
+    """It makes the storage key, so there is none."""
+    b = new(three, bad_aes=True)
+    b.run(lambda: b.in_firmware and b.screen.on)
+    assert b.screen.text()[0] == "KEY STORE FAULT" and b.light() == "red"
+    assert not any(stores(b))
+
+
+@pytest.mark.parametrize("at", ["code", 47_000, (48 << 10) - 1])
+def test_a_damaged_loader_stops(new, three, at):
+    """One bit of it: in code that runs later, in the empty part, and in the
+    checksum itself."""
+    b = new(three)
+    if at == "code":
+        at = address("start::hand_over", program="loader-h7") - 0x08000000 + 8
+    b.flash[at] ^= 1
+    b.start("power")
+    b.run(b.blinks)
+    assert b.blinks() == DAMAGED and not b.in_firmware
 
 
 def test_set_up_from_the_serial_port_and_the_keys(new, three):

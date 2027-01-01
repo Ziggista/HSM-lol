@@ -20,7 +20,7 @@ import pytest
 from board import A, B, FLASH, IMAGE_AT, KEY, SECTOR, Board, Dead, SecureChip, image, make
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../stm32u5/tests"))
-from test_emulated import MLDSA, MLKEM1024, P384, RSA2048, back, check, generate, officer, tries, update, wrong  # noqa: E402
+from test_emulated import MLDSA, MLKEM1024, P384, P521, RSA2048, back, check, generate, officer, tries, update, wrong  # noqa: E402
 
 if not os.path.exists(KEY + ".seed"):
     pytest.skip("U5_BOOT_KEY not set", allow_module_level=True)
@@ -80,7 +80,7 @@ def again(d):
 # ─── Keys and PINs ───────────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("algorithm", [MLDSA, MLKEM1024, P384, RSA2048])
+@pytest.mark.parametrize("algorithm", [MLDSA, MLKEM1024, P384, P521, RSA2048])
 def test_keys_survive_a_restart_on_three_memories(new, algorithm):
     d = new()
     public = generate(d, 1, algorithm)

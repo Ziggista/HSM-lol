@@ -20,11 +20,11 @@ from cryptography.hazmat.primitives.asymmetric.utils import Prehashed
 import image
 from device import PIN, SO_PIN, Dead, Device
 
-MLDSA, P256, P384, K256, RSA2048 = 0xD8, 0x13, 0x15, 0x19, 0x05
+MLDSA, P256, P384, P521, K256, RSA2048 = 0xD8, 0x13, 0x15, 0x17, 0x19, 0x05
 MLDSA65, MLKEM768, MLKEM1024 = 0xD5, 0xDA, 0xDB
 PQ = {MLDSA: (2592, mldsa.MLDSA87PublicKey), MLDSA65: (1952, mldsa.MLDSA65PublicKey),
       MLKEM768: (1184, mlkem.MLKEM768PublicKey), MLKEM1024: (1568, mlkem.MLKEM1024PublicKey)}
-CURVES = {P256: ec.SECP256R1(), P384: ec.SECP384R1(), K256: ec.SECP256K1()}
+CURVES = {P256: ec.SECP256R1(), P384: ec.SECP384R1(), P521: ec.SECP521R1(), K256: ec.SECP256K1()}
 
 
 def ready(**k):
@@ -90,11 +90,10 @@ def check(d, key, algorithm, public):
         sig = d.ok(0x80, 0x68, key, 0x33, message)
         public.verify(sig, message, padding.PKCS1v15(), hashes.SHA256())
     else:
-        digest = hashlib.sha256(message).digest()
-        if algorithm == P384:
-            digest = hashlib.sha384(message).digest()
+        hashed = {P384: hashes.SHA384(), P521: hashes.SHA512()}.get(algorithm, hashes.SHA256())
+        digest = hashlib.new(hashed.name, message).digest()
         sig = d.ok(0x80, 0x68, key, algorithm, digest)
-        public.verify(sig, digest, ec.ECDSA(Prehashed(hashes.SHA384() if algorithm == P384 else hashes.SHA256())))
+        public.verify(sig, digest, ec.ECDSA(Prehashed(hashed)))
 
 
 def clean(d):
@@ -106,7 +105,7 @@ def clean(d):
 MODULES = os.environ.get("HSM_MODULES", "rsa").split("+")
 
 
-@pytest.mark.parametrize("algorithm", [MLDSA, MLDSA65, MLKEM768, MLKEM1024, P256, P384, K256, RSA2048])
+@pytest.mark.parametrize("algorithm", [MLDSA, MLDSA65, MLKEM768, MLKEM1024, P256, P384, P521, K256, RSA2048])
 def test_keys_sign_and_survive_a_restart(algorithm):
     if (algorithm == RSA2048 and "rsa" not in MODULES) or (algorithm in (P256, K256) and "deprecated" not in MODULES):
         pytest.skip("not in this build; test_modules.py checks that it is refused")

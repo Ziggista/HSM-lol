@@ -80,6 +80,7 @@ name = "M-of-N signing"
 group = "Keys"
 about = "ML-DSA-87 keys shared by 2 to 5 boxes, some of which have to sign together (3 of 5, for example)."
 note = "New and not reviewed by others: throwaway keys only."
+clashes = ["approved"]
 only = "stm32h7s3"
 lose = "The box can't sign with its shares of M-of-N keys."
 
@@ -90,7 +91,7 @@ feature = "approved-mode"
 name = "Approved algorithms only"
 group = "Policy"
 about = "Also refuses what NIST has not approved but not deprecated by name: RSA decryption, and backup key shares in clear."
-clashes = ["curve25519", "deprecated"]
+clashes = ["curve25519", "deprecated", "threshold"]
 restricts = true
 lose = "RSA decryption and backup key shares in clear stay available."
 
