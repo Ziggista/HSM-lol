@@ -47,6 +47,19 @@ pub mod presence;
 compile_error!("bench-log is only for rp2354a_raid with insecure-dev-keystore");
 #[cfg(all(feature = "approved-mode", feature = "deprecated-algorithms"))]
 compile_error!("approved-mode excludes deprecated-algorithms and applet-openpgp-curve25519");
+#[cfg(all(
+    feature = "approved-mode",
+    any(feature = "threshold", feature = "insecure-dev-keystore")
+))]
+compile_error!("approved-mode excludes threshold and insecure-dev-keystore");
+// Their PINs have well-known defaults, a new PIV management key comes over USB
+// in clear, and the secure chip guards none of it.
+#[cfg(all(
+    feature = "approved-mode",
+    feature = "stm32h7s3",
+    any(feature = "applet-piv", feature = "applet-openpgp")
+))]
+compile_error!("approved-mode on this board excludes the PIV and OpenPGP cards");
 pub mod port;
 pub mod protocol;
 /// RSA key pool: idle-time pre-generation, rotation and issue (`rsa`).

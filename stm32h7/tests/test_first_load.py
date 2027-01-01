@@ -14,7 +14,7 @@ import pytest
 
 from board import BUILD, IMAGE_AT, KEY
 from test_whole import make, new, stores, three, up  # noqa: F401
-from whole import Line
+from whole import Line, images
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent / "../../tools/python"))
 import first_load  # noqa: E402
@@ -57,7 +57,7 @@ def test_a_new_board(new, three, file):  # noqa: F811
     line.hook = let_go
     first_load.first_load(line, LOADER, file, HELPER, said)
     assert "TEST key" in said.all() and "Self-tests     passed" in said.all()
-    assert "Loader: done, 5 of 6 pieces written" in said.all(), "the last one is blank"
+    assert "Loader: done, 6 of 6 pieces written" in said.all(), "the last one holds the check value"
     assert b.w25.mem[IMAGE_AT:IMAGE_AT + len(three)] == three
     assert bytes(b.flash[:0xC000]) == first_load.read_loader(LOADER)
     up(b)
@@ -130,6 +130,12 @@ def test_what_the_pc_refuses(new, three, file, tmp_path):  # noqa: F811
     other = tmp_path / "loader"
     other.write_bytes(first_load.flat(LOADER)[1].replace(first_load.hashlib.sha384(three[-first_load_end():][:2592]).digest(), bytes(48)))
     refused("doesn't accept the key", loader=other)
+    whole = first_load.read_loader(LOADER)
+    assert whole == images.loader(LOADER.read_bytes()), "the same as image.py loader makes"
+    other.write_bytes(whole)
+    assert first_load.read_loader(other) == whole
+    other.write_bytes(whole[:30000] + bytes([whole[30000] ^ 1]) + whole[30001:])
+    refused("is damaged", loader=other)
     b = new(None)
     b.boot = True
     b.restart()

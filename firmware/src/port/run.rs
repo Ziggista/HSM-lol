@@ -846,9 +846,10 @@ impl Device {
 
         // On any failure here every command is refused (`selftest::failed`).
         let rng_ok = crate::crypto::rng::reseed().is_ok();
+        // The algorithms first: the check of the firmware uses one of them.
+        let rng_ok = rng_ok & crate::crypto::selftest::late();
         #[cfg(feature = "mldsa")]
         let rng_ok = rng_ok & crate::crypto::selftest::firmware_intact();
-        let rng_ok = rng_ok & crate::crypto::selftest::late();
         #[cfg(feature = "rsa")]
         crate::rsa_pool::with_engine(|e| e.set_rng_ok(rng_ok));
         let _ = rng_ok;
