@@ -35,7 +35,7 @@ pub const IMAGE_AT: u32 = 1 << 20;
 pub const IMAGE_MAX: u32 = 1 << 20;
 /// What comes after the header, the core, runs from memory inside the chip:
 /// as much as `inside.py` may use.
-pub const CORE_MAX: usize = (96 << 10) - HEADER;
+pub const CORE_MAX: usize = (112 << 10) - HEADER;
 /// Where a new one waits, on the flash only, in [`PAGE`]s of the flash.
 pub const STAGING: u32 = (4 << 20) / PAGE;
 pub const STAGING_PAGES: u32 = IMAGE_MAX / PAGE;
