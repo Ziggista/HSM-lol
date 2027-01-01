@@ -276,6 +276,11 @@ pub fn check_version(mine: u32) -> Result<(), ChipError> {
     with(|f| f.chip.check_version(mine))
 }
 
+/// Give the chip this board's link keys, if it may have them.
+pub fn make_ours() -> Result<(), ChipError> {
+    with(|f| f.chip.make_ours())
+}
+
 /// It has answered since the start.
 pub fn answered() -> bool {
     BOARD_HAS_CHIP && slot::with(|s| s.as_ref().is_some_and(|f| f.answered))

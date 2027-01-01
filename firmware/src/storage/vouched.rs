@@ -107,8 +107,14 @@ pub trait Witness {
 pub struct Vault;
 
 impl Witness for Vault {
+    /// A chip that knows none yet gets this board's link keys first, **for
+    /// good**, so that no store key ever goes over a link that others know.
     fn state(&mut self) -> Result<Option<State>, ChipError> {
-        crate::secure_chip::vault::state()
+        let s = crate::secure_chip::vault::state()?;
+        if s.is_none() {
+            crate::secure_chip::vault::make_ours()?;
+        }
+        Ok(s)
     }
     fn commit(&mut self, next: &State) -> Result<(), ChipError> {
         crate::secure_chip::vault::commit_state(next)
@@ -342,7 +348,12 @@ impl<'a> Medium<'a> {
             Err(_) => return,
         };
         let Some(s) = vouched else {
-            self.standing = if (0..COPIES).any(|c| self.newest(c, u32::MAX).is_some()) {
+            // State 1 alone, and no secure chip that knows it: this very step
+            // was cut short before.
+            self.standing = if (0..COPIES).any(|c| {
+                self.newest(c, u32::MAX)
+                    .is_some_and(|r| r.number > 1)
+            }) {
                 Standing::Foreign
             } else {
                 self.create(new_key)
@@ -867,6 +878,11 @@ impl<'a> Medium<'a> {
         self.standing
     }
 
+    /// Of the state in use.
+    pub fn number(&self) -> u32 {
+        self.number
+    }
+
     /// Goes into every key that the store is encrypted with.
     pub fn store_key(&self) -> &Secret {
         &self.key
@@ -1260,4 +1276,4 @@ impl CounterFlash for Area {
 
 #[cfg(test)]
 #[path = "vouched_tests.rs"]
-mod tests;
+pub(super) mod tests;
