@@ -1,0 +1,206 @@
+"""The loader and the firmware as they go into the chip, on a model of the
+whole family 6 ball board (`whole.py`).
+
+    cd stm32h7
+    cargo build --release -p loader-h7 && cargo build --release -p hsm-h7
+    python3 -m pytest tests/test_whole.py
+
+What the firmware does with keys is tested in test_outside.py, which has a
+host; here it is the drivers, the pins and the start.  The model has no USB.
+"""
+import os
+import pathlib
+import subprocess
+import sys
+import tempfile
+
+import pytest
+
+from board import BUILD, IMAGE_AT, KEY
+from whole import CLOSED, Board
+
+if not os.path.exists(KEY + ".seed"):
+    pytest.skip("U5_BOOT_KEY not set", allow_module_level=True)
+
+NO_IMAGE, TOO_OLD, NOT_SET_UP, NO_WORKING_MEMORY = 1, 2, 4, 6
+STORE = slice(2 << 20, 4 << 20)
+STATUS_LOCK, ALL_BLOCKS = 0x80, 0x1C
+
+
+def make(security):
+    with tempfile.TemporaryDirectory() as t:
+        out = t + "/image"
+        cmd = [sys.executable, str(pathlib.Path(__file__).parent / "../image.py"), "make", str(BUILD / "hsm-h7"), out]
+        subprocess.run(cmd + ["--key", KEY, "--security", str(security), "--release", "2.3.0"], check=True, stdout=subprocess.DEVNULL)
+        return pathlib.Path(out).read_bytes()
+
+
+@pytest.fixture(scope="module")
+def three():
+    return make(3)
+
+
+@pytest.fixture
+def new():
+    made = []
+
+    def board(*a, **k):
+        made.append(Board(*a, **k))
+        return made[-1]
+
+    yield board
+    for b in made:
+        b.close()
+
+
+def up(b):
+    """Until it has looked at itself and says that it is ready."""
+    b.run(lambda: b.in_firmware and b.screen.text()[:1] == ["HSM ready"])
+    return b
+
+
+def reads(b, text):
+    b.run(lambda: text in b.screen.text())
+
+
+def stores(b):
+    """Which memories hold a key store."""
+    return [any(x != 0xFF for x in m.mem[STORE]) for m in (b.w25, b.a, b.bb)]
+
+
+def spoil(m):
+    m.mem[IMAGE_AT + 300_000] ^= 1
+
+
+def test_first_start(new, three):
+    b = up(new(three))
+    assert b.screen.text() == ["HSM ready", "", "", "USB clock fault"]
+    assert b.light() == "green" and not b.restarts
+    assert stores(b) == [True] * 3
+    # On one line, until the firmware has switched the other three on.
+    assert b.w25.quad and b.w25.by_one > len(three) > b.w25.by_four
+    # And again, from what it left behind.
+    b.restart()
+    up(b)
+    assert b.w25.by_four > len(three)
+    assert not b.screen.text()[1]
+
+
+def test_starts_from_either_backup(new, three):
+    b = new(three)
+    spoil(b.w25)
+    up(b)
+    assert b.light() == "green"
+    spoil(b.a)
+    b.restart()
+    up(b)
+    spoil(b.bb)
+    b.restart()
+    b.run(b.blinks)
+    assert b.blinks() == NO_IMAGE and not b.in_firmware
+
+
+def test_flash_does_not_answer(new, three):
+    b = new(three)
+    up(b)
+    b.w25.missing = True
+    b.restart()
+    b.run(lambda: b.in_firmware and "Flash fault" in b.screen.text())
+    assert b.tca.lights()
+
+
+def test_backup_does_not_answer(new, three):
+    b = up(new(three))
+    b.a.missing = True
+    b.restart()
+    reads(b, "Backup A fault")
+
+
+def test_an_older_image_is_refused(new, three):
+    b = up(new(make(4)))
+    for m in (b.w25, b.a, b.bb):
+        m.mem[IMAGE_AT:IMAGE_AT + len(three)] = three
+    b.restart()
+    b.run(b.blinks)
+    assert b.blinks() == TOO_OLD and not b.in_firmware
+
+
+def test_working_memory_does_not_answer(new, three):
+    b = new(three)
+    b.aps.missing = True
+    b.run(b.blinks)
+    assert b.blinks() == NO_WORKING_MEMORY
+
+
+def test_closed_chip(new, three):
+    """Everything set: the loader is hidden, and opening the case resets."""
+    b = up(new(three, options=CLOSED))
+    assert b.sbs.level == 3
+    b.case = True
+    b.run(lambda: b.restarts)
+    assert b.restarts == ["itself"]
+    b.case = False
+    up(b)
+
+
+@pytest.mark.parametrize("left_out", [0x208, 0x218, 0x230])
+def test_half_closed_chip_is_refused(new, three, left_out):
+    options = {**CLOSED, left_out: {0x208: 0xB4 << 24, 0x218: 0xFF, 0x230: 0}[left_out]}
+    b = new(three, options=options)
+    b.run(b.blinks)
+    assert b.blinks() == NOT_SET_UP
+
+
+def test_backup_lock_switch(new, three):
+    b = up(new(three))
+    assert not b.a.status | b.bb.status
+    b.switch[8] = True
+    reads(b, "Backups locked")
+    for m in (b.a, b.bb):
+        assert m.status & (STATUS_LOCK | ALL_BLOCKS) == STATUS_LOCK | ALL_BLOCKS
+    b.switch[8] = False
+    b.run(lambda: not (b.a.status | b.bb.status) & ALL_BLOCKS)
+    b.run(lambda: "Backups locked" not in b.screen.text())
+
+
+def test_wipe_at_the_panel(new, three):
+    b = up(new(three))
+    b.switch[5] = True
+    reads(b, "ZEROISE ARMED")
+    reads(b, "Hold APPROVE to")
+    b.run(lambda: b.drive("A", 12) == 1)  # the lights at the buttons
+    b.ok = True
+    since = b.us
+    b.run(lambda: b.restarts)
+    assert b.us - since > 9_900_000
+    b.ok = False
+    b.run(lambda: "ALL KEYS WIPED" in b.screen.text(), limit_s=600, real_s=600)
+    assert stores(b) == [False] * 3
+    for m in (b.w25, b.a, b.bb):
+        assert m.mem[IMAGE_AT:IMAGE_AT + len(three)] == three
+    b.switch[5] = False
+    up(b)
+
+
+def test_secure_chip_does_not_answer(new, three):
+    b = up(new(three))
+    b.units[0x40005800].chips.clear()
+    saved = b.start
+
+    def start(why):
+        saved(why)
+        b.units[0x40005800].chips.clear()
+
+    b.start = start
+    b.restart()
+    b.run(lambda: b.in_firmware and b.screen.on)
+    assert b.screen.text()[0] == "KEY STORE FAULT" and b.light() == "red"
+
+
+def test_noise_source_fails(new, three):
+    """As on the other boards: no keys without noise, so it starts again and
+    again, and leaves why."""
+    b = new(three, no_rng=True)
+    b.run(lambda: len(b.restarts) == 2)
+    assert 0x57440003 in b.backup.values()
+    assert not b.written
