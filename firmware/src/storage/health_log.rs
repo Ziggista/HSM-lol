@@ -1,6 +1,7 @@
 //! Health records of the three memories of family 6: how worn each sector
-//! is, what went wrong, and what lies where.  docs/STORAGE_HEALTH.md has the
-//! format for other programs; tools/python/hsm-flash.py reads it.
+//! is, what went wrong, and what lies where.  The format is
+//! published as product/storage-tracking.md on the branch `main`;
+//! tools/python/hsm-flash.py reads it.
 //!
 //! **Advice for people, and nothing else.**  Nobody vouches for these
 //! sectors: whoever opens the box can change them.  So nothing here ever
