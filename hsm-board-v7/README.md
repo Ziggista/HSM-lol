@@ -77,7 +77,7 @@ Ziggista said on 1 January 2027 that a ball package is fine. So the search was r
 
 **I would still draw the STM32H5F5 first.** The Apollo510 is the better chip on memory and stock, but:
 
-1. **Its balls are very close together.** 16 in a row on 6.6 mm means about 0.4 mm (my sum; the drawing wasn't read). JLCPCB's [ball rules][jlcbga] ask for pads of 0.25 mm and gaps of 0.10 mm, which leaves no room for a wire between two balls, and its filled holes need 0.35 mm pads. So it likely needs a dearer board with laser-drilled holes. Not priced.
+1. **Its balls are very close together.** 16 in a row on 6.6 mm means about 0.4 mm (my sum; the drawing wasn't read). JLCPCB's [ball rules][jlcbga] ask for pads of 0.25 mm and gaps of 0.10 mm, which leaves no room for a wire between two balls, and its filled holes need 0.35 mm pads. So it needs a finer board, [priced below](#what-an-apollo510-board-costs).
 2. **JLCPCB doesn't list it,** so the chip would have to be bought elsewhere for them.
 3. **Every driver would be new,** USB and secure start-up included.
 4. **Its stock helps less than it seems.** The firmware port comes first either way, and the STM32H5F5 is due in nine weeks.
@@ -99,6 +99,31 @@ Sizes are from Ambiq's data sheets, stock from Findchips on 2 January 2027. Ball
 | AP510NLA-CCR (Apollo510 Lite) | 110 balls, wafer-level, 4.0 x 3.9 mm | 0.35 mm | 2 / 2 MB | 0, reel of 5,000 | US$9.22, for 5,000 |
 
 **None has legs or wider gaps,** and no ready-made module with the chip was found. So another package doesn't make the board cheaper. The 225-ball one stays the pick: it has the most pins and no radio.
+
+### What an Apollo510 board costs
+
+Bare boards of 90 x 50 mm, read live on both quote pages on 2 January 2027. All are 1.6 mm thick with gold finish and filled holes, in US$. Nothing was uploaded or ordered.
+
+| Board | JLCPCB, 5 | JLCPCB, 10 | PCBWay, 5 | PCBWay, 10 |
+| --- | --- | --- | --- | --- |
+| Today's kind, 4 layers (family 6) | 25.10 | 31.60 | 62.04 | 87.47 |
+| **6 layers, 0.15 mm holes in the ball pads** | **103.56** | **120.59** | 501.27 | 516.04 |
+| 6 layers with laser-drilled holes (HDI) | 178.58 or more | 185.16 or more | 700.64 | 733.87 |
+
+JLCPCB adds fees for buried holes and extra pressing to the HDI price by hand, so that is a floor. Its HDI rows use 0.2 mm through holes. PCBWay's use 0.15 mm.
+
+| A box, with GST, no case or keycaps | JLCPCB | PCBWay |
+| --- | --- | --- |
+| 5 boxes, STM32H5F5 | about A$169 | about A$198 |
+| **5 boxes, Apollo510, 6 layers** | **about A$203** | about A$355 |
+| 5 boxes, Apollo510, HDI | A$229 or more | about A$422 |
+| 10 boxes, STM32H5F5 | about A$131 | about A$164 |
+| **10 boxes, Apollo510, 6 layers** | **about A$153** | about A$244 |
+| 10 boxes, Apollo510, HDI | A$164 or more | about A$281 |
+
+These are sums: the STM32H5F5's box price, with the board and chip swapped, and a guess of US$10 to US$15 a run for the Apollo's extra supply parts. Any surcharge for placing such fine balls isn't in them. Allow 15 percent either way.
+
+**Not settled: whether 6 layers without laser holes are enough.** JLCPCB's quote page offers 0.15 mm holes with 0.25 mm pads, which just fits 0.4 mm balls. No wire passes between two such pads, so only the outer rows get out easily. The box needs far fewer than the chip's 183 signals, so it may work, but that needs the ball map and JLCPCB's word. Its help page asks for larger pads around filled holes than its quote page does.
 
 ### Other chips
 
