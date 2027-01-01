@@ -163,6 +163,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "bytemuck"
+version = "1.25.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "95832e849adfb21180ccb6826a99da14e5d266ae5c2e668e1602cf234f153797"
+
+[[package]]
 name = "byteorder"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1433,6 +1439,7 @@ dependencies = [
  "pico2hsm-core",
  "pico2hsm-layout",
  "pico2hsm-pqc",
+ "pico2hsm-threshold",
  "pico2hsm-u5boot",
  "rand_core 0.10.1",
  "rand_core 0.6.4",
@@ -1457,6 +1464,16 @@ version = "0.1.0"
 dependencies = [
  "cc",
  "sha2 0.10.9",
+ "subtle",
+ "zeroize",
+]
+
+[[package]]
+name = "pico2hsm-threshold"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "pico2hsm-pqc",
  "subtle",
  "zeroize",
 ]

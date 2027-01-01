@@ -16,3 +16,7 @@ lto = true
 codegen-units = 1
 panic = "abort"
 debug = false
+
+# As the PC side measures it: signing is arithmetic all through.
+[profile.release.package.pico2hsm-threshold]
+opt-level = 3

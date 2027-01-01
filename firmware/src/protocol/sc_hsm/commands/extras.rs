@@ -153,10 +153,6 @@ pub fn handle(
         #[cfg(feature = "mldsa")]
         0x60..=0x63 | 0x68 => super::pqc::handle_extras(state, store, cmd),
 
-        // M-of-N keys (PIN).
-        #[cfg(feature = "threshold")]
-        0x70..=0x74 => super::threshold::handle(state, store, cmd),
-
         // RSA key pool settings: a device policy, SO-PIN only.
         0x51 => {
             if !state.so_pin_verified {

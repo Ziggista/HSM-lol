@@ -36,8 +36,8 @@ pub enum Ask {
 
 type Session = dyn Future<Output = Result<(), Abort>>;
 
-/// Room for one session: about 77 KB, all zeros without a session. A session draws nonces on the stack beside it, which
-/// takes about 100 KB at the deepest.
+/// Room for one session: about 78 KB, all zeros without a session. A session draws nonces on the stack beside it, which
+/// takes about 75 KB at the deepest.
 pub struct Slot {
     link: Link,
     space: UnsafeCell<[u64; SPACE]>,

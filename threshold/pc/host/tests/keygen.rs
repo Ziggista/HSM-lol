@@ -70,7 +70,7 @@ fn made(t: usize, n: usize) -> (Made, Vec<Owner>, Vec<Tape>) {
         for (o, tape) in owners.iter().zip(&tapes) {
             boxes.push(Box::new(Taped(Local::keygen(o.clone()), tape.clone())));
         }
-        match make(&mut boxes, t, b"lab") {
+        match make(&mut boxes, t, b"lab", |_| {}) {
             Ok(key) => return (key, owners, tapes),
             Err(e) => assert!(e.contains("KeyCheck"), "{e}"),
         }

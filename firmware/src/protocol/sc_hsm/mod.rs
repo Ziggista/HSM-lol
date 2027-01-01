@@ -800,8 +800,8 @@ impl ScHsmState {
             {
                 addr_of_mut!((*dest).dkek_ceremony).write(None);
                 addr_of_mut!((*dest).update).write(None);
-            #[cfg(feature = "threshold")]
-            addr_of_mut!((*dest).threshold_slot).write(0);
+                #[cfg(feature = "threshold")]
+                addr_of_mut!((*dest).threshold_slot).write(0);
                 addr_of_mut!((*dest).dkek_collector).write(pico2hsm_pqc::shamir::Collector::new());
                 addr_of_mut!((*dest).restore_key).write(None);
             }
@@ -1197,6 +1197,16 @@ impl ScHsm {
             change_pin::INS_CHANGE_PIN => change_pin::handle(&mut self.state, cmd),
             reset_retry::INS_RESET_RETRY => {
                 reset_retry::handle_with_store(&mut self.state, store, cmd)
+            }
+            // M-of-N keys.  Not through `extras`, whose frame is 16 KB: a
+            // signature needs most of the stack.
+            #[cfg(feature = "threshold")]
+            extras::INS_EXTRAS if cmd.p1 == threshold::P1_EXCHANGE => {
+                threshold::exchange(&self.state, store, cmd)
+            }
+            #[cfg(feature = "threshold")]
+            extras::INS_EXTRAS if (threshold::P1_MAKE..=threshold::P1_DELETE).contains(&cmd.p1) => {
+                threshold::handle(&mut self.state, store, cmd)
             }
             extras::INS_EXTRAS => {
                 let had_dkek = self.state.dkek.is_ready();
