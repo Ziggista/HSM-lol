@@ -137,6 +137,12 @@ pub const DOMAIN_MEMBERS: u32 = 32;
 /// standalone SC-HSM file.
 pub const DOMAIN_OBJECTS: u32 = DOMAIN_MEMBERS + 1 + SC_HSM_FILE_OBJECTS;
 
+/// Records of the serial command line (`firmware/src/cli/records.rs`).
+/// They take the place of all member-list slots but the board's own: only
+/// builds with `deprecated-algorithms` can fill those.
+pub const CONSOLE_OBJECTS: u32 = 31;
+const _: () = assert!(CONSOLE_OBJECTS < DOMAIN_MEMBERS);
+
 /// Which optional applets a build has, as far as storage goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AppletSet {
@@ -144,18 +150,23 @@ pub struct AppletSet {
     pub piv: bool,
     /// `applet-openpgp`, with or without Curve25519.
     pub openpgp: bool,
+    /// `serial-cli` in a build that also has a member list
+    /// ([`CONSOLE_OBJECTS`]).
+    pub console_and_members: bool,
 }
 
 impl AppletSet {
-    /// Every applet: the fewest SC-HSM keys.
+    /// Every applet.
     pub const ALL: Self = Self {
         piv: true,
         openpgp: true,
+        console_and_members: false,
     };
     /// SC-HSM alone: the most.
     pub const NONE: Self = Self {
         piv: false,
         openpgp: false,
+        console_and_members: false,
     };
 }
 
@@ -173,6 +184,9 @@ pub const fn non_sc_hsm_objects(a: AppletSet) -> u32 {
     }
     if a.openpgp {
         n += OPENPGP_OBJECTS;
+    }
+    if a.console_and_members {
+        n += CONSOLE_OBJECTS;
     }
     n
 }
@@ -385,7 +399,16 @@ mod tests {
     #[test]
     fn fewer_applets_more_keys() {
         let b = crate::board("rp2354a_2m").unwrap();
-        let cap = |piv, openpgp| max_sc_hsm_keys(b, AppletSet { piv, openpgp });
+        let cap = |piv, openpgp| {
+            max_sc_hsm_keys(
+                b,
+                AppletSet {
+                    piv,
+                    openpgp,
+                    ..AppletSet::NONE
+                },
+            )
+        };
         assert_eq!(
             (
                 cap(true, true),
@@ -420,7 +443,11 @@ mod tests {
     fn the_cap_is_the_largest_that_fits() {
         for b in &BOARDS {
             for (piv, openpgp) in [(true, true), (true, false), (false, true), (false, false)] {
-                let a = AppletSet { piv, openpgp };
+                let a = AppletSet {
+                    piv,
+                    openpgp,
+                    ..AppletSet::NONE
+                };
                 let cap = max_sc_hsm_keys(b, a);
                 assert!(sectors_needed(cap, a) <= data_sectors(b));
                 assert!(max_live_objects(cap, a) <= max_live_in(data_sectors(b)));

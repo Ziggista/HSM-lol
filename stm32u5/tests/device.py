@@ -8,6 +8,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -28,6 +29,9 @@ class Device:
         seed = int.from_bytes(os.urandom(8), "little") if seed is None else seed
         args = ["qemu-system-arm", "-M", "mps2-an505", "-cpu", "cortex-m33", "-display", "none", "-monitor", f"unix:{self.monitor},server,nowait"]
         args += ["-serial", "stdio", "-kernel", elf]
+        # The board's own serial port; what it says with nobody there is lost.
+        self.port = tempfile.mktemp(prefix="hsm-serial-")
+        args += ["-serial", f"unix:{self.port},server=on,wait=off"]
         for at, v in ((0, seed & 0xFFFFFFFF), (4, seed >> 32), (8, number)):
             args += ["-device", f"loader,addr={0x80700000 + at:#x},data={v:#x},data-len=4"]
         # An emulator left behind would take a whole processor.
@@ -41,7 +45,8 @@ class Device:
     def close(self):
         self.p.kill()
         self.p.wait()
-        pathlib.Path(self.monitor).unlink(missing_ok=True)
+        for path in (self.monitor, self.port):
+            pathlib.Path(path).unlink(missing_ok=True)
 
     def memory(self, at, size, path):
         """The board's memory as it is now."""
@@ -234,3 +239,69 @@ class Device:
         """A new device: set the PINs."""
         tlv = lambda t, v: bytes([t, len(v)]) + v
         self.ok(0x80, 0x50, 0, 0, tlv(0x80, b"\0\1") + tlv(0x81, PIN) + tlv(0x82, SO_PIN) + tlv(0x91, b"\3"))
+
+
+class Terminal:
+    """A terminal program on the board's serial port (docs/SERIAL_CLI.md).
+    Lines end in CR, as the Enter key sends it."""
+
+    def __init__(self, d):
+        self.s = socket.socket(socket.AF_UNIX)
+        self.s.connect(d.port)
+        self.seen = b""   # everything
+        self.read = 0     # how much of it a test has looked at
+        # A terminal never makes the board wait.
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self):
+        try:
+            while got := self.s.recv(65536):
+                self.seen += got
+        except OSError:
+            pass  # closed
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.s.close()
+
+    def _wait(self, good, timeout):
+        """Until `good` of what is new; that much of it."""
+        end = time.time() + timeout
+        while not good(new := self.seen[self.read :]):
+            if time.time() > end:
+                raise TimeoutError(new.decode(errors="replace"))
+            time.sleep(0.01)
+        return new
+
+    def type(self, text):
+        self.s.sendall(text.replace("\r\n", "\r").replace("\n", "\r").encode())
+
+    def until(self, *ends, timeout=60):
+        """What comes until one of these ends it."""
+        new = self._wait(lambda new: new.endswith(tuple(e.encode() for e in ends)), timeout)
+        self.read += len(new)
+        return new.decode().replace("\r\n", "\n")
+
+    def wait_for(self, text, timeout=60):
+        """What comes until this has come, and maybe more; `until` has it again."""
+        return self._wait(lambda new: text.encode() in new, timeout).decode().replace("\r\n", "\n")
+
+    def say(self, command, timeout=60):
+        """Run a command: all that it says."""
+        self.type(command + "\r")
+        return self.until("OK\r\n> ", "OK\r\nuser> ", "OK\r\nofficer> ", "OK\r\nuser+officer> ", timeout=timeout)
+
+    def refused(self, command, why, timeout=60):
+        self.type(command + "\r")
+        out = self.wait_for("\nNO: ", timeout)
+        out = self.until("\n> ", "\nuser> ", "\nofficer> ", "\nuser+officer> ", timeout=timeout)
+        assert why in out.split("\nNO: ")[1], out
+        return out
+
+
+def block(out, label):
+    """The PEM block that somebody would copy off the screen."""
+    begin, end = f"-----BEGIN {label}-----", f"-----END {label}-----"
+    return out[out.index(begin) : out.index(end) + len(end)]

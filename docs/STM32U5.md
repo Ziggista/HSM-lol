@@ -176,7 +176,7 @@ With the key board plugged in, PINs are typed on the box and never cross USB. Th
 | Part | State |
 | --- | --- |
 | 64 MB flash | Checked and erased by a wipe. No keys are stored there |
-| `SERIAL USB` port | No command line, no certificate export |
+| `SERIAL USB` port | Silent. The [two-letter commands](SERIAL_CLI.md) exist and run on the emulated board, but this board's port isn't connected to them yet |
 | W72 | No link to it, not even a wipe |
 | Clock and coin cell | Not set or read |
 | Switch 7 | Not read |
@@ -219,6 +219,7 @@ Both fetch the threshold code from its own branch. `ram` checks every answer aga
 | Option bytes, hiding the loader, the jump to the image | No | No | No |
 | Zeroise, APPROVE lights, backup lock | Yes: hold, mark, power cuts, locked and dead chips, SE052F model | Yes, with a stand-in for the panel | No |
 | PIN entry on the keys | Yes: a model of the wires and diodes, every pair and triple of keys, the SE052F model | Yes, with the same model of the keys; OpenSC, OpenSSL and `mldsa-ca.py` through a stand-in for USB | No |
+| [Two-letter commands](SERIAL_CLI.md) | Yes | Yes | No |
 | Build marker, debug lights | No | Yes, all four checksums; not the light chip | No |
 | "Large" rev C: its pins, light chip, screen, 64 MB flash | Screen text only | No | No |
 | Version 5's screen and NEXT button | No driver | | |

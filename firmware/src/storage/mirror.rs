@@ -332,6 +332,8 @@ pub struct Mirrored<I, T, A, B> {
     used: [bool; CHIPS],
     /// Write-protected ([`Self::lock_copies`]).
     locked: [bool; CHIPS],
+    /// As [`Mirrored::lock_copies`] was last told.
+    lock: bool,
     health: Health,
     buf: [u8; SECTOR],
 }
@@ -349,6 +351,7 @@ impl<I: StoreFlash, T: CounterFlash, A: MirrorChip, B: MirrorChip> Mirrored<I, T
             up: [false; CHIPS],
             used: [false; CHIPS],
             locked: [false; CHIPS],
+            lock: false,
             health: Health::default(),
             buf: [0; SECTOR],
         };
@@ -400,6 +403,7 @@ impl<I: StoreFlash, T: CounterFlash, A: MirrorChip, B: MirrorChip> Mirrored<I, T
     /// Write-protect the chips, or let them be written again.  A chip that
     /// won't be unlocked (its W pin is still low) counts as locked.
     pub fn lock_copies(&mut self, on: bool) {
+        self.lock = on;
         let r = [self.a.protect(on), self.b.protect(on)];
         self.locked = r.map(|r| on || r.is_err());
     }
@@ -701,6 +705,10 @@ impl<I: StoreFlash, T: CounterFlash, A: MirrorChip, B: MirrorChip> StoreFlash
     fn scrub_step(&mut self, from: u32, count: u32) -> Result<Option<u32>, StorageError> {
         if from == 0 {
             self.probe();
+            // A chip that was away when it should have been unlocked.
+            if !self.lock && self.locked != [false; CHIPS] {
+                self.lock_copies(false);
+            }
         }
         let end = from.saturating_add(count).min(self.inner.sectors());
         for s in from..end {

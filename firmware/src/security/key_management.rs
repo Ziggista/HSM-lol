@@ -694,6 +694,7 @@ impl KeyObject {
             0x01 => AppletId::Piv,
             0x02 => AppletId::OpenPgp,
             0x10 => AppletId::Domain,
+            0x11 => AppletId::Console,
             _ => AppletId::ScHsm,
         };
 
@@ -847,6 +848,7 @@ impl KeyObject {
             0x01 => AppletId::Piv,
             0x02 => AppletId::OpenPgp,
             0x10 => AppletId::Domain,
+            0x11 => AppletId::Console,
             _ => AppletId::ScHsm,
         };
 
