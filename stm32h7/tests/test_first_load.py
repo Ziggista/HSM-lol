@@ -124,7 +124,7 @@ def test_what_the_pc_refuses(new, three, file, tmp_path):  # noqa: F811
             first_load.first_load(Line(b) if b else None, loader, image, HELPER, Said(), 1)
 
     bad = tmp_path / "bad"
-    bad.write_bytes(three[:5000] + b"!" + three[5001:])
+    bad.write_bytes(three[:5000] + bytes([three[5000] ^ 1]) + three[5001:])
     refused("doesn't fit|does not fit", image=bad)
     refused("isn't a firmware image", image=LOADER)
     refused("isn't the loader", loader=BUILD / "hsm-h7")
