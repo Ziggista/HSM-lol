@@ -13,7 +13,7 @@ The goal, from Ziggista: the same box as [family 6](../hsm-board-v6/ball/README.
 - **It has a [PSA Level 3 certificate][psa]** of its own (19 May 2026). That is a security test of the chip, not a NIST certificate.
 - **The price is US$12.25 each for 10** at Mouser. Family 6's main chip and memory cost US$17.77 together.
 
-**The catch is stock.** Mouser had none on 1 January 2027. It expects 267 on 8 March and 360 on 9 August, and the factory needs 52 weeks. DigiKey had none of the 176-leg version, and JLCPCB none of either.
+**The catch is stock.** Mouser had none on 1 January 2027. It expects 267 on 8 March and 360 on 9 August, and the factory needs 52 weeks. DigiKey had none of the 176-leg version, and JLCPCB had none at all.
 
 ## Against family 6
 
@@ -44,6 +44,29 @@ The goal, from Ziggista: the same box as [family 6](../hsm-board-v6/ball/README.
 | 10 boxes, family 6 | A$142 | A$175 |
 
 These are sums, not quotes: family 6's estimate, with its main chip, memory and their extra parts (US$1.60) swapped for this chip at Mouser's price, and one spare. Allow 15 percent either way. **JLCPCB's own listing is US$25.99 a chip.** If it can't buy from Mouser for us, its 5-box price becomes about A$190.
+
+## The same chip in other packages
+
+All five have the same 1.5 MB, 4 MB, speed and 480 Mbit/s USB. Mouser had none of them in stock on 1 January 2027.
+
+| Order code | Package | Usable pins | Switching regulator | Price for 10 | Due at Mouser |
+| --- | --- | --- | --- | --- | --- |
+| **STM32H5F5ZJT6** | 144 legs, 20 x 20 mm | 108 | No | US$12.25 | 267 on 8 March, 360 on 9 August |
+| **STM32H5F5IJT7Q** | 176 legs, 24 x 24 mm | 132 | Yes | US$13.68 | 400 on 31 March, 400 on 5 July |
+| STM32H5F5LJH7Q | 225 balls, 0.8 mm apart, 13 x 13 mm | 176 | Yes | US$15.10 | 960 on 27 September |
+| STM32H5F5IJK7Q | 201 balls, 0.65 mm apart, 10 x 10 mm | 139 | Yes | US$10.66, only from 1,008 | Made to order |
+| STM32H5F5VJY7QTR | 105 balls, 0.4 mm apart, 4.4 x 4.4 mm | 78 | Yes | US$8.82, only from 5,000 | ST calls it "in design" |
+
+**Take the 144 legs, with the 176 legs as the fallback.** The 176-leg one should run cooler, because of its switching regulator, but it is bigger and comes three weeks later. element14 Australia takes orders for single chips of the first four, at A$17.51 to A$19.57 for 10 before GST, with a 17-week lead time on three of them. ST's data sheet cover also names a 100-leg package, but no shop or ST page I read sells this chip in it.
+
+## Why ST again?
+
+**Nothing on the board forces it.** The W72 and the SE052F are NXP's and work with any main chip. Two things lead there:
+
+1. **Few chips have everything we ask for:** 1.5 MB of memory and room for the program inside, 480 Mbit/s USB, a hidden key for each chip, legs, and documents without a secrecy agreement. Of the chips below, only ST's and Renesas' have all of it. NXP's, Infineon's and ST's own N6 fall out on flash inside or on balls.
+2. **Our firmware's chip drivers come from a Rust library with strong ST support.** That is a saving in work, not a need, and it tipped this choice.
+
+Without the second point the Renesas RA8M2 is a real rival: 600 MHz against 250 and 2 MB against 1.5. It still loses on flash room (1 MB) and on supply (22 chips due).
 
 ## The chips compared
 
