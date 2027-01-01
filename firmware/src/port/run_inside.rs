@@ -85,6 +85,10 @@ pub(super) fn open_store(
     (ks, r)
 }
 
+/// The backups hold what this processor could still read, so a wipe needs
+/// them open to writing.
+pub(super) const LOCK_STOPS_WIPE: bool = true;
+
 pub(super) fn wipe(
     job: zeroise::Job,
     flash: &dyn PageFlash,

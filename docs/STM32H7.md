@@ -79,10 +79,23 @@ After each start, and then once a day, it reads all three copies of the key stor
 Switch 8 on: the firmware sets both chips' write protection and the switch holds it. Nothing can change them until the switch is off. Meanwhile:
 
 - new keys are refused, because only one memory could take them;
-- updates and the wipe are refused;
+- updates are refused;
 - the screen says `Backups locked`, and then `Backups behind` after any change.
 
 Switch 8 off: both chips are brought up to date by themselves.
+
+### A wipe with the lock on
+
+The steps are the same as without it: switch 5 on, let go of `APPROVE`, then hold it for 10 seconds.
+
+1. The random key that everything in the key store is encrypted with is overwritten in the SE052F, its only home, and read back. From then on the locked copies can't be decrypted, not even by this box.
+2. The 64 MB flash is erased. The locked chips don't change.
+3. The screen says `KEYS DESTROYED`, `Switch 8 off`, `to erase copies`. The light stays red, and there is no USB. It stays so after a restart.
+4. Turn switch 8 off. Both chips are erased without another press, and the screen says `ALL KEYS WIPED`.
+
+If the SE052F doesn't answer, or has never held this box's key, the screen says `WIPE NOT DONE` instead, because locked copies could then still be readable.
+
+**What can be read from the locked chips until they are erased:** the firmware, how often the store changed, PIN tries left, and the number and kinds of keys. No key, no certificate and no PIN.
 
 **The switch alone protects nothing.** It only holds a setting that the firmware has to make, so a new chip isn't protected by it.
 

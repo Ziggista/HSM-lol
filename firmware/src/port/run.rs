@@ -298,7 +298,16 @@ fn wipe_and_restart(
             report.text(false)
         };
         let mut press = crate::presence::Press::default();
-        while !press.sample(chip().button_down()) {
+        // The lock going off is as good as a press, if it is all that is
+        // in the way.  Seen on first: a chip that stays locked without the
+        // switch must not have the secure chip wiped over and over.
+        let mut on = false;
+        let mut unlocked = || {
+            let now = panel::switches().map(|s| s.backup_lock);
+            on |= now == Some(true);
+            report.waits_for_lock() && on && now == Some(false)
+        };
+        while !press.sample(chip().button_down()) && !unlocked() {
             panel::show(&text);
             panel::approve_light(press.live());
             pause();
@@ -363,7 +372,7 @@ impl Front {
 
     fn arm(&mut self, dispatcher: &mut Dispatcher) {
         use zeroise::Step;
-        let locked = panel::switches().is_some_and(|s| s.backup_lock);
+        let locked = home::LOCK_STOPS_WIPE && panel::switches().is_some_and(|s| s.backup_lock);
         let down = super::chip().button_down();
         let step = self
             .arming
