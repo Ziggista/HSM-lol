@@ -9,7 +9,8 @@
 //!      one it has started
 //!  20  release version, for people: major << 16 | minor << 8 | patch
 //!  24  offset of the vector table (1024)
-//!  28  chip: 0x481, the STM32U59x/U5Ax device number
+//!  28  chip: the device number, 0x481 for STM32U59x/U5Ax, 0x485 for
+//!      STM32H7R/S
 //!  32  SHA-384 of the code: everything between the header and the end part
 //!  80  the build marker, 4 bytes, or zeros.  The loader takes any; two
 //!      debug lights show its checksum (the firmware's `port::marker`)
@@ -35,6 +36,8 @@ pub const MAGIC: [u8; 8] = *b"HSMU5IMG";
 pub const FORMAT: u32 = 3;
 pub const VECTORS: u32 = 1024;
 pub const CHIP: u32 = 0x481;
+/// The same for STM32H7R/S chips, whose images run from RAM ([`crate::outside`]).
+pub const CHIP_H7: u32 = 0x485;
 pub const SIGNED: usize = 128;
 const SET: mldsa::Set = mldsa::Set::MlDsa87;
 /// The context string of the ML-DSA signature.
@@ -61,11 +64,15 @@ impl Header {
     /// Well-formed for this chip and a slot of `slot` bytes?  Says nothing
     /// about who made it.
     pub fn parse(raw: &[u8; HEADER], slot: u32) -> Option<Self> {
+        Self::parse_for(CHIP, raw, slot)
+    }
+
+    pub fn parse_for(chip: u32, raw: &[u8; HEADER], slot: u32) -> Option<Self> {
         let h = Header { raw: *raw };
         let ok = raw[..8] == MAGIC
             && word(raw, 8) == FORMAT
             && word(raw, 24) == VECTORS
-            && word(raw, 28) == CHIP
+            && word(raw, 28) == chip
             && raw[MARKER_AT + 4..].iter().all(|&b| b == 0)
             && h.len() % 16 == 0
             && h.len() > VECTORS + END_PART as u32
