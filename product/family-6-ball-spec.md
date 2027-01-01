@@ -112,9 +112,11 @@ Full rules: [storage and recovery][store]. "Three copies" means the 64 MB flash,
 | L3 | While it is on, changes reach the 64 MB flash only, and the screen says `Backups behind`. Turning it off brings both chips up to date | [Storage rules][store] | Built |
 | L4 | Firmware updates are refused while it is on | [Storage rules][store] | Built |
 | L5 | If the flash is dead while the lock is on, the box reads from the backups and takes no changes at all | This page | Not built as such. New keys are refused, because two good memories are needed |
-| L6 | **A wipe works with the lock on.** Destroying the store key in the SE052F makes every copy unreadable at once, so the wipe goes ahead. The box then asks for switch 8 off, to erase the backup chips | This page, decided 1 January 2027 | **Not built yet.** Today the firmware refuses a wipe while the lock is on. The two steps of P7 stay the same |
+| L6 | **A wipe works with the lock on,** with the same two steps (P7). It destroys the store key in the SE052F, checks that it is gone, and erases the 64 MB flash. The locked copies can't be decrypted any more. Once switch 8 is off, both backup chips are erased without another press | This page, decided 1 January 2027 | Built in [PR 52][pr52] |
 
 **The price of the lock:** no new keys while it is on. Other changes, such as a new PIN, exist in one place. If the flash dies then, they are lost, and the box refuses the older backups until `ACCEPT STORE`.
+
+**After a wipe with the lock on, turn switch 8 off** so that the copies are erased. Until then the chips still show the firmware, how often the store changed, the PIN tries left, and the number and kinds of keys, but no key, certificate or PIN. If the SE052F doesn't answer, the screen says `WIPE NOT DONE`.
 
 **When to use it:** on for storage, transport and everyday signing. Off while making keys, changing settings or updating.
 
@@ -192,7 +194,7 @@ The commands of S6:
 | [Architecture][arch]: never turn on HSLV | On for memory port 1 only (E1) |
 | [FIPS re-check][fips]: certificate E135 and its register values | Those are for family 5a's chip. Here it is E255 with other values (E3) |
 | ["Large" specification](large-spec.md): the box keeps its own count of PIN tries, and checks PIV and OpenPGP PINs itself | Only the SE052F counts, for all PINs (P3) |
-| ["Large" guide](https://github.com/Ziggista/HSM-lol/blob/firmware/docs/STM32U5.md#zeroise): no wipe while switch 8 is on | It works with the switch on, and needs the same two steps (L6). Not built yet |
+| ["Large" guide](https://github.com/Ziggista/HSM-lol/blob/firmware/docs/STM32U5.md#zeroise): no wipe while switch 8 is on | It works with the switch on, and needs the same two steps (L6) |
 | [Command audit][audit]: 25 commands | 5 more for storage and recovery (S6) |
 
 ## What the firmware does differently
@@ -203,7 +205,6 @@ These are open. Either the firmware changes or this page does.
 | --- | --- |
 | Program code in outside memory is encrypted (M2, M4) | It isn't |
 | Code that decides about PINs, approvals and keys runs inside the chip (M6) | It runs from the outside memory, like the rest |
-| A wipe works with switch 8 on (L6) | It is refused until the switch is off. The change is being built |
 | The SE052F counts the tries of all six PINs (P3) | It counts two. The others are in the key store |
 | 600 MHz main chip and fast memories | 400 MHz, and 50 MHz for both memories, to be safe until a real chip has been measured |
 
@@ -254,10 +255,9 @@ On a real board only:
 
 1. A tool that writes the first firmware to a new board's 64 MB flash. None exists yet.
 2. The code of M6 inside the chip, then stream encryption.
-3. The wipe with switch 8 on (L6).
-4. On the first real board: the bench list in the firmware's [guide][fw].
-5. The W72 link.
-6. Threshold signing on real boxes, with its time and stack measured.
+3. On the first real board: the bench list in the firmware's [guide][fw].
+4. The W72 link.
+5. Threshold signing on real boxes, with its time and stack measured.
 
 ## Sources
 
@@ -277,6 +277,7 @@ Read on 1 January 2027: the project pages linked above, the board file in [PR 36
 [audit]: large-commands.md
 [fw]: https://github.com/Ziggista/HSM-lol/blob/firmware/docs/STM32H7.md
 [cli]: https://github.com/Ziggista/HSM-lol/blob/firmware/docs/SERIAL_CLI.md
+[pr52]: https://github.com/ziggista/hsm-lol/pull/52
 [pr46]: https://github.com/ziggista/hsm-lol/pull/46
 [pr41]: https://github.com/ziggista/hsm-lol/pull/41
 [pr36]: https://github.com/ziggista/hsm-lol/pull/36
