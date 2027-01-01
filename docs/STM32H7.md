@@ -174,7 +174,7 @@ Closing a chip has never been tried. The loader expects these option bytes:
 - **Someone with probes can still read the program**, and see which piece is fetched when, so roughly what the box is doing. The working memory isn't encrypted. It holds no keys: those, all variables and the stack are inside the chip.
 - **Changing it stops the box** but can't make it do something else. The exception is code that looks at the image as a whole, to compare it with the copies on the flash or to check its signature: it reads the working memory as it is. A changed byte there gives a wrong answer about the image, never other code.
 - **No split into trusted and other code.** All of the firmware runs with full rights inside. A mistake in the USB code is as bad as one in the crypto.
-- **Calls between pieces cost time**, and interrupts wait while a piece is checked. Nobody has measured it on a chip.
+- **Calls between pieces cost time**, and interrupts wait while a piece is checked. What an interrupt calls directly always stays inside, or a frequent one could stop all other work. Nobody has measured it on a chip.
 - **The main memory's own error correction is off**, or 72 KB of it would be missing. A flipped bit there isn't put right.
 - **Slower than the chip can go:** 400 of 600 MHz, and 50 MHz to both fast memories, so that no setting depends on a tuning that ST says can fail.
 - **PIV and OpenPGP PIN counts** are only as good as the key store's state. The SE052F counts the SmartCard-HSM PINs itself.

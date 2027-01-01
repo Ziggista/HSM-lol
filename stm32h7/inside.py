@@ -73,8 +73,10 @@ class Emulator:
 # In the core whatever the profile says, with all that they call: what brings
 # the pieces in, and what has to work when that doesn't.
 ALWAYS = re.compile(r"9inside_h7|^inside_|^__aeabi_mem|^mem(cpy|move|set|cmp)$|compiler_builtins3mem|NonMaskableInt")
-# What the interrupts of USB and the clock run: too often, and too urgent, to
-# be fetched each time.  The emulated board has neither.
+# Where a handler goes only when it gives up, or writes to the log.
+GIVES_UP = re.compile(r"panic|_fail|9sys_reset|defmt|4core3fmt|4core3str")
+# What the interrupts of USB and the clock run by way of pointers.  The
+# emulated board has neither.
 URGENT = re.compile(r"on_interrupt|time_driver|TIM2|OTG_HS|LPUART1|USART1|21embassy_time_queue|14embassy_executor3raw")
 # What each byte to a chip on the board goes through: in pieces, these and
 # the code that wants the bytes would keep replacing each other.
@@ -427,6 +429,16 @@ class Cut:
                 continue
             core.add(a)
             todo += [t for t in self.callees(a) if t.kind == "code"]
+        # All that an interrupt's handler calls.  If that had to be fetched, a
+        # frequent one would throw out what it interrupts each time, and that
+        # would never get on.
+        todo = [t for a in self.p.atoms if a.kind == "vectors" for t in self.callees(a)
+                if not re.search("HardFault|NonMaskableInt|Reset", t.name())]
+        while todo:
+            a = todo.pop()
+            if a.kind == "code" and a not in core and not GIVES_UP.search(a.name()):
+                core.add(a)
+                todo += self.callees(a)
         self.must = set(core)
         wanted = [a for a in self.code if any(URGENT.search(n) or BUSES.search(n) for n in a.names)] if self.c is Chip else []
         known = collections.defaultdict(list)

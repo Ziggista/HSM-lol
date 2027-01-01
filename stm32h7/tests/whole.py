@@ -1271,6 +1271,8 @@ class Board:
     def jump(self, n):
         """To the handler of exception `n`."""
         table = self.core.v.get(0xD08, 0x08000000)
+        # A handler doesn't start in the middle of an "if-then" block.
+        self.uc.reg_write(R.UC_ARM_REG_XPSR, self.uc.reg_read(R.UC_ARM_REG_XPSR) & ~0x0600FC00)
         self.uc.reg_write(R.UC_ARM_REG_LR, TRAMPOLINE | 1)
         self.uc.reg_write(R.UC_ARM_REG_PC, struct.unpack("<I", self.uc.mem_read(table + 4 * n, 4))[0])
 
@@ -1368,8 +1370,9 @@ class Board:
             assert shut >> 24 & 7 == 0 and shut & 1, "the other outside memory is shut"
             assert self.allowed[WINDOW] == UC_PROT_READ, "nothing changes the image any more, and nothing runs there"
 
-    def run(self, until, limit_s=120, real_s=100):
-        """Until `until()` is true: in the board's own seconds, and ours."""
+    def run(self, until, limit_s=120, real_s=600):
+        """Until `until()` is true: within so many of the board's own seconds.
+        `real_s`, ours, only ends a run that hangs: a busy computer is slow."""
         end, stop = self.us + int(limit_s * 1e6), time.monotonic() + real_s
         while not until():
             assert self.us < end, f"took too long, at {self.pc:08X}"
