@@ -5,13 +5,15 @@ edition.workspace = true
 license.workspace = true
 
 [features]
-default = ["dev", "all-modules"]
+default = ["dev", "all-modules", "serial-cli"]
 # The optional modules (firmware/modules.toml).
 all-modules = ["rsa", "applet-piv", "applet-openpgp"]
 rsa = ["pico2hsm-firmware/rsa"]
 applet-piv = ["pico2hsm-firmware/applet-piv"]
 applet-openpgp = ["pico2hsm-firmware/applet-openpgp"]
 applet-openpgp-curve25519 = ["pico2hsm-firmware/applet-openpgp-curve25519"]
+# Two-letter commands on SERIAL USB (docs/SERIAL_CLI.md).
+serial-cli = ["pico2hsm-firmware/serial-cli"]
 approved-mode = ["pico2hsm-firmware/approved-mode"]
 deprecated-algorithms = ["pico2hsm-firmware/deprecated-algorithms"]
 # For the bench: runs on a chip that is not locked, with a key everyone

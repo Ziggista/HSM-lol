@@ -8,6 +8,7 @@ whole family 6 ball board (`whole.py`).
 What the firmware does with keys is tested in test_outside.py, which has a
 host; here it is the drivers, the pins and the start.  The model has no USB.
 """
+import datetime
 import os
 import pathlib
 import subprocess
@@ -24,6 +25,7 @@ if not os.path.exists(KEY + ".seed"):
 
 NO_IMAGE, TOO_OLD, NOT_SET_UP, NO_WORKING_MEMORY = 1, 2, 4, 6
 STORE = slice(2 << 20, 4 << 20)
+USER, SO = "64A21F", "57621880ABCDEF01"
 STATUS_LOCK, ALL_BLOCKS = 0x80, 0x1C
 
 
@@ -33,6 +35,13 @@ def make(security):
         cmd = [sys.executable, str(pathlib.Path(__file__).parent / "../image.py"), "make", str(BUILD / "hsm-h7"), out]
         subprocess.run(cmd + ["--key", KEY, "--security", str(security), "--release", "2.3.0"], check=True, stdout=subprocess.DEVNULL)
         return pathlib.Path(out).read_bytes()
+
+
+def address(*parts):
+    """Of the function in the firmware with all of these in its name."""
+    names = subprocess.run(["nm", "-C", str(BUILD / "hsm-h7")], check=True, capture_output=True, text=True).stdout
+    (found,) = [x for x in names.splitlines() if all(p in x for p in parts)]
+    return int(found.split()[0], 16) & ~1
 
 
 @pytest.fixture(scope="module")
@@ -174,6 +183,9 @@ def test_wipe_at_the_panel(new, three):
     b.run(lambda: b.restarts)
     assert b.us - since > 9_900_000
     b.ok = False
+    # It reads 4 MB of each backup.
+    b.quick = address("board::Memory as", "SpiPort", "transfer")
+    b.restart()
     b.run(lambda: "ALL KEYS WIPED" in b.screen.text(), limit_s=600, real_s=600)
     assert stores(b) == [False] * 3
     for m in (b.w25, b.a, b.bb):
@@ -204,3 +216,34 @@ def test_noise_source_fails(new, three):
     b.run(lambda: len(b.restarts) == 2)
     assert 0x57440003 in b.backup.values()
     assert not b.written
+
+
+def test_set_up_from_the_serial_port_and_the_keys(new, three):
+    b = up(new(three))
+    hl = b.say("HL")
+    assert "64 MB flash    holds a full copy" in hl and "Backup lock    off" in hl and "answers" in hl
+    b.typed += b"SU 5\r"
+    for title, pin in ("NEW SO PIN", SO), ("REPEAT SO PIN", SO), ("NEW USER PIN", USER), ("REPEAT USER PIN", USER):
+        b.run(lambda: title in b.screen.text())
+        b.press(pin + "\r")
+    b.run(lambda: b.said.endswith(b"OK\r\n> "))
+    b.typed += b"LI OFFICER\r"
+    b.run(lambda: "ENTER SO PIN" in b.screen.text())
+    b.press(SO + "\r")
+    b.run(lambda: b.said.endswith(b"officer> "))
+    assert SO.encode() not in b.said and USER.encode() not in b.said
+
+
+def test_the_clock_runs_on_without_power(new, three):
+    b = up(new(three))
+    b.typed += b"CK 2027-01-31 13:05\r"
+    b.run(lambda: b.drive("A", 12) == 1)
+    b.ok = True
+    b.run(lambda: b"OK\r\n" in b.said)
+    b.ok = False
+    assert b.calendar[0] == datetime.datetime(2027, 1, 31, 13, 5)
+    b.us += 86_400_000_000
+    b.restart()
+    b.said = b""
+    up(b)
+    assert "2027-02-01 13:05" in b.say("CK")

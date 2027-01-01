@@ -12,7 +12,7 @@
 //! | USB | PM6, PM5, crystal 24 MHz |
 //! | Clock crystal | PC14, PC15 |
 //! | Panel | see `panel` |
-//! | Serial port (no driver yet) | USART1: PA9 out, PA10 in |
+//! | Serial port | USART1: PA9 out, PA10 in, see `serial` |
 //! | W72 (not driven here) | PM11 to PM14, PA8, PA11, PM8 |
 
 use core::sync::atomic::{AtomicBool, Ordering::SeqCst};
@@ -22,8 +22,10 @@ use embassy_stm32::mode::Blocking;
 use embassy_stm32::spi::{self, Spi};
 use embassy_stm32::time::Hertz;
 use embassy_stm32::{pac, peripherals, Peri};
-use hw_h7::{flash::Internal, locks, mpu, rng, saes, tamp, watchdog, xspi};
+use hw_h7::{flash::Internal, locks, mpu, rng, rtc, saes, tamp, watchdog, xspi};
 use pico2hsm_core::error::StorageError;
+#[cfg(feature = "serial-cli")]
+use pico2hsm_firmware::cli::time::Date;
 use pico2hsm_firmware::port::flash::PageFlash;
 use pico2hsm_firmware::port::nor::NorPort;
 use pico2hsm_firmware::port::run::{self, ChipWires, FlashWires, Parts, Wires};
@@ -123,6 +125,8 @@ fn clocks(fast: bool, slow: bool) -> embassy_stm32::Config {
     } else {
         LsConfig::default_lsi()
     };
+    // The library writes this field twice, the second time from here.
+    c.rcc.mux.rtcsel = c.rcc.ls.rtc;
     c
 }
 
@@ -133,6 +137,9 @@ struct H7 {
     by_watchdog: bool,
     by_software: bool,
     locks: Locks,
+    /// The battery clock's crystal runs.
+    #[cfg_attr(not(feature = "serial-cli"), allow(dead_code))]
+    clock: bool,
 }
 
 pub static LIGHTS: [AtomicBool; 2] = [const { AtomicBool::new(false) }; 2];
@@ -224,6 +231,27 @@ impl Chip for H7 {
     }
     fn staging(&self) -> Option<&'static dyn PageFlash> {
         run::staging()
+    }
+    #[cfg(feature = "serial-cli")]
+    fn utc(&self) -> Option<u64> {
+        if !self.clock {
+            return None;
+        }
+        let [year, month, day, hour, minute, second] = rtc::read()?;
+        Date {
+            year,
+            month,
+            day,
+            hour,
+            minute,
+            second,
+        }
+        .seconds()
+    }
+    #[cfg(feature = "serial-cli")]
+    fn set_utc(&self, t: u64) -> bool {
+        let d = Date::of(t);
+        self.clock && rtc::write([d.year, d.month, d.day, d.hour, d.minute, d.second])
     }
 }
 
@@ -348,8 +376,12 @@ pub fn init() -> (Parts, Option<UsbPins>) {
             key_secret: options.closed,
             tamper_on: false,
         },
+        clock: slow,
     });
     pico2hsm_firmware::port::install(chip);
+
+    #[cfg(feature = "serial-cli")]
+    crate::serial::init(p.PA9, p.PA10);
 
     let mut hardware_key = Zeroizing::new([0u8; 32]);
     let has_key = rng::start() && saes::chip_secret(&mut hardware_key);

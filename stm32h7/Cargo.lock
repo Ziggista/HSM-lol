@@ -1614,6 +1614,7 @@ dependencies = [
  "cortex-m",
  "cortex-m-rt",
  "crc32fast",
+ "critical-section",
  "ctr",
  "defmt 1.2.0",
  "defmt-rtt 0.4.2",

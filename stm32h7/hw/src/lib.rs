@@ -11,6 +11,7 @@ pub mod hide;
 pub mod locks;
 pub mod mpu;
 pub mod rng;
+pub mod rtc;
 pub mod saes;
 pub mod spi;
 pub mod start;
