@@ -1,0 +1,15 @@
+[package]
+name = "pico2hsm-threshold"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "One signer of a threshold (M-of-N) ML-DSA-87 key, in the memory of a microcontroller"
+
+[dependencies]
+pico2hsm-pqc = { path = "../pqc" }
+bytemuck = { version = "1.16", default-features = false, features = ["min_const_generics"] }
+subtle = { version = "2.5", default-features = false }
+zeroize = { version = "1.7", default-features = false, features = ["derive"] }
+
+[lints]
+workspace = true
