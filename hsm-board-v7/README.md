@@ -1,6 +1,6 @@
 # HSM board version 7: the front runner
 
-**A proposal on paper, 1 January 2027.** No circuit, board or firmware exists for it, and nothing was ordered.
+**Research only, 1 and 2 January 2027.** No chip has been chosen. No circuit, board or firmware exists for it, and nothing was ordered.
 
 The goal, from Ziggista: the same box as [family 6](../hsm-board-v6/ball/README.md), but with its memory on the chip. The firmware doesn't have to stay based on pico-hsm.
 
