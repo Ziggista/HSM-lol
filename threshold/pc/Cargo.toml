@@ -1,4 +1,6 @@
 [workspace]
+# The tests of the vendored crates need files that are not here.
+default-members = ["host"]
 resolver = "3"
 members = ["vendor/ct", "vendor/gauss", "vendor/kem", "vendor/mldsa", "vendor/rime", "host"]
 

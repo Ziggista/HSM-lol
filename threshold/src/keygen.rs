@@ -25,7 +25,7 @@ use crate::params::{Row, IDENTITY, IMAGE, K, KEM, L, MOST_HELD, MOST_PARTIES, MO
 use crate::ring::{freeze, image_row, ntt, pack, unpack, Poly};
 use crate::sets::{dealer, has, held, pieces, sets, Parties, Party};
 use crate::share::{add_piece, Share, Short};
-use crate::{keycheck, same, shake256, take, xor, Abort, Device, Digest, Key, Show};
+use crate::{keycheck, same, shake256, take, xor, Abort, Digest, Key, Show, CODE};
 use pico2hsm_pqc::{mldsa, mlkem};
 use zeroize::{Zeroize, Zeroizing};
 
@@ -59,10 +59,6 @@ fn filled(pk: &[u8]) -> bool {
 fn kem_valid(ek: &[u8]) -> bool {
     ek[..KEM - 32].chunks(48).all(|b| b.iter().any(|&x| x != 0)) && mlkem::check_public_key(MLKEM, ek).is_ok()
 }
-
-/// The bytes of a group's code on the screen. Nobody finds two groups with one code of this length in the minutes that
-/// the boxes wait.
-pub const CODE: usize = 15;
 
 /// What the description of a group says, and digests of the identity keys in it.
 struct Group {
@@ -183,25 +179,30 @@ fn third_len(g: &Group, j: Party, dealt: usize) -> usize {
 }
 
 /// Runs the making of a key, and gives Ok once the share is stored and in use.
-pub async fn keygen(link: &Link, device: &mut impl Device, space: &mut [u64]) -> Result<(), Abort> {
+pub async fn keygen(
+    link: &Link,
+    mut random: impl FnMut(&mut [u8]),
+    space: &mut [u64],
+) -> Result<(), Abort> {
     // Step 1. A seed serves one run, so a run that ended early leaves nothing that the next one could repeat.
     let mut seed = Zeroizing::new([0; 32]);
-    device.random(&mut seed[..]);
+    random(&mut seed[..]);
     let (a, _) = take::<[u8; IDENTITY]>(space);
     mldsa::public_key(DSA, &identity_seed(&seed), a).map_err(|_| Abort::Nobody)?;
     let mine = shake256(a);
     link.write(a).await;
 
     // Step 2.
-    let g = describe(link, device, &mine, space).await?;
+    let (g, code) = describe(link, &mine, space).await?;
     let row = g.row;
     let (n, me) = (row.n, g.i);
     let count = usize::from(n);
-    if !link.ask(Want::Approval).await {
+    let show = Show { t: row.t, n, party: me, signers: None, code };
+    if !link.ask(Want::Approval(show)).await {
         return Err(Abort::Refused);
     }
     let mut fresh = Zeroizing::new([0; 32]);
-    device.random(&mut fresh[..]);
+    random(&mut fresh[..]);
     let root = hk(b"run").part(&seed[..]).part(&g.pid).part(&fresh[..]).secret();
     let mut run = Run { g: &g, seed: &seed, root, role: Zeroizing::new([0; 64]) };
     run.role = run.draw(&g.pid, b"role").secret();
@@ -300,7 +301,7 @@ pub async fn keygen(link: &Link, device: &mut impl Device, space: &mut [u64]) ->
     if !store(link, &share).await {
         return Err(Abort::Refused);
     }
-    device.random(&mut fresh[..]);
+    random(&mut fresh[..]);
     let (sig, rest) = take::<[u8; SIGNATURE]>(space);
     identity_sign(&seed, b"rime/keygen/ack", &share.gid, &fresh, sig)?;
     link.write(sig).await;
@@ -335,13 +336,8 @@ fn own(entries: &[Digest; MOST_PARTIES], me: Party, mine: &Digest) -> Result<(),
     }
 }
 
-/// Reads the description of a group, and shows it to the person.
-async fn describe(
-    link: &Link,
-    device: &mut impl Device,
-    mine: &Digest,
-    space: &mut [u64],
-) -> Result<Group, Abort> {
+/// Reads the description of a group, and gives its code.
+async fn describe(link: &Link, mine: &Digest, space: &mut [u64]) -> Result<(Group, [u8; CODE]), Abort> {
     let head: [u8; 5] = link.array().await;
     let [1, SUITE, t, n, len] = head else { return Err(Abort::Malformed) };
     let row = Row::find(t.into(), n.into()).ok_or(Abort::Malformed)?;
@@ -372,8 +368,7 @@ async fn describe(
     g.pid = pid.public();
     let mut code = [0; CODE];
     code.copy_from_slice(&g.pid[..CODE]);
-    device.show(&Show::Group { t: row.t, n: row.n, party: g.i, name, code });
-    Ok(g)
+    Ok((g, code))
 }
 
 /// Gives the signed entry of round 2. It returns the digest of the entry and the seed of the ML-KEM key.

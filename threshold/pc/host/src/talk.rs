@@ -1,16 +1,5 @@
 //! A session with one box, in pieces that fit one command.
-use pico2hsm_threshold::CHUNK;
-
-/// What a box says after each command.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Status {
-    /// It has read everything and waits for more.
-    Ready,
-    /// It has more output.
-    More,
-    /// The session ended well.
-    Done,
-}
+use pico2hsm_threshold::{CHUNK, Status};
 
 /// A box with a session under way.
 pub trait Talk {
@@ -34,11 +23,6 @@ pub trait Talk {
                 return Ok(out);
             }
         }
-    }
-}
-impl<T: Talk + ?Sized> Talk for Box<T> {
-    fn exchange(&mut self, piece: &[u8]) -> Result<(Status, Vec<u8>), String> {
-        (**self).exchange(piece)
     }
 }
 

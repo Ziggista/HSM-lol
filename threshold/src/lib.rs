@@ -25,21 +25,25 @@ pub mod sets;
 mod share;
 mod sign;
 mod simd;
+#[allow(unsafe_code)]
+mod slot;
 mod steer;
 
-pub use gauss::Bench;
-pub use keygen::{keygen, CODE};
-pub use link::{Link, Want, CHUNK};
+use gauss::Bench;
+use zeroize::Zeroize;
+use keygen::keygen;
+pub use link::CHUNK;
 pub use params::{Row, ROWS};
 pub use sets::{Parties, Party};
 pub use share::{Share, SHARE};
-pub use sign::sign;
+use sign::sign;
+pub use slot::{Ask, Slot, Status};
 
 pub type Digest = [u8; 64];
 pub type Key = [u8; 32];
 
 /// Words of 64 bits that a session works in, beside the [Bench] of a single draw.
-pub const SPACE: usize = 59 * 1024 / 8;
+const SPACE: usize = 59 * 1024 / 8;
 
 /// Why a step ended. The session is over in each case.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -58,25 +62,48 @@ pub enum Abort {
     KeyCheck,
 }
 
-/// What a person approves.
-pub enum Show<'a> {
-    /// The message that the device took last, by these signers.
-    Sign { signers: Parties },
-    /// A new key with a name that the PC gave, of which this box will be one party. All boxes must show one code.
-    Group { t: u16, n: u16, party: Party, name: &'a [u8], code: [u8; CODE] },
+/// What a person approves, for a screen.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Show {
+    /// The threshold, the number of parties and this party.
+    pub t: u16,
+    pub n: u16,
+    pub party: Party,
+    /// Who signs the message with this code, or None for a new key with this code. All boxes and the PC show one code.
+    pub signers: Option<Parties>,
+    pub code: [u8; CODE],
 }
 
-/// What the box around a session gives it.
-pub trait Device {
-    /// Fills out with random bytes.
-    fn random(&mut self, out: &mut [u8]);
-    /// Takes the next piece of the message to sign, for the screen. An empty piece starts a message.
-    fn message(&mut self, piece: &[u8]);
-    /// Takes what a person has to see before they approve.
-    fn show(&mut self, what: &Show<'_>);
-    /// Calls f with room for one draw of a nonce: 97 KB, zeros before and after. The box chooses a place that is free
-    /// between two calls, such as its stack.
-    fn bench(&mut self, f: &mut dyn FnMut(&mut Bench));
+/// The bytes of a code on the screen. Nobody finds two keys or messages with one code of this length.
+pub const CODE: usize = 15;
+/// A code in the letters A to Z and the digits 2 to 7, which are hard to take for one another.
+pub fn code_text(code: &[u8; CODE]) -> [u8; 24] {
+    let mut out = [0; 24];
+    for (b, out) in code.chunks_exact(5).zip(out.chunks_exact_mut(8)) {
+        let x = b.iter().fold(0u64, |x, &b| x << 8 | u64::from(b));
+        for (m, o) in out.iter_mut().enumerate() {
+            *o = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"[(x >> (35 - 5 * m)) as usize % 32];
+        }
+    }
+    out
+}
+/// The code of a message: the first bytes of SHAKE256 of the length of its context, the context and the message.
+pub fn message_code(ctx: &[u8], msg: &[u8]) -> [u8; CODE] {
+    let mut s = keccak::Xof::shake256();
+    s.absorb(&[ctx.len() as u8]);
+    s.absorb(ctx);
+    s.absorb(msg);
+    s.digest()
+}
+
+/// Calls f with room for one draw of a nonce, on the stack.
+#[inline(never)]
+fn bench<T>(f: impl FnOnce(&mut Bench) -> T) -> T {
+    const EMPTY: Bench = Bench::new();
+    let mut bench = EMPTY;
+    let out = f(&mut bench);
+    bench.zeroize();
+    out
 }
 
 /// The first T of the space, and the space after it.
