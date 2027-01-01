@@ -72,7 +72,7 @@ The question is the command `80 54 6B 00` and needs no PIN. The answer is a vers
 4. Add a test for it to `stm32u5/tests/test_modules.py`: that it works when built in, and is refused when not.
 5. Run `tools/modules.py check`, then `test` and `build`. The picker shows it without a change.
 
-A module for a single board whose images aren't ready made gets `only = "feature of that board"`. `check` then looks at `stm32h7/emu`, and the picker leaves it out.
+A module for a single board whose images aren't ready made gets `only = "feature of that board"`. `check` then looks at `stm32h7/app` and `stm32h7/emu`, and the picker leaves it out.
 
 Every optional module multiplies the number of images, so leave out combinations that make no sense with `needs` and `clashes`. `off = "reason"` keeps a module out of every ready-made image.
 

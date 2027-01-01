@@ -130,10 +130,11 @@ def check():
             continue
         bad += [f"{i}: `lose` is missing"] if not m.get("lose") else []
         if board := m.get("only"):
-            h7 = tomllib.loads((ROOT / "stm32h7/emu/Cargo.toml").read_text())["features"]
             bad += [f"{i}: a board here has it, so `only` is wrong"] if board in (b["feature"] for b in BOARDS.values()) else []
-            if h7.get(m["feature"]) != [f"pico2hsm-firmware/{m['feature']}"]:
-                bad.append(f"{i}: stm32h7/emu/Cargo.toml doesn't pass on {m['feature']}")
+            for p in ("app", "emu"):
+                h7 = tomllib.loads((ROOT / f"stm32h7/{p}/Cargo.toml").read_text())["features"]
+                if h7.get(m["feature"]) != [f"pico2hsm-firmware/{m['feature']}"]:
+                    bad.append(f"{i}: stm32h7/{p}/Cargo.toml doesn't pass on {m['feature']}")
             continue
         for p, f in u5.items():
             if f.get(m["feature"]) != [f"pico2hsm-firmware/{m['feature']}"]:

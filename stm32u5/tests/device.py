@@ -23,6 +23,8 @@ class Dead(Exception):
 
 
 class Device:
+    port = None     # the emulated ball board (stm32h7/tests) has no serial port
+
     def __init__(self, number=1, seed=None, elf=ELF):
         self.monitor = tempfile.mktemp(prefix="hsm-qemu-")
         # The emulator's memory for what the host sets: seed, number.
@@ -45,7 +47,7 @@ class Device:
     def close(self):
         self.p.kill()
         self.p.wait()
-        for path in (self.monitor, self.port):
+        for path in filter(None, (self.monitor, self.port)):
             pathlib.Path(path).unlink(missing_ok=True)
 
     def memory(self, at, size, path):

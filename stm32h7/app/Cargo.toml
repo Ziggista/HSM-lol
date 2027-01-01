@@ -7,8 +7,10 @@ license.workspace = true
 [features]
 default = ["dev", "all-modules", "serial-cli"]
 # The optional modules (firmware/modules.toml).
-all-modules = ["rsa", "applet-piv", "applet-openpgp"]
+all-modules = ["rsa", "applet-piv", "applet-openpgp", "threshold"]
 rsa = ["pico2hsm-firmware/rsa"]
+# M-of-N keys (threshold/README.md).
+threshold = ["pico2hsm-firmware/threshold"]
 applet-piv = ["pico2hsm-firmware/applet-piv"]
 applet-openpgp = ["pico2hsm-firmware/applet-openpgp"]
 applet-openpgp-curve25519 = ["pico2hsm-firmware/applet-openpgp-curve25519"]
