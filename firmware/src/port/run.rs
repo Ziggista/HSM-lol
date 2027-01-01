@@ -500,7 +500,7 @@ fn now_u32() -> u32 {
     Instant::now().as_millis() as u32
 }
 
-/// The front panel while a PIN is typed.
+/// The front panel while a PIN is typed, or a serial command waits.
 struct Person;
 
 impl pin_pad::Desk for Person {
@@ -526,8 +526,12 @@ impl pin_pad::Desk for Person {
         if panel::armed() {
             return Err(pin_pad::Stop::Armed);
         }
-        if crate::SESSION_EPOCH.load(SeqCst) != crate::APDU_EPOCH.load(SeqCst) {
+        if crate::requester_gone() {
             return Err(pin_pad::Stop::Gone);
+        }
+        #[cfg(feature = "serial-cli")]
+        if super::serial::running() {
+            refuse_host();
         }
         crate::WATCHDOG_HEARTBEAT.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
         embassy_time::block_for(Duration::from_millis(5));
@@ -535,6 +539,137 @@ impl pin_pad::Desk for Person {
     }
     fn approve(&mut self, text: &screen::Lines) -> Result<(), u16> {
         crate::presence::require_saying(text)
+    }
+}
+
+// ─── The serial command line ─────────────────────────────────────────────────
+
+/// The serial port and the clock, for `crate::cli`.
+#[cfg(feature = "serial-cli")]
+struct Wire;
+
+/// The host's session ended while the serial port had the applets.
+#[cfg(feature = "serial-cli")]
+static HOST_LEFT: AtomicBool = AtomicBool::new(false);
+
+/// A clock for chips without one: seconds since 1970 when this box started,
+/// or 0.  Gone with the power.
+#[cfg(feature = "serial-cli")]
+static STARTED_AT: AtomicU32 = AtomicU32::new(0);
+
+#[cfg(feature = "serial-cli")]
+impl crate::cli::Port for Wire {
+    fn take(&mut self) -> Option<u8> {
+        super::serial::take()
+    }
+    fn put(&mut self, byte: u8) {
+        // The port always drains: it has no handshake.
+        while !super::serial::send(byte) {
+            watchdog::progress();
+            embassy_time::block_for(Duration::from_micros(100));
+        }
+    }
+    fn cancelled(&mut self) -> bool {
+        super::serial::cancelled()
+    }
+    fn forgive(&mut self) {
+        super::serial::forgive();
+    }
+    fn lost(&mut self) -> bool {
+        super::serial::lost()
+    }
+    fn utc(&self) -> Option<u64> {
+        super::chip().utc().or_else(|| {
+            let start = STARTED_AT.load(SeqCst);
+            (start != 0).then(|| u64::from(start) + Instant::now().as_secs())
+        })
+    }
+    fn set_utc(&mut self, t: u64) -> Option<bool> {
+        if super::chip().set_utc(t) {
+            return Some(true);
+        }
+        let start = t.checked_sub(Instant::now().as_secs())?;
+        STARTED_AT.store(u32::try_from(start).ok()?, SeqCst);
+        Some(false)
+    }
+    fn host_left(&mut self) -> bool {
+        HOST_LEFT.swap(false, SeqCst)
+    }
+}
+
+/// While the serial port has the applets, the host's commands get
+/// "conditions of use not satisfied".
+#[cfg(feature = "serial-cli")]
+fn refuse_host() {
+    let Some(apdu) = APDU_BOX.try_take() else {
+        return;
+    };
+    let gone = apdu.is_empty();
+    drop(apdu);
+    if gone {
+        HOST_LEFT.store(true, SeqCst);
+    }
+    fill_response(|out| {
+        if !gone {
+            let _ = out.extend_from_slice(&[0x69, 0x85]);
+        }
+    });
+    answer();
+}
+
+/// The command line and its buffers: 35 KB.
+#[cfg(feature = "serial-cli")]
+static CLI: static_cell::ConstStaticCell<crate::cli::Cli> =
+    static_cell::ConstStaticCell::new(crate::cli::Cli::new());
+
+/// A started answer is fetched within this, or the host has given up on it.
+#[cfg(feature = "serial-cli")]
+const FETCH_TIME: Duration = Duration::from_secs(2);
+
+#[cfg(feature = "serial-cli")]
+struct Serial {
+    cli: &'static mut crate::cli::Cli,
+    /// When the host's last command was over.
+    host_at: Instant,
+}
+
+#[cfg(feature = "serial-cli")]
+impl Serial {
+    fn with<R>(
+        &mut self,
+        store: &mut BoardKeyStore,
+        d: &mut Dispatcher,
+        f: impl FnOnce(&mut crate::cli::Cli, &mut crate::cli::Env<'_>) -> R,
+    ) -> R {
+        super::serial::run(true);
+        let r = f(
+            self.cli,
+            &mut crate::cli::Env {
+                port: &mut Wire,
+                desk: &mut Person,
+                d,
+                ks: &mut Store(store),
+            },
+        );
+        super::serial::run(false);
+        if self.cli.start_over() {
+            crate::RELOAD_AFTER_APDU.store(true, SeqCst);
+        }
+        reload(store, d);
+        r
+    }
+
+    /// Run what has come in.  `true`: there was something.
+    fn poll(&mut self, store: &mut BoardKeyStore, d: &mut Dispatcher) -> bool {
+        if d.answer_pending() && self.host_at.elapsed() < FETCH_TIME {
+            return false;
+        }
+        crumb(0x0217_0000);
+        let some = self.with(store, d, |cli, env| cli.poll(env));
+        if some {
+            crate::display_snapshot::publish(&d.display_snapshot());
+        }
+        some
     }
 }
 
@@ -651,11 +786,23 @@ fn next_apdu(
     store: &mut BoardKeyStore,
     dispatcher: &mut Dispatcher,
     front: &mut Front,
+    #[cfg(feature = "serial-cli")] serial: &mut Serial,
 ) -> Taken<'static, 4096> {
     loop {
         // First, so that a busy host can't keep a person from wiping.
         let armed = front.look(store, dispatcher);
-        if let Some(apdu) = APDU_BOX.try_take() {
+        #[cfg(feature = "serial-cli")]
+        if !armed && serial.poll(store, dispatcher) {
+            continue;
+        }
+        #[cfg(feature = "serial-cli")]
+        let ours = serial.cli.has_the_box();
+        #[cfg(not(feature = "serial-cli"))]
+        let ours = false;
+        if ours {
+            #[cfg(feature = "serial-cli")]
+            refuse_host();
+        } else if let Some(apdu) = APDU_BOX.try_take() {
             return apdu;
         }
         if armed {
@@ -683,6 +830,19 @@ fn fill_response(f: impl FnOnce(&mut pico2hsm_core::apdu::ResponseBytes)) {
 
 fn answer() {
     RESP_READY.signal(());
+}
+
+/// Start the applets over, if the command asked for it: the store has
+/// changed under them.
+fn reload(store: &mut BoardKeyStore, dispatcher: &mut Dispatcher) -> bool {
+    if !crate::RELOAD_AFTER_APDU.swap(false, SeqCst) {
+        return false;
+    }
+    dispatcher.reset_in_place();
+    dispatcher.note_store(store.store_report());
+    dispatcher.load_keys_from_store(store);
+    crate::display_snapshot::publish(&dispatcher.display_snapshot());
+    true
 }
 
 /// Mix random bytes from the secure chip into the generator, if it answers.
@@ -719,9 +879,20 @@ impl Device {
 
         let mut session = crate::SESSION_EPOCH.load(SeqCst);
         let mut front = Front::new(flash);
+        #[cfg(feature = "serial-cli")]
+        let mut serial = Serial {
+            cli: CLI.take(),
+            host_at: Instant::now(),
+        };
         loop {
             crumb(0x0210_0000);
-            let mut apdu = next_apdu(store, dispatcher, &mut front);
+            let mut apdu = next_apdu(
+                store,
+                dispatcher,
+                &mut front,
+                #[cfg(feature = "serial-cli")]
+                &mut serial,
+            );
             crumb(0x0211_0000 | u32::from(apdu.get(1).copied().unwrap_or(0)));
             // Authentication ends with the session it was made in, and a
             // command belongs to the session it was *sent* in.
@@ -762,8 +933,17 @@ impl Device {
                 continue;
             }
             crumb(0x0215_0000);
+            #[cfg(feature = "serial-cli")]
+            let (did, presses) = (
+                crate::cli::Did::of(dispatcher.display_applet(), &apdu),
+                crate::presence::APPROVALS.load(SeqCst),
+            );
+            let mut sw = 0;
             fill_response(|out| {
                 pin_pad::serve(&mut Person, dispatcher, &mut Store(store), &mut apdu, out);
+                if let Some(end) = out.last_chunk() {
+                    sw = u16::from_be_bytes(*end);
+                }
             });
             crumb(0x0216_0000);
             // The command may carry PINs or keys: dropping it wipes it.
@@ -776,12 +956,21 @@ impl Device {
             }
             publish(&dispatcher.display_snapshot());
             answer();
-            if crate::RELOAD_AFTER_APDU.swap(false, SeqCst) {
-                dispatcher.reset_in_place();
-                dispatcher.note_store(store.store_report());
-                dispatcher.load_keys_from_store(store);
-                publish(&dispatcher.display_snapshot());
+            if reload(store, dispatcher) {
+                #[cfg(feature = "serial-cli")]
+                serial.cli.store_changed();
             }
+            #[cfg(feature = "serial-cli")]
+            {
+                serial.host_at = Instant::now();
+                let pressed = crate::presence::APPROVALS.load(SeqCst) != presses;
+                if let Some(did) = did {
+                    serial.with(store, dispatcher, |cli, env| {
+                        cli.host_did(env, did, pressed, sw)
+                    });
+                }
+            }
+            let _ = sw;
         }
     }
 }
