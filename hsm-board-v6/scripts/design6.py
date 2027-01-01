@@ -42,6 +42,8 @@ c('C37','2.2uF',58.25,44.75,90,'VCORE'); c('C38','100nF',56.8,44.14,90,V); c('C1
 part('U13','HSM6:APS6408L-3OBM-BA','APS6408L-3OBM-BA','Package_BGA:BGA-24_6x8mm_Layout5x5_P1.0mm','APS6408L-3OBM-BA','',61.5,18.9,180,
  {'D3':'M_D0','D2':'M_D1','C4':'M_D2','D4':'M_D3','D5':'M_D4','E3':'M_D5','E2':'M_D6','E1':'M_D7','C3':'M_DQS','B2':'M_CLK','A3':'M_CS','A4':'NRST','B4':V,'D1':V,'E4':V,'B3':G,'C1':G,'E5':G})
 c('C39','1uF',56.5,17.9,180,V); c('C40','100nF',56.5,16.8,180,V); c('C41','100nF',66.5,19.9,0,V); r('R66','10k',66.5,16.9,0,'M_CS',V)
+# backup chips: 4 MB in place of 1 MB, same pads and pins, so each also holds a copy of the firmware. The symbol keeps the small chip's name
+for k in('U3','U4'): u=P[k]; P[k]=(u[0],'M95P32-IXMNT/E',u[2],'M95P32-IXMNT/E','C5267629',*u[5:])
 # 64 MB flash on plain SPI. Its two spare data pins are held high through resistors
 u=P['U7']; P['U7']=(*u[:8],{'1':'F_CS','2':'F_MISO','3':'F_IO2','4':G,'5':'F_MOSI','6':'F_SCK','7':'F_IO3','8':V,'9':G},u[9])
 r('R67','10k',53.0,20.6,90,V,'F_IO3'); r('R68','10k',53.0,17.6,90,V,'F_IO2')
