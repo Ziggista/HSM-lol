@@ -28,6 +28,7 @@ pub mod store_v2;
 mod store_v2_tests;
 pub mod twin_log;
 pub mod vouched;
+pub mod vouched_store;
 pub use keystore::{KeyStore, SoPin, SoPinHome, StoreReport, StoreState};
 
 pub use keystore::NullKeyStore;

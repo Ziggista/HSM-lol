@@ -15,7 +15,7 @@ std::thread_local! {
 }
 
 /// Count one write.  `None`: no power.  `Some(false)`: it goes during this.
-fn op() -> Option<bool> {
+pub(crate) fn op() -> Option<bool> {
     if OFF.get() {
         return None;
     }
@@ -32,16 +32,20 @@ fn op() -> Option<bool> {
     }
 }
 
-fn cut_after(n: Option<u32>) {
+pub(crate) fn cut_after(n: Option<u32>) {
     LEFT.set(n);
     OFF.set(false);
     WRITES.set(0);
 }
 
+pub(crate) fn writes() -> u32 {
+    WRITES.get()
+}
+
 const SIZE: usize = MEMORY_BYTES as usize;
 
 #[derive(Clone)]
-pub(super) struct Mem {
+pub(crate) struct Mem {
     pub bytes: Vec<u8>,
     pub dead: bool,
     /// Reads work, writes don't.
@@ -111,7 +115,7 @@ impl MirrorChip for Mem {
 
 /// The secure chip, as far as the medium needs it.
 #[derive(Clone, Default)]
-pub(super) struct Chip52 {
+pub(crate) struct Chip52 {
     state: Option<State>,
     /// Gives no answer to this many questions.
     silent: u32,
@@ -147,7 +151,7 @@ impl Witness for Chip52 {
 }
 
 #[derive(Clone)]
-pub(super) struct Board {
+pub(crate) struct Board {
     pub mem: [Mem; 3],
     pub chip: Chip52,
     pub locked: bool,

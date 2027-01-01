@@ -124,3 +124,99 @@ impl<B: Bus> Se05x<B> {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+    use super::model::{Fault, Model};
+    use super::*;
+    use std::vec::Vec;
+
+    fn keys() -> Keys {
+        super::board_secrets(&[1; 32]).0
+    }
+    fn restart(c: Se05x<Model>) -> Se05x<Model> {
+        let mut m = c.bus;
+        m.fault = None;
+        m.power_cycle();
+        Se05x::new(m, keys(), true)
+    }
+    fn state(number: u32, key: u8) -> State {
+        State {
+            number,
+            root: [number as u8; 32],
+            key: Zeroizing::new([key; 32]),
+        }
+    }
+    fn at(number: u32) -> Se05x<Model> {
+        let mut c = Se05x::new(Model::new(), keys(), true);
+        assert_eq!(c.newest_state(), Err(ChipError::Empty));
+        c.take_over().unwrap();
+        for n in 1..=number {
+            c.make_newest(&state(n, 7)).unwrap();
+        }
+        c
+    }
+
+    #[test]
+    fn a_cut_leaves_the_old_state_or_the_new_one() {
+        for number in [0, 1, 2, 3] {
+            let mut seen = Vec::new();
+            for n in 0..12 {
+                for f in [Fault::CutBefore(n), Fault::CutAfter(n)] {
+                    let mut c = at(number);
+                    c.bus.fault = Some(f);
+                    let done = c.make_newest(&state(number + 1, 7)).is_ok();
+                    let mut c = restart(c);
+                    let is = c.newest_state();
+                    let new = is == Ok(state(number + 1, 7));
+                    let old = match number {
+                        0 => is == Err(ChipError::Empty),
+                        n => is == Ok(state(n, 7)),
+                    };
+                    assert!(new || old && !done, "{number} {f:?} {is:?}");
+                    seen.push(new && !done);
+                    // And it goes on from there.
+                    let next = number + 1 + u32::from(new);
+                    c.make_newest(&state(next, 7)).unwrap();
+                    assert_eq!(c.newest_state(), Ok(state(next, 7)));
+                }
+            }
+            assert!(seen.contains(&true) && seen.contains(&false));
+        }
+    }
+
+    #[test]
+    fn numbers_only_go_up_and_never_over_the_state_in_force() {
+        let mut c = at(4);
+        for n in [0, 3, 4, 6] {
+            assert_eq!(c.make_newest(&state(n, 7)), Err(ChipError::Refused));
+        }
+        assert_eq!(c.newest_state(), Ok(state(4, 7)));
+    }
+
+    #[test]
+    fn old_keys_go() {
+        let mut c = at(3);
+        c.make_newest(&state(4, 9)).unwrap();
+        assert_eq!(*c.slot(3).unwrap().unwrap().key, [7; 32]);
+        c.overwrite_old_key().unwrap();
+        assert_eq!(*c.slot(3).unwrap().unwrap().key, [0; 32]);
+        assert_eq!(c.newest_state(), Ok(state(4, 9)));
+        c.overwrite_all_keys().unwrap();
+        let s = restart(c).newest_state().unwrap();
+        assert_eq!((s.number, s.root, *s.key), (4, [0; 32], [0; 32]));
+    }
+
+    #[test]
+    fn older_firmware_is_noticed() {
+        let mut c = at(1);
+        for v in [7, 7, 9] {
+            c.witness_version(v).unwrap();
+        }
+        assert_eq!(c.witness_version(8), Err(ChipError::Refused));
+        let mut c = restart(c);
+        assert_eq!(c.witness_version(8), Err(ChipError::Refused));
+        c.witness_version(9).unwrap();
+    }
+}

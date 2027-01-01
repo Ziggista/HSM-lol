@@ -30,7 +30,7 @@ mod state;
 mod t1;
 
 #[cfg(test)]
-mod model;
+pub(crate) mod model;
 
 pub use scp03::Keys;
 
@@ -283,6 +283,11 @@ impl<B: Bus> Se05x<B> {
             key_set: None,
             foreign: false,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn bus_mut(&mut self) -> &mut B {
+        &mut self.bus
     }
 
     /// Whether a chip that knows this board answers, and to which keys.
