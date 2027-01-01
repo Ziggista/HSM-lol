@@ -35,7 +35,7 @@ pub const IMAGE_AT: u32 = 1 << 20;
 pub const IMAGE_MAX: u32 = 1 << 20;
 /// What comes after the header, the core, runs from memory inside the chip:
 /// as much as `inside.py` may use.
-pub const CORE_MAX: usize = (112 << 10) - HEADER;
+pub const CORE_MAX: usize = (128 << 10) - HEADER;
 /// Where a new one waits, on the flash only, in [`PAGE`]s of the flash.
 pub const STAGING: u32 = (4 << 20) / PAGE;
 pub const STAGING_PAGES: u32 = IMAGE_MAX / PAGE;
@@ -436,6 +436,28 @@ mod tests {
             m.bytes[..LEN].copy_from_slice(&img(&sk, 4));
         }
         assert_eq!(r.start(), Err(Refused::TooOld));
+    }
+
+    #[test]
+    fn what_counts_is_the_core_inside() {
+        let (sk, key) = make_signer(1);
+        let good_one = img(&sk, 3);
+        let core = good_one[HEADER..][..5_000].to_vec();
+        let ok =
+            |core: &[u8], ram: &[u8]| good(&InTwo { core, ram }, 0, &[key], &mut || {}).is_some();
+        assert!(ok(&core, &good_one));
+        for at in [0, 2_500, 4_999] {
+            let mut bad = core.clone();
+            bad[at] ^= 1;
+            assert!(!ok(&bad, &good_one), "{at}");
+            // Outside, nothing looks at it any more, and nothing runs it.
+            let mut outside = good_one.clone();
+            outside[HEADER + at] ^= 1;
+            assert!(ok(&core, &outside), "{at}");
+        }
+        let mut outside = good_one.clone();
+        outside[HEADER + 5_000] ^= 1;
+        assert!(!ok(&core, &outside));
     }
 
     #[test]

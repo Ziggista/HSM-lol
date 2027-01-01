@@ -56,7 +56,7 @@ class Chip:
     """Where things go on the board."""
     BASE = 0x00000000
     WINDOW = 0x90000000
-    CORE = 112 << 10        # the most the core may take; the rest is work area
+    CORE = 128 << 10        # the most the core may take; the rest is work area
     # Variables are moved here, largest first, where they fit.
     ROOM = [(0x24040000, 0x32000), (0x20000000, 0x10000), (0x30000000, 0x8000)]
 
