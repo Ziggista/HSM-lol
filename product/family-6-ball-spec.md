@@ -112,7 +112,7 @@ Full rules: [storage and recovery][store]. "Three copies" means the 64 MB flash,
 | L3 | While it is on, changes reach the 64 MB flash only, and the screen says `Backups behind`. Turning it off brings both chips up to date | [Storage rules][store] | Built |
 | L4 | Firmware updates are refused while it is on | [Storage rules][store] | Built |
 | L5 | If the flash is dead while the lock is on, the box reads from the backups and takes no changes at all | This page | Not built as such. New keys are refused, because two good memories are needed |
-| L6 | **A wipe works with the lock on.** Destroying the store key in the SE052F makes every copy unreadable at once, so that should go ahead. The box then asks for switch 8 off, to erase the backup chips | This page | **Undecided.** The firmware refuses a wipe while the lock is on. Either way a wipe keeps its two steps (P7) |
+| L6 | **A wipe works with the lock on.** Destroying the store key in the SE052F makes every copy unreadable at once, so the wipe goes ahead. The box then asks for switch 8 off, to erase the backup chips | This page, decided 1 January 2027 | **Not built yet.** Today the firmware refuses a wipe while the lock is on. The two steps of P7 stay the same |
 
 **The price of the lock:** no new keys while it is on. Other changes, such as a new PIN, exist in one place. If the flash dies then, they are lost, and the box refuses the older backups until `ACCEPT STORE`.
 
@@ -192,7 +192,7 @@ The commands of S6:
 | [Architecture][arch]: never turn on HSLV | On for memory port 1 only (E1) |
 | [FIPS re-check][fips]: certificate E135 and its register values | Those are for family 5a's chip. Here it is E255 with other values (E3) |
 | ["Large" specification](large-spec.md): the box keeps its own count of PIN tries, and checks PIV and OpenPGP PINs itself | Only the SE052F counts, for all PINs (P3) |
-| ["Large" guide](https://github.com/Ziggista/HSM-lol/blob/firmware/docs/STM32U5.md#zeroise): no wipe while switch 8 is on | Undecided (L6) |
+| ["Large" guide](https://github.com/Ziggista/HSM-lol/blob/firmware/docs/STM32U5.md#zeroise): no wipe while switch 8 is on | It works with the switch on, and needs the same two steps (L6). Not built yet |
 | [Command audit][audit]: 25 commands | 5 more for storage and recovery (S6) |
 
 ## What the firmware does differently
@@ -203,7 +203,7 @@ These are open. Either the firmware changes or this page does.
 | --- | --- |
 | Program code in outside memory is encrypted (M2, M4) | It isn't |
 | Code that decides about PINs, approvals and keys runs inside the chip (M6) | It runs from the outside memory, like the rest |
-| Undecided: should a wipe work with switch 8 on (L6)? | It is refused until the switch is off |
+| A wipe works with switch 8 on (L6) | It is refused until the switch is off. The change is being built |
 | The SE052F counts the tries of all six PINs (P3) | It counts two. The others are in the key store |
 | 600 MHz main chip and fast memories | 400 MHz, and 50 MHz for both memories, to be safe until a real chip has been measured |
 
@@ -241,7 +241,7 @@ On a PC or emulator first, then on a real board:
 - [ ] Power cuts at every write leave the old or the new state
 - [ ] An old copy of any memory is refused
 - [ ] With switch 8 on, no command and no update changes either backup chip
-- [ ] A wipe leaves no readable key. With switch 8 on it does what L6 decides
+- [ ] A wipe leaves no readable key, with switch 8 on and off
 - [ ] Family 5a's storage, PIN and wipe tests pass on the new code
 
 On a real board only:
@@ -254,7 +254,7 @@ On a real board only:
 
 1. A tool that writes the first firmware to a new board's 64 MB flash. None exists yet.
 2. The code of M6 inside the chip, then stream encryption.
-3. The wipe with switch 8 on, once L6 is decided.
+3. The wipe with switch 8 on (L6).
 4. On the first real board: the bench list in the firmware's [guide][fw].
 5. The W72 link.
 6. Threshold signing on real boxes, with its time and stack measured.
