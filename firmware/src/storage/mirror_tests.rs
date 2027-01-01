@@ -12,7 +12,7 @@ use zeroize::Zeroizing;
 
 use super::keystore_v2::tests::key;
 use super::keystore_v2::{FlashKeyStoreV2, StoreStatus};
-use super::mirror::{Health, MirrorChip, Mirrored, CHIP_BYTES};
+use super::mirror::{Health, M95p32, MirrorChip, Mirrored, SpiPort, CHIP_BYTES};
 use super::retry_counter::RetryCounterBackend;
 use super::retry_counter::{CounterFlash, CounterLog, CounterState, Credential};
 use super::store_v2::{Media, StoreFlash};
@@ -730,4 +730,93 @@ fn old_ciphertext_does_not_outlive_its_key() {
         }
         assert!(seen_new > 5);
     }
+}
+
+/// An M95P32 of one sector, whose own error correction has something to say.
+#[derive(Default)]
+struct Ailing {
+    frame: Vec<u8>,
+    enabled: bool,
+    safety: u8,
+    /// The status register's protection bits.
+    held: u8,
+    bytes: Vec<u8>,
+    stuck: bool,
+}
+
+impl SpiPort for Ailing {
+    fn select(&mut self, on: bool) {
+        if !on && !self.frame.is_empty() {
+            let (op, n) = (self.frame[0], self.frame.len());
+            let armed = self.enabled && self.held == 0 && !self.stuck;
+            match op {
+                0x06 => self.enabled = true,
+                0x20 if armed => self.bytes.fill(0xFF),
+                0x02 if armed => {
+                    let at = usize::from(self.frame[2]) << 8 | usize::from(self.frame[3]);
+                    self.bytes[at..at + n - 4].copy_from_slice(&self.frame[4..]);
+                }
+                _ => {}
+            }
+            self.enabled &= op == 0x06;
+        }
+        self.frame.clear();
+    }
+    fn transfer(&mut self, buf: &mut [u8]) -> Result<(), StorageError> {
+        for b in buf {
+            self.frame.push(*b);
+            let n = self.frame.len() - 1;
+            *b = match (self.frame[0], n) {
+                (0x05, 1..) => self.held,
+                (0x9F, 1..=3) => [0x20, 0, 0x16][n - 1],
+                (0x15, 1) => 0x20,
+                (0x15, 2) => self.safety,
+                (0x03, 4..) => {
+                    let at = usize::from(self.frame[2]) << 8 | usize::from(self.frame[3]);
+                    self.bytes[at + n - 4]
+                }
+                _ => 0,
+            };
+        }
+        Ok(())
+    }
+    fn delay_us(&mut self, _: u32) {}
+}
+
+#[test]
+fn a_backup_chip_counts_its_cycles_and_corrected_bits() {
+    let mut c = M95p32::new(Ailing {
+        bytes: std::vec![0; 4096],
+        ..Default::default()
+    });
+    let sums = |c: &mut M95p32<Ailing>| {
+        let mut s = Default::default();
+        c.wear(&mut |w| s = w.take_sums(|_| {}));
+        s
+    };
+    assert!(c.probe());
+    c.erase_sector(0).unwrap();
+    c.write(0, &[7; 4096]).unwrap();
+    // A page that isn't the sector's first stands for no cycle of its own.
+    c.write(512, &[7; 256]).unwrap();
+    let mut b = [0; 16];
+    for flags in [0x08, 0x04, 0x02 | 0x01, 0x80, 0] {
+        c.0 .0.safety = flags;
+        c.read(40, &mut b).unwrap();
+    }
+    let s = sums(&mut c);
+    assert_eq!((s.erases, s.pages, s.events), (1, 9, [0, 0, 0, 1, 1, 1]));
+    let mut cycles = (0, 0, false);
+    c.wear(&mut |w| cycles = w.take(0));
+    assert_eq!(cycles, (2, 0, false));
+    // Write-protected: no fault of the sector's.
+    c.0 .0.held = 0x9C;
+    assert!(c.erase_sector(0).is_err());
+    assert_eq!(sums(&mut c).events, [0; 6]);
+    c.0 .0.held = 0;
+    c.0 .0.stuck = true;
+    assert!(c.erase_sector(0).is_err() && c.write(0, &[1; 4]).is_err());
+    assert_eq!(sums(&mut c).events, [1, 1, 0, 0, 0, 0]);
+    c.wear(&mut |w| cycles = w.take(0));
+    assert!(cycles.2);
 }
