@@ -32,7 +32,7 @@ This is what the finished box must do. It starts from the ["Large" specification
 | H4 | Two backup chips, M95P32-IXMNT/E, 4 MB each, each on its own wires | Asked | Designed |
 | H5 | DIP switch 8 locks both backup chips | Asked | Designed |
 | H6 | Everything else as on "Large": one W72, the SE052F, screen, 20 keys and `OK`, `APPROVE` with its lights, two USB-C ports, clock and coin cell, 8-way DIP switch, debug lights. Rev C's key board fits | Asked | Designed |
-| H7 | The memory wires have balanced lengths and the makers' recommended widths and spacing | Asked | Not done yet. The layout in [PR 36][pr36] is **not ready to order**: matching the memory wire lengths comes in [PR 45][pr45], which isn't merged yet |
+| H7 | The memory wires have balanced lengths and the makers' recommended widths and spacing | Asked | Drawn, not simulated or built. The data wires match within 1.4 and 1.9 mm in their two halves. Under the two chips the clock has less room than ST asks for ([lengths and layers](../hsm-board-v6/ball/README.md#the-memory-wiring)) |
 | H8 | The `APPROVE` lights hang on the main chip, so a bad screen module can't light them | [Architecture][arch] | Designed |
 | H9 | The case has vent holes, or the firmware slows the chip when it is hot | [Architecture][arch] | Proposed |
 | H10 | Development parts (DIP switch, BOOT, RESET, debug lights) can be left off a later production board | Asked | Designed, as on [rev C](../hsm-board-v5c/README.md#leaving-the-development-parts-off) |
@@ -148,7 +148,7 @@ Full rules: [storage and recovery][store]. "Three copies" means the 64 MB flash,
 | C7 | Self-tests at every start, and an error state that refuses everything | [FIPS re-check][fips] | Built |
 | C8 | Self-tests are repeated while the box runs | [FIPS re-check][fips] | Proposed |
 | C9 | Backups use AES-256 key wrap. Shares leave the box encrypted for each holder with ML-KEM-1024 | [FIPS re-check][fips] | Built |
-| C10 | Threshold signing (M of N): several boxes hold one ML-DSA-87 key, and for example any 3 of 5 sign together | Asked, for the ball board only | Built for this board in [PR 46][pr46], which isn't merged yet, and run on five emulated boxes. 2 to 5 boxes, and room for parts of 8 keys in each |
+| C10 | Threshold signing (M of N): several boxes hold one ML-DSA-87 key, and for example any 3 of 5 sign together | Asked, for the ball board only | Built for this board in [PR 46][pr46], and run on five emulated boxes. 2 to 5 boxes, and room for parts of 8 keys in each |
 
 **C10 is for throwaway keys only, for now.** The method is new and nobody independent has reviewed it, and pending patents on a related one may cover it. Also:
 
@@ -158,7 +158,7 @@ Full rules: [storage and recovery][store]. "Three copies" means the 64 MB flash,
 
 ## Commands on the serial port
 
-**The commands are built in [PR 41][pr41], which isn't merged yet.** They pass on a PC and on the emulated board, except where the table says otherwise. No board's firmware, family 5a's included, connects them to its serial port yet. The [guide][cli] lists them all.
+**The commands are built, in [PR 41][pr41].** They pass on a PC and on the emulated board, except where the table says otherwise. No board's firmware, family 5a's included, connects them to its serial port yet. The [guide][cli] lists them all.
 
 | # | Requirement | From | State |
 | --- | --- | --- | --- |
@@ -210,8 +210,8 @@ Potting would cover the memory wires. It would also end repairs and debugging, t
 
 ## Before anyone orders
 
-- [ ] The memory wire lengths are matched, in [PR 45][pr45]
-- [ ] That new layout passes KiCad's checks, and both factories confirm its finest tracks and gaps
+- [x] The memory wire lengths are matched, and that layout passes KiCad's checks
+- [ ] Both factories confirm the finest tracks and gaps, and [the layers](../hsm-board-v6/ball/README.md#layers-to-order)
 - [ ] The placement preview shows `U1`, `U10`, `U13` and `U14` the right way round
 - [ ] The loader, with both drivers and three sources, is built and measured under 48 KB
 - [ ] Recommended: the memory runs at speed with stream encryption on ST's [test board](../hsm-board-v6/ball/README.md#recommendation). Ziggista chose on 31 December 2026 to draw first without one
@@ -262,8 +262,7 @@ Read on 1 January 2027: the project pages linked above, the board file in [PR 36
 [sreview]: ../review/storage-redundancy-2027-01-01.md
 [fips]: ../review/rev-c-fips-recheck-2026-12-31.md
 [audit]: large-commands.md
-[cli]: https://github.com/Ziggista/HSM-lol/blob/84a2c13bac9134c1b349ce210d4c3026fff44179/docs/SERIAL_CLI.md
-[pr45]: https://github.com/ziggista/hsm-lol/pull/45
+[cli]: https://github.com/Ziggista/HSM-lol/blob/firmware/docs/SERIAL_CLI.md
 [pr46]: https://github.com/ziggista/hsm-lol/pull/46
 [pr41]: https://github.com/ziggista/hsm-lol/pull/41
 [pr36]: https://github.com/ziggista/hsm-lol/pull/36
