@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""Runs the factory test of a "Large" rev C board from a PC.
+"""Runs the factory test of a family 6 ball board (HSM6B) together with a PC.
 
-    python selftest.py --load     load the self-test first (hold BOOT while plugging in PC)
-    python selftest.py            test: both USB cables plugged in
-    python selftest.py --keys     also press every key, OK and the case switch
-    python selftest.py --no-ask   leave out the questions about lights and screen
+    python selftest.py --load     load the self-test first, through SERIAL USB
+    python selftest.py            test: plug in both USB cables and follow the words
 
-Needs Python 3.8 and `pip install pyserial`.  Loading needs STM32CubeProgrammer
-or dfu-util.  Prints PASS, NOT FINISHED or FAIL, and saves a report under the
-chip's own number in reports/."""
+The board tests itself and shows the result on its own lights, so this is
+needed only for the two USB ports and the written report.  Needs Python 3.8
+and `pip install pyserial`.  Loading needs STM32CubeProgrammer.
+
+Prints PASS, NOT FINISHED or FAIL, and saves a report under the chip's own
+number in reports/.  Ctrl+C stops early."""
 import argparse
 import datetime
 import os
@@ -22,74 +23,62 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 IMAGE = os.path.join(HERE, "selftest.bin")
 PC, CONSOLE = (0x1209, 0x0001), (0x1A86, 0x7523)
 # Every line the board has to report.  One that is missing is a failure.
-TESTS = """core-supply supply main-crystal time-crystal memory own-flash random sha256 backup-a backup-b
-flash-64mb se052f w72 debug-lights screen keys case-switch coin-cell usb-pc""".split()
-LOOKS = [
-    ("lights", "Did GREEN light up, then RED, then neither?"),
-    ("debug-lights-seen", "Did lights 0 to 7 light one by one, then all together?"),
-    ("approve-lights", "Did the light by APPROVE light up, and the key board's if it is fitted?"),
-    ("power-lights", "Are both small green lights, ON and W72, lit?"),
-    ("screen-seen", "Did the screen turn all white, then show 0O 1I 8B?"),
-]
+TESTS = """core-supply supply main-crystal time-crystal memory own-flash random sha256 ram-32mb flash-64mb
+backup-a backup-b backup-lock se052f w72 light-chip approve-wire screen lights-seen keys switches case-switch
+reset-button serial-usb pc-usb coin-cell""".split()
+# What each light from 0 to 7 stands for, as on the board.
+LIGHTS = ["main chip and power", "32 MB memory", "64 MB flash", "backup chips", "SE052F", "W72",
+          "screen, lights, keys, switches", "USB and coin cell"]
 
 
 class Trouble(Exception):
     pass
 
 
-class Board:
-    """The console, line by line, with everything kept for the report."""
+class Watch:
+    """Follows what the board says on SERIAL USB, whatever happens to it."""
 
-    def __init__(self, port, clock=time.monotonic):
-        self.port, self.clock, self.log, self.rest = port, clock, [], b""
+    def __init__(self, chip=None, show=print):
+        self.chip, self.show = chip, show
+        self.got, self.result, self.ask, self.log, self.rest = {}, None, None, [], b""
+        self.changed = False
 
-    def send(self, word):
-        self.port.write(word.encode() + b"\r")
+    def feed(self, data):
+        *lines, self.rest = (self.rest + data).split(b"\n")
+        for l in lines:
+            self.line(l.decode("ascii", "replace").strip())
 
-    def line(self, limit):
-        end = self.clock() + limit
-        while b"\n" not in self.rest:
-            if self.clock() > end:
-                raise Trouble("The board stopped talking on SERIAL USB.")
-            self.rest += self.port.read(256)
-        one, self.rest = self.rest.split(b"\n", 1)
-        text = one.decode("ascii", "replace").strip()
+    def line(self, text):
+        if not text:
+            return
         self.log.append(text)
-        return text
-
-    def tests(self):
-        """Run all tests: (chip number, {name: (word, remark)})."""
-        self.send("RT")
-        chip, got, starts = None, {}, 0
-        while True:
-            t = self.line(20).split(None, 2)
-            if t[:3] and t[0] == "SELFTEST":
-                # A second start means that a test hung and the watchdog
-                # restarted the board; it then names the test itself.
-                starts += 1
-                chip, got = t[2].split()[-1], {}
-                if starts > len(TESTS):
-                    raise Trouble("The board keeps restarting.")
-            elif len(t) > 1 and t[0] in ("PASS", "FAIL", "SKIP") and chip:
-                got[t[1]] = (t[0], t[2] if len(t) > 2 else "")
-            elif t[:1] == ["RESULT"] and chip:
-                break
-        for name in TESTS:
-            got.setdefault(name, ("FAIL", "the board didn't report it"))
-        return chip, got
-
-    def until(self, word, limit, show=False):
-        while True:
-            t = self.line(limit)
-            if show:
-                print("   ", t)
-            if t.startswith("DONE " + word):
-                return t
+        t = text.split(None, 2)
+        if t[0] == "SELFTEST" and len(t) == 3:
+            what, chip = (t[2].split() + [""])[:2]
+            if what != "HSM6B" or t[1] != "2":
+                raise Trouble("This board runs the self-test of another board or version: " + text)
+            if self.chip and chip != self.chip:
+                raise Trouble("This is another board than the one the test started with.")
+            self.chip, self.got, self.result = chip, {}, None
+        elif not self.chip:
+            return  # half of an older report
+        elif t[0] in ("PASS", "FAIL", "SKIP") and len(t) > 1 and t[1] in TESTS:
+            new = (t[0], t[2] if len(t) > 2 else "")
+            if t[0] != "SKIP" and self.got.get(t[1]) != new:
+                self.show(f"{new[0]:5} {t[1]:14} {new[1]}".rstrip())
+            self.got[t[1]] = new
+        elif t[0] == "RESULT" and len(self.got):
+            self.result = t[1] if len(t) > 1 else None
+        elif t[0] == "DO":
+            ask = text[2:].strip()
+            if ask and ask != self.ask:
+                self.show("      -> the board says: " + ask)
+            self.ask = ask
 
 
 def echo(port, size=65536, seed=None):
     """Send random bytes through the PC port and get the same ones back."""
-    data = random.Random(seed).randbytes(size) if hasattr(random.Random, "randbytes") else os.urandom(size)
+    data = bytes(random.Random(seed).choices(range(256), k=size))
     for i in range(0, size, 2048):
         want, back = data[i : i + 2048], b""
         port.write(want)
@@ -100,110 +89,193 @@ def echo(port, size=65536, seed=None):
             back += more
         if back != want:
             return ("FAIL", "bytes came back changed")
-    return ("PASS", "")
+    return ("PASS", "64 KB there and back")
 
 
-def verdict(got):
-    words = {w for w, _ in got.values()}
-    return "FAIL" if "FAIL" in words else "NOT FINISHED" if "SKIP" in words else "PASS"
+class Run:
+    """One board, from the first plug to the verdict.
+
+    `world` has: `console()` and `pc()`, which give an open port or None (the
+    second with its serial number), `clock()` and `sleep(s)`.  A port that was
+    pulled raises OSError."""
+
+    def __init__(self, world, show=print):
+        self.w, self.show = world, show
+        self.watch, self.link, self.port = Watch(show=show), None, None
+
+    def verdict(self):
+        got = self.results()
+        words = {w for w, _ in got.values()}
+        return "FAIL" if "FAIL" in words else "NOT FINISHED" if "SKIP" in words else "PASS"
+
+    def results(self):
+        """The board's words, with what only the PC can know."""
+        got = {n: self.watch.got.get(n, ("FAIL", "the board didn't report it")) for n in TESTS}
+        if self.link and self.link[0] == "FAIL":
+            got["pc-usb"] = self.link
+        elif not self.link and got["pc-usb"][0] == "PASS":
+            got["pc-usb"] = ("SKIP", "the PC hasn't sent its test bytes")
+        return got
+
+    def try_pc(self):
+        """The other cable, as soon as Windows has found it."""
+        if self.link or not self.watch.chip:
+            return
+        try:
+            found = self.w.pc()
+            if not found:
+                return
+            port, number = found
+            if number and number.upper() != self.watch.chip:
+                self.link = ("FAIL", "the two cables are in two different boards")
+            else:
+                self.link = echo(port)
+            port.close()
+        except OSError:
+            return  # pulled in the middle; it will be back
+        self.show(f"{self.link[0]:5} {'PC port':14} {self.link[1]}")
+
+    def follow(self, patience=900):
+        """Until all is passed or something failed."""
+        asked = quiet = self.w.clock()
+        lost = False
+        while True:
+            now = self.w.clock()
+            if now - quiet > patience:
+                raise Trouble(f"Nothing happened for {patience // 60} minutes.")
+            try:
+                if not self.port:
+                    self.port = self.w.console()
+                    if not self.port:
+                        if not lost:
+                            self.show("      .. waiting for SERIAL USB" + (" to come back" if self.watch.chip else
+                                      ". If it never shows up, install the CH340 driver"))
+                        lost = True
+                        self.w.sleep(0.5)
+                        continue
+                    lost, asked = False, now - 100
+                # A report is asked for again until a whole one has come.
+                if self.watch.result is None and now - asked > 30:
+                    asked = now
+                    self.port.write(b"RS\r")
+                data = self.port.read(256)
+            except OSError:
+                self.close()
+                continue
+            if data:
+                quiet = now
+                self.watch.feed(data)
+            self.try_pc()
+            if self.watch.result and not data:
+                v = self.verdict()
+                if v != "NOT FINISHED" and (self.link or v == "FAIL"):
+                    return v
+
+    def close(self):
+        try:
+            self.port.close()
+        except OSError:
+            pass
+        self.port = None
+
+    def save(self, folder):
+        os.makedirs(folder, exist_ok=True)
+        now = datetime.datetime.now()
+        name = os.path.join(folder, f"{self.watch.chip}-{now:%Y%m%d-%H%M%S}.txt")
+        with open(name, "w", encoding="utf-8") as f:
+            f.write(f"HSM6B, chip {self.watch.chip}, {now:%Y-%m-%d %H:%M:%S}\n{self.verdict()}\n\n")
+            f.writelines(f"{w} {n} {why}".rstrip() + "\n" for n, (w, why) in self.results().items())
+            f.write("\nWhat the board said:\n" + "\n".join(self.watch.log) + "\n")
+        return name
 
 
-def save(chip, got, log, folder):
-    os.makedirs(folder, exist_ok=True)
-    now = datetime.datetime.now()
-    name = os.path.join(folder, f"{chip}-{now:%Y%m%d-%H%M%S}.txt")
-    with open(name, "w", encoding="utf-8") as f:
-        f.write(f"HSM5c rev C, chip {chip}, {now:%Y-%m-%d %H:%M:%S}\n{verdict(got)}\n\n")
-        f.writelines(f"{w} {n} {why}".rstrip() + "\n" for n, (w, why) in got.items())
-        f.write("\nWhat the board said:\n" + "\n".join(log) + "\n")
-    return name
+def cube():
+    return shutil.which("STM32_Programmer_CLI") or next((p for p in (
+        r"C:\Program Files\STMicroelectronics\STM32Cube\STM32CubeProgrammer\bin\STM32_Programmer_CLI.exe",
+        "/Applications/STMicroelectronics/STM32Cube/STM32CubeProgrammer/STM32CubeProgrammer.app/Contents/MacOs/bin/STM32_Programmer_CLI",
+    ) if os.path.exists(p)), None)
 
 
-def run(console, pc, pc_chip, ask=None, keys=False, folder="reports"):
-    """The whole test on two open ports; `pc` is None if it wasn't found."""
-    b = Board(console)
-    link = echo(pc) if pc else ("FAIL", "the PC port doesn't show up on the computer")
-    if keys:
-        b.send("KT")
-        b.until("KT", 200, show=True)
-    chip, got = b.tests()
-    if link[0] == "FAIL":
-        got["usb-pc"] = link
-    elif pc_chip and pc_chip != chip:
-        got["usb-pc"] = ("FAIL", "the two cables are in two different boards")
-    if ask:
-        for again in range(2):
-            b.send("LT")
-            b.until("LT", 30)
-            if again or ask("Did you see all of that? (n shows it again)"):
-                break
-        for name, question in LOOKS:
-            got[name] = ("PASS", "") if ask(question) else ("FAIL", "the operator said no")
-    else:
-        got["lights"] = ("SKIP", "nobody looked")
-    return chip, got, save(chip, got, b.log, folder)
+def load_command(tool, device):
+    """The chip's own loader, over SERIAL USB.  It always uses even parity."""
+    return [tool, "-c", f"port={device}", "br=115200", "P=EVEN", "-e", "all", "-d", IMAGE, "0x08000000", "-v"]
 
 
-def load():
-    cube = shutil.which("STM32_Programmer_CLI") or next(
-        (p for p in (
-            r"C:\Program Files\STMicroelectronics\STM32Cube\STM32CubeProgrammer\bin\STM32_Programmer_CLI.exe",
-            "/Applications/STMicroelectronics/STM32Cube/STM32CubeProgrammer/STM32CubeProgrammer.app/Contents/MacOs/bin/STM32_Programmer_CLI",
-        ) if os.path.exists(p)), None)
+def load(device):
     if not os.path.exists(IMAGE):
         raise Trouble("selftest.bin is missing. Build it with build.sh first.")
-    if cube:
-        cmd = [cube, "-c", "port=usb1", "-e", "all", "-d", IMAGE, "0x08000000", "-v"]
-    elif shutil.which("dfu-util"):
-        cmd = ["dfu-util", "-d", "0483:df11", "-a", "0", "-s", "0x08000000:mass-erase:force", "-D", IMAGE]
-    else:
-        raise Trouble("Install STM32CubeProgrammer or dfu-util first.")
+    tool = cube()
+    if not tool:
+        raise Trouble("Install STM32CubeProgrammer first.")
     print("This erases the main chip. Never do it on a box that holds keys.")
+    print("Plug in SERIAL USB. Then hold BOOT, plug in PC, and let go of BOOT.")
     if input("Type ERASE to go on: ").strip() != "ERASE":
         raise Trouble("Nothing was loaded.")
-    if subprocess.call(cmd):
-        raise Trouble("Loading failed. Hold BOOT while plugging in the PC port, and try again.")
-    input("Loaded. Unplug the board, plug in both USB cables without BOOT, then press Enter. ")
-    time.sleep(3)
+    if subprocess.call(load_command(tool, device())):
+        raise Trouble("Loading failed. Unplug PC, hold BOOT while you plug it in again, and try once more.")
+    input("Loaded. Unplug PC, plug it in again without BOOT, then press Enter. ")
+
+
+class Real:
+    """The computer's real ports."""
+
+    def __init__(self):
+        import serial
+        from serial.tools import list_ports
+        self.serial, self.list = serial, list_ports
+
+    clock = staticmethod(time.monotonic)
+    sleep = staticmethod(time.sleep)
+
+    def found(self, kind):
+        p = [p for p in self.list.comports() if (p.vid, p.pid) == kind]
+        if len(p) > 1:
+            raise Trouble("Two boards, or two serial cables, are plugged in. Leave one.")
+        return p[0] if p else None
+
+    def device(self):
+        p = self.found(CONSOLE)
+        if not p:
+            raise Trouble("SERIAL USB doesn't show up on this computer. Windows may need the CH340 driver.")
+        return p.device
+
+    def console(self):
+        p = self.found(CONSOLE)
+        return p and self.serial.Serial(p.device, 115200, timeout=0.2)
+
+    def pc(self):
+        p = self.found(PC)
+        return p and (self.serial.Serial(p.device, timeout=2, write_timeout=2), p.serial_number)
 
 
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("--load", action="store_true")
-    a.add_argument("--keys", action="store_true")
-    a.add_argument("--no-ask", action="store_true")
     a = a.parse_args()
     try:
-        import serial
-        from serial.tools import list_ports
+        world = Real()
     except ImportError:
         sys.exit("Run first: pip install pyserial")
+    run = Run(world)
     try:
         if a.load:
-            load()
-        found = {PC: [], CONSOLE: []}
-        for p in list_ports.comports():
-            found.get((p.vid, p.pid), []).append(p)
-        if len(found[CONSOLE]) != 1:
-            raise Trouble(f"Found {len(found[CONSOLE])} SERIAL USB ports, need exactly 1. Plug in one board.")
-        if len(found[PC]) > 1:
-            raise Trouble("Two boards are plugged in. Leave one.")
-        pc = found[PC][0] if found[PC] else None
-        with serial.Serial(found[CONSOLE][0].device, 115200, timeout=0.2) as console:
-            port = serial.Serial(pc.device, timeout=2, write_timeout=2) if pc else None
-            ask = None if a.no_ask else lambda q: input(q + " [y/n] ").strip().lower().startswith("y")
-            chip, got, name = run(console, port, pc and pc.serial_number, ask, a.keys, os.path.join(HERE, "reports"))
+            load(world.device)
+        print("The lights from 0 to 7: " + "; ".join(f"{i} {n}" for i, n in enumerate(LIGHTS)))
+        run.follow()
+    except KeyboardInterrupt:
+        print("\nStopped.")
     except Trouble as e:
-        print("\nFAIL:", e)
-        return 1
-    except OSError as e:
-        print("\nFAIL: a USB port stopped working:", e)
+        print("\n" + str(e))
+        if not run.watch.got:
+            return 1
+    if not run.watch.chip:
+        print("FAIL: the board said nothing. No light either: check 3V3 and the main chip.")
         return 1
     print()
-    for n, (w, why) in got.items():
-        print(f"{w:5} {n:18} {why}")
-    print(f"\n{verdict(got)}   chip {chip}\nReport: {name}")
-    return {"PASS": 0, "FAIL": 1}.get(verdict(got), 2)
+    for n, (w, why) in run.results().items():
+        print(f"{w:5} {n:14} {why}".rstrip())
+    print(f"\n{run.verdict()}   chip {run.watch.chip}\nReport: {run.save(os.path.join(HERE, 'reports'))}")
+    return {"PASS": 0, "FAIL": 1}.get(run.verdict(), 2)
 
 
 if __name__ == "__main__":
