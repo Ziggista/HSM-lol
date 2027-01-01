@@ -133,7 +133,7 @@ Full rules: [storage and recovery][store]. "Three copies" means the 64 MB flash,
 | P7 | Wiping takes switch 5 and a 10 second hold | Asked | Built |
 | P8 | A wipe destroys the store key in the SE052F first, then erases the memories | [Storage rules][store] | Designed |
 | P9 | A wipe also covers the W72: its stored keys, its pairing and its power | ["Large" specification](large-spec.md#keys-in-the-w72) | Proposed |
-| P10 | Opening the case wipes the storage key, also when unplugged | [FIPS re-check][fips] | Proposed. On 5a an open case only restarts a locked chip |
+| P10 | Opening the case wipes the storage key, also when unplugged | [FIPS re-check][fips] | Proposed. On 5a an open case erases a small memory and restarts a locked chip; the keys stay |
 
 ## Signing and certificates
 
