@@ -42,6 +42,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with the SE052F vouching for the newest key store. The loader starts from any
   of the three. The backup lock, zeroise, the serial commands and the battery
   clock work on a model of the whole board. Never run on a real board.
+  `tools/python/first_load.py` puts the first firmware onto a new board over its
+  serial port, without a probe.
 - `HL` also says whether the backup lock is on.
 - **Two-letter commands on a serial port** (feature `serial-cli`,
   `docs/SERIAL_CLI.md`): a whole certificate authority from a terminal, with
