@@ -542,3 +542,58 @@ fn what_a_login_and_a_signature_cost() {
     let signature = d.chip.number() - at - login;
     assert!(login <= 3 && signature == 0, "{login} {signature}");
 }
+
+/// A wipe with the backup lock on leaves both backup chips as they were.
+/// Nothing that is left opens them: not this board, and not somebody who
+/// knows the main chip's key, has both chips, and can make the secure chip
+/// vouch for them again.
+#[test]
+fn what_a_locked_wipe_leaves_opens_for_nobody() {
+    assert!(!vault::store_key_gone(), "there is no chip");
+    let mut d = used();
+    assert!(!vault::store_key_gone());
+    d.put(0x00_0010, 0xA7).unwrap();
+    let before = d.chip.with(|c| c.state().unwrap());
+    let (root, number) = (before.root, before.number);
+    let old = d.mems();
+    for m in &old {
+        for secret in [&before.key[..], &CHIP_KEY, &[0xA7; 16]] {
+            assert!(!m.bytes.windows(secret.len()).any(|w| w == secret));
+        }
+    }
+
+    // The wipe: the secure chip, then the flash; A and B are locked.
+    vault::wipe().unwrap();
+    assert!(vault::store_key_gone());
+    let left = || [Mem::new(), old[1].clone(), old[2].clone()];
+    d.set_mems(left());
+    d.locked = true;
+    d.replug();
+    assert_ne!((d.user(USER), d.so(SO)), (0x9000, 0x9000));
+    assert_ne!(d.sign(1), 0x9000);
+    assert_eq!(d.tag(0x00_0010), None);
+
+    // Somebody puts the old state's number and root back, with a store key
+    // of their own.  With the right one it opens, so the test can tell.
+    for (key, opens) in [
+        (before.key.clone(), true),
+        (Zeroizing::new([0; 32]), false),
+        (Zeroizing::new([0x11; 32]), false),
+    ] {
+        let mut chip = Chip::new();
+        chip.make_ours().unwrap();
+        chip.with(|c| c.commit_state(&State { number, root, key }))
+            .unwrap();
+        let mut d = Device::with(left(), chip);
+        assert_eq!(d.store.standing(), Standing::Ready);
+        assert_eq!(d.store.status() == StoreStatus::Up, opens);
+        let found = d.store.fetch_key(KeyId(0x00_0010));
+        assert_eq!(found.is_ok_and(|k| k.is_some()), opens);
+    }
+
+    // Another chip, which never had a store key, proves nothing.
+    let other = Device::new();
+    other.chip.with(|c| c.forget_store_keys()).unwrap();
+    vault::install(Box::leak(Box::new(Chip::new())), Zeroizing::new([1; 32]));
+    assert!(vault::wipe().is_ok() && !vault::store_key_gone());
+}
