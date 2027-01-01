@@ -51,5 +51,6 @@ for q,y,v in(('C56',37.6,'100nF'),('C57',35.7,'100nF'),('C58',30.0,'1uF'),('C2',
 # crystals: the slow one stays at the top left, the main one moves down beside its balls
 y=P['Y1']; P['Y1']=(*y[:5],47.6,31.4,*y[7:]); mv('C9',44.3,32.2,180); mv('C10',49.0,28.4,0); mv('Y2',48.6,42.2); mv('C47',46.0,42.3); mv('C48',51.2,42.3); mv('C86',45.1,40.0); mv('C6',53.0,42.6,90)
 # 64 MB flash on the second fast port, at 3.3 V
+for k_ in('U3','U4'): P[k_]=(P[k_][0],'M95P32-IXMNT/E',P[k_][2],'M95P32-IXMNT/E','C5267629',*P[k_][5:])   # 4 MB backup chips: same package, pads, pins and commands as rev C's 1 MB M95P08
 u=P['U7']; P['U7']=(*u[:5],73.3,32.9,270,u[8],u[9]); mv('C70',71.4,27.5,0); mv('R70',74.2,27.5,0); mv('D1',74.2,25.3); mv('R41',73.8,24.1); mv('D2',78.0,25.3); mv('R42',77.8,24.1)
 mv('R52',79.2,38.0,180); mv('R53',79.2,30.0,180)
