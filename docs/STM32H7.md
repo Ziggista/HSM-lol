@@ -27,6 +27,8 @@ cd stm32h7
 cargo build --release -p loader-h7        # HSM_BOOT_KEYS=... for your own keys
 cargo build --release -p hsm-h7           # for the bench: runs on an open chip
 cargo build --release -p hsm-h7 --no-default-features --features all-modules,serial-cli   # for a closed chip
+cargo build --release -p hsm-h7 --no-default-features --features approved-release        # closed chip, NIST-approved functions only
+python3 image.py loader target/thumbv7em-none-eabihf/release/loader-h7 loader.bin        # adds the loader's check value
 python3 image.py make target/thumbv7em-none-eabihf/release/hsm-h7 hsm.bin --key owner --security 1 --release 2.3.0
 ```
 
@@ -34,7 +36,7 @@ python3 image.py make target/thumbv7em-none-eabihf/release/hsm-h7 hsm.bin --key 
 
 1. The chip starts the loader in its own flash.
 2. The loader checks the option bytes. A closed chip with another lock missing goes no further.
-3. It tests its own signature check, then takes the first good image from the 64 MB flash, backup A or backup B.
+3. It compares its own 48 KB with the SHA-384 value at their end and tests its own signature check, then takes the first good image from the 64 MB flash, backup A or backup B.
 4. It copies the image to the working memory and checks the copy there, twice: ML-DSA-87 signature, SHA-384 hash and version. The firmware runs from that copy, which is read-only from then on.
 5. An image older than the lowest accepted version is refused. That version goes up only once a newer image starts from the 64 MB flash.
 6. The loader hides itself until the next reset and starts the image.
@@ -49,8 +51,9 @@ Red blinks instead of a start:
 | 4 | The chip is closed, but another lock is missing |
 | 5 | The signature check itself doesn't work |
 | 6 | The working memory doesn't answer |
+| 7 | The loader itself is damaged, or was written without its check value |
 
-If the board starts over and over with a dark screen, the chip's noise source has failed.
+If the board starts over and over with a dark screen, the chip's noise source has failed, its settings didn't hold, or its hardware AES gave a wrong answer to a known question.
 
 ## The three memories
 
@@ -88,7 +91,7 @@ Switch 8 off: both chips are brought up to date by themselves.
 
 ## Setting up a new board
 
-1. Write `loader-h7` into the chip at `0x08000000`.
+1. Write `loader.bin`, made by `image.py loader`, into the chip at `0x08000000`. The plain `loader-h7` has no check value and blinks 7 times.
 2. Write the signed image at 1 MB (`0x100000`) of the 64 MB flash. The firmware fills both backups from it, in the first few minutes that the board is on. **No tool for this step exists yet.**
 3. Start it, then `SU 5` on the serial port, or `mldsa-ca.py set-up`.
 
@@ -143,17 +146,20 @@ Closing a chip has never been tried. The loader expects these option bytes:
 | Keys, serial port, battery clock | Keys | No | Yes | No |
 | Closed chip: hidden loader, case switch | No | No | Yes, as the manual describes it | No |
 | A dead memory, SE052F or noise source | Yes | Yes | Yes | No |
+| Damaged loader, uncertified noise source, wrong hardware AES | Loader | No | Yes | No |
+| `approved-release` | Yes | No | Starts on a closed chip, and refuses a half-closed one | No |
 | **USB** | No | No: a stand-in | No: only its absence | No |
 | Speeds, signal quality, temperature, power use | No | No | No | No |
 | Flash cut short by a power loss inside the chip | Yes | No | No | No |
 
 **The model is ours**, made from the data sheets. Where we read a data sheet wrongly, the model is wrong in the same way.
 
-First on a bench chip, in this order: clocks and power; the working memory and the 64 MB flash; the loader's blinks without an image; the backup chips; noise source and hidden key; SE052F; USB; then one chip taken through every lock.
+First on a bench chip, in this order: clocks and power; the working memory and the 64 MB flash; the loader's blinks without an image; the backup chips; noise source and hidden key; SE052F; USB; then one chip taken through every lock. The [NIST policies](NIST_POLICIES.md) have the full list, with what to keep as proof. **The noise source may stop the first board:** its settings and version are compared strictly, and no real chip has tried that.
 
 ```sh
 cd stm32h7
 cargo build --release -p emu-loader-h7 && cargo build --release -p emu-h7
 cargo build --release -p loader-h7 && cargo build --release -p hsm-h7
+(cd ../threshold/pc && cargo build --release)
 python3 -m pytest tests                  # needs QEMU, `unicorn` and the test boot key (U5_BOOT_KEY)
 ```

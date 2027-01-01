@@ -703,7 +703,7 @@ pub(crate) fn ecdsa_sign_p521_with_ad(
     });
 
     // Sign z mod n (`h1`), as the 0.16 `SignPrimitive` did; see `p521_reduce`.
-    let (sig, _recid) = ecdsa::hazmat::sign_prehashed(&*d, &*k, h1.as_slice())
+    let (sig, _recid) = ecdsa::hazmat::sign_prehashed(&*d, &*k, p521_leftmost(h1).as_slice())
         .map_err(|_| CryptoError::SignFailure)?;
     let der_sig = sig.to_der();
     let sig_bytes = der_sig.as_bytes();
@@ -738,14 +738,28 @@ fn p521_bits2field(hash: &[u8]) -> Option<p521::FieldBytes> {
 /// which fully reduces mod `n`. So `h1` is exactly `z mod n` for every 66-byte
 /// `z` (even `z` >= 2n), which is why it is canonical (< n).
 ///
-/// ecdsa 0.17's `sign_prehashed` / `verify_prehashed` instead keep only the
-/// low 521 bits of a 66-byte `z`; handing them this canonical encoding (< n)
-/// keeps the old signatures for every input, including `z` >= 2^521.
+/// Handing this (< n) to `sign_prehashed` / `verify_prehashed` through
+/// [`p521_leftmost`] keeps the old signatures for every input, including
+/// `z` >= 2^521.
 fn p521_reduce(z: &p521::FieldBytes) -> p521::FieldBytes {
     use elliptic_curve::ops::Reduce;
     use elliptic_curve::PrimeField;
 
     <p521::Scalar as Reduce<p521::FieldBytes>>::reduce(z).to_repr()
+}
+
+/// `h` (< 2^521) as the 66-byte prehash that ecdsa 0.17.1 and later read as `h`:
+/// they keep the leftmost 521 of its 528 bits (FIPS 186-5), where 0.17.0 kept
+/// the lowest. So Cargo.toml asks for 0.17.1: with the wrong one of the two,
+/// signatures pass our own check and nobody else's.
+fn p521_leftmost(mut h: p521::FieldBytes) -> p521::FieldBytes {
+    let mut carry = 0u8;
+    for b in h.iter_mut().rev() {
+        let next = *b >> 1;
+        *b = (*b << 7) | carry;
+        carry = next;
+    }
+    h
 }
 
 /// Shift a big-endian integer right by `bits` (< 8) in place.
@@ -774,7 +788,7 @@ fn ecdsa_verify_p521(
         .map_err(|_| CryptoError::VerifyFailure)?;
     let z = p521_bits2field(hash_data).ok_or(CryptoError::VerifyFailure)?;
     let q = p521::ProjectivePoint::from(*public_key.as_affine());
-    match ecdsa::hazmat::verify_prehashed(&q, p521_reduce(&z).as_slice(), &sig) {
+    match ecdsa::hazmat::verify_prehashed(&q, p521_leftmost(p521_reduce(&z)).as_slice(), &sig) {
         Ok(()) => Ok(true),
         Err(_) => Ok(false),
     }
