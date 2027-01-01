@@ -34,20 +34,23 @@ def ready(d):
     d.button(HOLD)
 
 
+def set_up(d):
+    """Its RSA stock is off: it would take the time of this computer."""
+    d.select()
+    d.initialize()
+    assert d.login(so=True) == 0x9000
+    d.button(HOLD)
+    d.ok(0x80, 0x54, 0x51, 0, bytes([0]) + (60).to_bytes(4, "big") + bytes(3))
+    ready(d)
+
+
 @pytest.fixture(scope="module")
 def boxes():
-    """Five set-up boxes, with their RSA stock off: it would take the time of this computer."""
+    """Five set-up boxes."""
     img, made = make(3), []
     for n in range(1, 6):
         made.append(Board(img, number=n))
 
-    def set_up(d):
-        d.select()
-        d.initialize()
-        assert d.login(so=True) == 0x9000
-        d.button(HOLD)
-        d.ok(0x80, 0x54, 0x51, 0, bytes([0]) + (60).to_bytes(4, "big") + bytes(3))
-        ready(d)
     with ThreadPoolExecutor(3) as pool:
         list(pool.map(set_up, made))
     yield made
@@ -139,3 +142,37 @@ def test_another_key_beside_it_and_a_part_deleted(boxes, key, tmp_path):
     number, slot = other.find(three[2])
     three[2].command(0x80, 0x54, mofn.DELETE, slot)
     assert other.find(three[2]) is None and key.find(three[2])[0] == 3
+
+
+def test_a_new_box_takes_the_place_of_a_lost_one(boxes, key):
+    """Box 4 is gone.  Boxes 1, 2 and 3 help a new one, which then signs with 1 and 5."""
+    with pytest.raises(SystemExit, match="plug in one box that has no part"):
+        mofn.replace(key, [hsm(d) for d in boxes])
+    boxes.pop(3).close()
+    new = Board(make(3), number=6)
+    boxes.append(new)
+    set_up(new)
+    with pytest.raises(SystemExit, match="3 of the key's other boxes have to help, and 2"):
+        mofn.replace(key, [hsm(d) for d in boxes[:2] + [new]])
+    with pytest.raises(SystemExit, match="--lost: one of 4, 5"):
+        mofn.replace(key, [hsm(d) for d in boxes[:3] + [new]])
+
+    # Nobody presses on a helper: no part for the new box.
+    boxes[1].button(0)
+    with pytest.raises(SystemExit, match="nobody pressed APPROVE"):
+        mofn.replace(key, [hsm(d) for d in boxes], say=lambda _: None)
+    boxes[1].button(HOLD)
+    assert key.find(hsm(new)) is None
+
+    said, began = [], time.time()
+    assert mofn.replace(key, [hsm(d) for d in boxes], say=said.append) == 4
+    print(f"a new box: {time.time() - began:.1f} s here, deepest stack {new.info()['stack']} and "
+          f"{boxes[0].info()['stack']} of {STACK} bytes")
+    assert "the new box and boxes 1,2,3" in said[0]
+    new.restart()
+    ready(new)
+    group = mofn.Group(key, [hsm(d) for d in (boxes[0], new, boxes[3])])
+    assert group.numbers == [1, 4, 5]
+    root = ca.root(group, 0, "Lab Root", 365)
+    root.verify_directly_issued_by(root)
+    assert root.public_key().public_bytes_raw() == key.public

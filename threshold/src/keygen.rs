@@ -16,6 +16,9 @@
 //!    gives a signature on the name of the key.
 //! 7. The PC sends the signatures of all boxes on the name, each with its identity key. The box puts the share in use.
 //!
+//! The keys of F that two boxes share come from the deals, as in the library, and the stored share then has others, which
+//! hash the seeds of the pieces that both hold ([Share::pairs_from_pieces]).
+//!
 //! Rime's library takes the same values, without the keys and images that are sent again here. A box keeps digests of
 //! what it has to compare, and no image.
 use crate::hash::{h, hk, pair_number, Framed, F, ID};
@@ -27,12 +30,12 @@ use crate::params::{
 use crate::ring::{freeze, image_row, ntt, pack, unpack, Poly};
 use crate::sets::{dealer, has, held, pieces, sets, Parties, Party};
 use crate::share::{add_piece, Share, Short};
-use crate::{keycheck, same, shake256, take, xor, Abort, Digest, Key, Show, CODE};
+use crate::{keycheck, same, shake256, take, xor, Abort, Digest, Job, Key, Show, CODE};
 use pico2hsm_pqc::{mldsa, mlkem};
 use zeroize::{Zeroize, Zeroizing};
 
 const DSA: mldsa::Set = mldsa::Set::MlDsa87;
-const MLKEM: mlkem::Set = mlkem::Set::MlKem1024;
+pub(crate) const MLKEM: mlkem::Set = mlkem::Set::MlKem1024;
 
 fn identity_seed(seed: &Key) -> Zeroizing<Key> {
     hk(b"identity").part(seed).secret()
@@ -70,7 +73,7 @@ fn filled(pk: &[u8]) -> bool {
     ends <= 96
 }
 /// The checks on an encapsulation key: those of FIPS 203, and that no block of 32 coefficients is zero.
-fn kem_valid(ek: &[u8]) -> bool {
+pub(crate) fn kem_valid(ek: &[u8]) -> bool {
     ek[..KEM - 32].chunks(48).all(|b| b.iter().any(|&x| x != 0))
         && mlkem::check_public_key(MLKEM, ek).is_ok()
 }
@@ -232,7 +235,7 @@ pub async fn keygen(
         t: row.t,
         n,
         party: me,
-        signers: None,
+        job: Job::Make,
         code,
     };
     if !link.ask(Want::Approval(show)).await {
@@ -359,16 +362,10 @@ pub async fn keygen(
         .part(&fourth)
         .part(&public)
         .public();
-    for s in sets(n, row.t).filter(|&s| has(s, me)) {
-        link.breathe().await;
-        let (x, _) = take::<Short>(space);
-        let fine = share.scaled(s, x).map(|()| keycheck::passes(row, x));
-        x.as_flattened_mut().zeroize();
-        if !fine? {
-            return Err(Abort::KeyCheck);
-        }
-    }
+    short(link, row, &share, space).await?;
     certify(link, &run, &fourth, &root, &share, space).await?;
+    // From here on the keys of the pairs follow from the pieces, so that a new box can have them too.
+    share.pairs_from_pieces();
     if !store(link, &share).await {
         return Err(Abort::Refused);
     }
@@ -394,7 +391,25 @@ pub async fn keygen(
     }
 }
 
-async fn store(link: &Link, share: &Share) -> bool {
+/// The key check of the share for each signer set that holds its party.
+pub(crate) async fn short(
+    link: &Link,
+    row: &Row,
+    share: &Share,
+    space: &mut [u64],
+) -> Result<(), Abort> {
+    for s in sets(row.n, row.t).filter(|&s| has(s, share.i)) {
+        link.breathe().await;
+        let (x, _) = take::<Short>(space);
+        let fine = share.scaled(s, x).map(|()| keycheck::passes(row, x));
+        x.as_flattened_mut().zeroize();
+        if !fine? {
+            return Err(Abort::KeyCheck);
+        }
+    }
+    Ok(())
+}
+pub(crate) async fn store(link: &Link, share: &Share) -> bool {
     link.record(share);
     link.ask(Want::Record).await
 }
@@ -598,7 +613,7 @@ async fn third(
 }
 /// The piece of c in the space, and the transforms of its first part.
 #[inline(never)]
-fn piece<'a>(
+pub(crate) fn piece<'a>(
     seed: &Key,
     share: &Share,
     c: Parties,
@@ -616,14 +631,20 @@ fn piece<'a>(
     }
     Ok((e, hat))
 }
-fn wipe_piece(space: &mut [u64]) {
+pub(crate) fn wipe_piece(space: &mut [u64]) {
     let (e, space) = take::<Short>(space);
     e.as_flattened_mut().zeroize();
     take::<[Poly; L]>(space).0.as_flattened_mut().zeroize();
 }
 /// Row r of the image of a piece, packed.
 #[inline(never)]
-fn image_of(share: &Share, r: usize, hat: &[Poly; L], e: &Short, out: &mut [u8; IMAGE / K]) {
+pub(crate) fn image_of(
+    share: &Share,
+    r: usize,
+    hat: &[Poly; L],
+    e: &Short,
+    out: &mut [u8; IMAGE / K],
+) {
     let (mut two, mut w) = (Zeroizing::new([0; 256]), [0; 256]);
     // A piece in the form of a share has its second part times 4.
     two.iter_mut()
@@ -731,7 +752,7 @@ async fn private(
     Ok(())
 }
 /// Where a share keeps the seed of a piece that it holds.
-fn place_of(share: &mut Share, c: Parties) -> &mut Key {
+pub(crate) fn place_of(share: &mut Share, c: Parties) -> &mut Key {
     let at = held(share.t, share.n, share.i)
         .take_while(|&x| x != c)
         .count();
@@ -858,7 +879,7 @@ async fn images(
 }
 /// Adds a packed row to a row of the key, and says whether its values are below q.
 #[inline(never)]
-fn add_row(b: &[u8; IMAGE / K], key: &mut Poly) -> bool {
+pub(crate) fn add_row(b: &[u8; IMAGE / K], key: &mut Poly) -> bool {
     let mut w = [0; 256];
     unpack(b, 23, &mut w);
     for (k, w) in key.iter_mut().zip(&w) {
@@ -868,7 +889,7 @@ fn add_row(b: &[u8; IMAGE / K], key: &mut Poly) -> bool {
 }
 /// Sets the hashes of the public key and of t0 from the key t.
 #[inline(never)]
-fn publish(share: &mut Share, key: &mut [Poly; K]) {
+pub(crate) fn publish(share: &mut Share, key: &mut [Poly; K]) {
     let mut all = Xof::shake256();
     all.absorb(&share.rho);
     let mut b = [0; 416];

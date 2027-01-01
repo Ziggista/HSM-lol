@@ -17,6 +17,7 @@ pub trait Person: Send + 'static {
 }
 
 type Reply = Result<(Status, Vec<u8>), String>;
+type Random = Box<dyn FnMut(&mut [u8])>;
 pub struct Local {
     to: Sender<Vec<u8>>,
     from: Receiver<Reply>,
@@ -35,24 +36,34 @@ impl Talk for Local {
 impl Local {
     /// Starts a signing session of the share.
     pub fn sign(share: &Share, person: impl Person) -> Self {
-        Self::start(Some(share.clone()), person)
+        let share = share.clone();
+        Self::start(person, |slot, random| slot.sign(share, random))
     }
     /// Starts the making of a key.
     pub fn keygen(person: impl Person) -> Self {
-        Self::start(None, person)
+        Self::start(person, |slot, random| slot.keygen(random))
     }
-    fn start(share: Option<Share>, person: impl Person) -> Self {
+    /// Starts to help a new box with the share.
+    pub fn help(share: &Share, person: impl Person) -> Self {
+        let share = share.clone();
+        Self::start(person, |slot, _| slot.help(share))
+    }
+    /// Starts to take the place of a lost box.
+    pub fn restore(person: impl Person) -> Self {
+        Self::start(person, |slot, random| slot.restore(random))
+    }
+    fn start(
+        person: impl Person,
+        session: impl FnOnce(&'static Slot, Random) + Send + 'static,
+    ) -> Self {
         let ((to, input), (output, from)) = (channel::<Vec<u8>>(), channel());
         std::thread::spawn(move || {
             let person = Rc::new(RefCell::new(person));
             let source = Rc::clone(&person);
-            let random = move |out: &mut [u8]| source.borrow_mut().random(out);
+            let random: Random = Box::new(move |out: &mut [u8]| source.borrow_mut().random(out));
             // A slot is for good, as on the chip. A test run ends before these matter.
             let slot: &'static Slot = Box::leak(Box::default());
-            match share {
-                Some(share) => slot.sign(share, random),
-                None => slot.keygen(random),
-            }
+            session(slot, random);
             let mut out = [0; CHUNK];
             while let Ok(piece) = input.recv() {
                 let end = slot.exchange(&piece, &mut out, |ask| match ask {

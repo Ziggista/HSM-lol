@@ -18,10 +18,12 @@ Build the computer's part once with `cargo build --release` in `threshold/pc`. T
 | --- | --- | --- |
 | Make the key | `mofn-ca.py make --need 3 --name "Lab root" --out root.mofn` with all 5 boxes plugged in | PIN. Compare the code on all screens and the computer, then `APPROVE` on each |
 | Root certificate | `mofn-ca.py root root.mofn --cn "Lab Root" --out root.pem` with any 3 | PIN. Compare the code, then `APPROVE` on those 3 |
+| Replace a lost box | `mofn-ca.py replace root.mofn` with the new box and any 3 of the old ones | PIN. Compare the code on the **new box's screen** with the other three, then `APPROVE` on all 4 |
 | Sign a request | `mofn-ca.py issue root.mofn --ca root.pem --csr leaf.csr --out leaf.pem` | The same |
 
 - **Keep copies of the `.mofn` file.** It holds no secret, but the boxes can't sign without it.
-- **A box's part has no backup.** With 3 of 5, two boxes may break or be lost. If a third one goes, the key is gone.
+- **Replace a broken box soon.** With 3 of 5, any 3 boxes can give a new one the missing part, and the key and its certificates stay. With fewer than 3 left, the key is gone. A key that takes all its boxes, such as 5 of 5, can't replace any.
+- **A replaced box still works.** If it was stolen, and not only broken, make a new key.
 - **Sometimes it asks for the presses again.** That is part of the method: about 1 key in 100, and 1 signature in 40 at 3 of 5.
 - All the boxes of a step have to be plugged into one computer at the same time.
 
@@ -33,12 +35,19 @@ Sizes: 2 to 5 boxes, and 2 or more of them sign. A box has room for parts of 8 k
 | --- | --- |
 | The computer is hacked | It can't sign without the presses. It can show you a false name for what you sign, so compare the boxes' code with one worked out on a second computer: `--save-signed FILE`, then `mofn-ca.py code FILE` there |
 | The computer puts its own box into a new key | The codes on the screens differ from box to box, or from the code of the boxes you meant. So compare before you press |
+| The computer offers its own box as the replacement | The code on the helpers' screens differs from the new box's own. Press only when they are the same: **one box too many gets a real part of the key** |
 | A message is changed on the way | The step ends, and nothing that helps a forger leaves the box |
 | Fewer boxes than needed are stolen | They can't sign |
 | A box is unplugged or restarts in the middle | It forgets the session. Nothing of a session is ever stored |
 | One box cheats | It can stop a signature. The others don't learn which box it was |
 
-Not covered: changing which boxes hold a key, splitting a key that exists already, and replacing a lost box. Each needs a new key.
+Not covered: changing how many boxes hold a key, splitting a key that exists already, and shutting out a stolen box. Each needs a new key.
+
+## How a box is replaced
+
+Any 3 boxes of a 3 of 5 key hold all its pieces between them, so nothing extra is stored for this. The new box makes an ML-KEM-1024 key for this one use. Each helper locks its pieces to that key, and the new box checks every piece against the public data of the key before it stores them.
+
+**This departs from the method as published.** Each two boxes also share a secret that hides their messages. Rime has two kinds of key: in the one used here those secrets are random and would be lost with the box, and only the other kind has a repair. So here the boxes work them out from the pieces, with the formula of that other kind. The paper's proof covers it there, and **nobody has proved it for this combination**. Keys that take all their boxes are not changed.
 
 ## How it fits
 
@@ -61,18 +70,19 @@ The emulator counts instructions and not time, so the seconds are a guess until 
 
 | | |
 | --- | --- |
-| `src/` | One box's side, without the firmware around it. `sign.rs` and `keygen.rs` begin with what goes over the wire |
+| `src/` | One box's side, without the firmware around it. `sign.rs`, `keygen.rs` and `repair.rs` begin with what goes over the wire |
 | `tables/` | Numbers for each size, made by `cargo run --release --bin tables -- ../tables` in `pc/` |
 | `pc/host/` | The computer's side, and the tests |
 | `pc/vendor/` | Rime's own library and what it needs, unchanged but for left-out tests |
 | `board/` | Runs one box's part on an emulated Cortex-M7 and measures it: `board/run.sh "3 5"` |
-| [`firmware/.../threshold.rs`](../firmware/src/protocol/sc_hsm/commands/threshold.rs) | The commands: `80 54 70` to `80 54 74` |
+| [`firmware/.../threshold.rs`](../firmware/src/protocol/sc_hsm/commands/threshold.rs) | The commands: `80 54 70` to `80 54 76` |
 
 ## How it is tested
 
-- **Against the original, byte for byte.** For all ten sizes, every message of every box equals the one of Rime's library for the same random bytes, in key making and signing.
+- **Against the original, byte for byte.** For all ten sizes, every message of every box equals the one of Rime's library for the same random bytes, in key making and in signing with the same secrets.
+- **A replaced box.** What a helper sends equals the library's, byte for byte. For all sizes that allow it, the new box gets the lost one's pieces and signs.
 - **With something changed.** One bit is changed at hundreds of places in what the computer sends. No such change gave a signature or a usable key. Also tried: a person who says no, a step left out or repeated, another box, and a full store.
-- **Whole boxes.** `stm32h7/tests/test_threshold.py` runs five emulated ball boards with the full firmware and `mofn-ca.py`. The certificates are checked with the `cryptography` package, which knows nothing of M-of-N.
+- **Whole boxes.** `stm32h7/tests/test_threshold.py` runs five emulated ball boards with the full firmware and `mofn-ca.py`, then replaces one of them by a sixth. The certificates are checked with the `cryptography` package, which knows nothing of M-of-N.
 
 ```sh
 (cd threshold/pc && cargo test --release)

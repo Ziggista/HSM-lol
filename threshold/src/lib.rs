@@ -20,6 +20,7 @@ mod keygen;
 mod link;
 #[doc(hidden)]
 pub mod params;
+mod repair;
 mod ring;
 #[doc(hidden)]
 pub mod sets;
@@ -33,6 +34,8 @@ mod steer;
 use keygen::keygen;
 pub use link::CHUNK;
 pub use params::{Row, ROWS};
+pub use repair::repair_code;
+use repair::{help, restore};
 pub use sets::{Parties, Party};
 pub use share::{Share, SHARE};
 use sign::sign;
@@ -61,6 +64,17 @@ pub enum Abort {
     KeyCheck,
 }
 
+/// What a person is asked to approve.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Job {
+    /// A new key.
+    Make,
+    /// A signature by these parties.
+    Sign(Parties),
+    /// A new box in the place of this party, which is lost. At the new box itself this is its own number.
+    Replace(Party),
+}
+
 /// What a person approves, for a screen.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Show {
@@ -68,8 +82,8 @@ pub struct Show {
     pub t: u16,
     pub n: u16,
     pub party: Party,
-    /// Who signs the message with this code, or None for a new key with this code. All boxes and the PC show one code.
-    pub signers: Option<Parties>,
+    pub job: Job,
+    /// The code of the key, the message or the new box. All boxes that take part and the PC show the same.
     pub code: [u8; CODE],
 }
 

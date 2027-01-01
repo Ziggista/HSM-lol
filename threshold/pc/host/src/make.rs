@@ -115,16 +115,23 @@ impl Made {
     pub fn group(&self) -> Result<rime::Group, String> {
         rime(rime::check_confirmed(&self.description, &self.confirmed))
     }
+    /// The threshold and the number of boxes.
+    pub fn size(&self) -> (u16, u16) {
+        (self.description[2].into(), self.description[3].into())
+    }
+    /// The last view of the making of the key, and the public data.
+    pub fn record(&self) -> (&[u8], &[u8]) {
+        let (t, n) = self.size();
+        // The confirmed data begin with a head of 11 bytes and a length, then the description with its length.
+        let (view, data) = self.confirmed[15 + 4 + self.description.len()..].split_at(64);
+        let ids = 32 * usize::from(n) * (usize::from(n) + 1);
+        (view, &data[..96 + ids + IMAGE * sets::pieces(t, n).count()])
+    }
     /// The public key and t0, which each box takes in a session.
     pub fn public(&self) -> Vec<u8> {
-        let (t, n) = (
-            u16::from(self.description[2]),
-            u16::from(self.description[3]),
-        );
-        // The confirmed data begin with a head of 11 bytes and a length, then the description with its length and a view.
-        let at = 15 + 4 + self.description.len() + 64;
-        let images = at + 96 + 32 * usize::from(n) * (usize::from(n) + 1);
-        let end = images + IMAGE * sets::pieces(t, n).count();
-        public::key_and_t0(&self.confirmed[at..at + 32], &self.confirmed[images..end])
+        let (t, n) = self.size();
+        let data = self.record().1;
+        let images = data.len() - IMAGE * sets::pieces(t, n).count();
+        public::key_and_t0(&data[..32], &data[images..])
     }
 }

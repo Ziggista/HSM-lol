@@ -8,6 +8,7 @@
   mofn-ca.py intermediate root.mofn --ca root.pem --csr issuing.csr --out issuing.pem
   mofn-ca.py issue root.mofn --ca root.pem --csr leaf.csr --days 90 --out leaf.pem
   mofn-ca.py crl   root.mofn --ca root.pem --revoke leaf.pem --out root.crl
+  mofn-ca.py replace root.mofn                                      (the new box and 3 of the old ones plugged in)
   mofn-ca.py forget root.mofn --serial E66141040396962A
 
 No box and no computer ever holds the key.  The certificates are ordinary
@@ -28,8 +29,14 @@ part of a certificate that is signed, which --save-signed writes to a file.
 About one try in forty at 3 of 5 needs the presses again.
 
 The .mofn file holds no secret, but without it the boxes can't sign: keep
-copies.  A box's part of the key can't be backed up.  If more boxes are lost
-than the key can spare, the key is gone.
+copies.  If fewer boxes are left than a signature takes, the key is gone.
+
+Replacing a lost box: as many of the others as a signature takes give a new
+box its part, and the key and its certificates stay.  The new box and those
+that help show a code.  Read it on the new box itself, and press APPROVE on
+the others only if they show the same: who tricks them gets a part of the key.
+**The lost box still works.**  If somebody may have it, make a new key instead.
+A key that takes all its boxes can't replace one.
 
 --serial NUMBER (again for each box) chooses boxes; without it, all that are
 plugged in take part, or the first that are enough.  Needs what mldsa-ca.py
@@ -53,7 +60,7 @@ _spec = importlib.util.spec_from_file_location("mldsa_ca", HERE / "mldsa-ca.py")
 ca = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(ca)
 
-MAKE, SIGN, EXCHANGE, LIST, DELETE = range(0x70, 0x75)
+MAKE, SIGN, EXCHANGE, LIST, DELETE, HELP, RESTORE = range(0x70, 0x77)
 SLOTS = 8
 ONCE_MORE = 3
 ENDED = {0x66F1: "another box or this computer sent something wrong, or chance was against it",
@@ -135,18 +142,21 @@ def listed(hsm, slot):
     return (*out[:4], out[4:])
 
 
+def room(hsm, name):
+    """An empty slot, or one with a key that was never finished."""
+    for slot in range(SLOTS):
+        if not (k := listed(hsm, slot)) or not k[3]:
+            return slot
+    raise SystemExit(f"{name} has no room for another M-of-N key")
+
+
 def make(boxes, need, name, path, say=print, tries=5):
     """A key on all these boxes, which `need` of them can use."""
     if not 2 <= need <= len(boxes) <= 5:
         raise SystemExit("a key has 2 to 5 boxes, and 2 or more of them sign")
     if os.path.exists(path):
         raise SystemExit(f"{path} exists")
-    slots = []
-    for number, hsm in enumerate(boxes, 1):
-        free = [s for s in range(SLOTS) if not (k := listed(hsm, s)) or not k[3]]
-        if not free:
-            raise SystemExit(f"box {number} has no room for another M-of-N key")
-        slots.append(free[0])
+    slots = [room(hsm, f"box {number}") for number, hsm in enumerate(boxes, 1)]
     for _ in range(tries):
         for hsm, slot in zip(boxes, slots):
             hsm.command(0x80, 0x54, MAKE, slot)
@@ -209,6 +219,40 @@ class Group:
         raise SystemExit(f"no signature after {self.tries} tries, which is as good as impossible by chance")
 
 
+def replace(key, boxes, lost=None, say=print):
+    """Give the one box without a part of the key the part of the lost box.
+    Returns its number."""
+    if key.need == key.count:
+        raise SystemExit("this key takes all its boxes, so nothing is left to replace one from: make a new key")
+    found, new = {}, []
+    for hsm in boxes:
+        if at := key.find(hsm):
+            found[at[0]] = (hsm, at[1])
+        else:
+            new.append(hsm)
+    if len(new) != 1:
+        raise SystemExit(f"plug in one box that has no part of this key yet: {len(new)} of these have none")
+    if len(found) < key.need:
+        raise SystemExit(f"{key.need} of the key's other boxes have to help, and {len(found)} of them are here")
+    missing = [i for i in range(1, key.count + 1) if i not in found]
+    if lost is None and len(missing) == 1:
+        lost = missing[0]
+    if lost not in missing:
+        raise SystemExit(f"name the lost box with --lost: one of {', '.join(map(str, missing)) or 'none, all are here'}")
+    helpers = sorted(found)[: key.need]
+    slot = room(new[0], "the new box")
+    new[0].command(0x80, 0x54, RESTORE, slot)
+    for i in helpers:
+        found[i][0].command(0x80, 0x54, HELP, found[i][1])
+    who = ",".join(map(str, helpers))
+    if not run(["repair", key.path, str(lost), str(len(helpers))], new + [found[i][0] for i in helpers],
+               lambda code: say(f"code: {code}\nIf the new box and boxes {who} show this code, press APPROVE on each")):
+        raise SystemExit("the program `mofn` failed")
+    if key.find(new[0]) != (lost, slot):
+        raise SystemExit("the new box doesn't show its part of the key")
+    return lost
+
+
 def connect(serials):
     """Logged in to these boxes, or to all that are plugged in."""
     names = [None] * len(serials) if serials else ca.readers()
@@ -250,6 +294,8 @@ def main():
     cmd("issue", ("--ca", must), ("--csr", must), days(90), *where, out, signed)
     cmd("crl", ("--ca", must), ("--revoke", {"action": "append", "default": [], "metavar": "CERT"}),
         ("--previous", {}), days(30), out, signed)
+    cmd("replace", ("--lost", {"type": int, "metavar": "NUMBER", "help": "the number of the lost box in this key, "
+                               "if more than one is missing"}))
     cmd("forget")
     a = ap.parse_args()
     read = lambda path: pathlib.Path(path).read_bytes()
@@ -270,6 +316,11 @@ def main():
     if a.cmd in ("intermediate", "issue"):
         more = ca.extras(a.crl_url, a.issuer_url, a.purpose, a.cmd == "intermediate")
     boxes = connect(a.serial)
+    if a.cmd == "replace":
+        number = replace(key, boxes, a.lost)
+        print(f"The new box is box {number} of {key.name}.  The lost one still works: if somebody may have it, "
+              "make a new key")
+        return
     if a.cmd == "forget":
         if len(boxes) != 1 or not (at := key.find(boxes[0])):
             raise SystemExit("name one box that has a part of this key")

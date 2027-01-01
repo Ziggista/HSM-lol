@@ -2,7 +2,7 @@
 use crate::hash::{h, F, PIECE, TAG};
 use crate::params::{Row, K, L, MOST_HELD, MOST_PARTIES};
 use crate::ring::Poly;
-use crate::sets::{held, Parties, Party};
+use crate::sets::{has, held, Parties, Party};
 use crate::simd::four;
 use crate::{Abort, Digest, Key};
 use core::hint::black_box;
@@ -29,7 +29,7 @@ pub struct Share {
     pub public: Digest,
     /// The party's own key of F.
     pub own: Key,
-    /// The key of F that it shares with each party, by number. Its own place is empty.
+    /// The key of F that it shares with each party, by number. Its own place is empty. See [Share::pairs_from_pieces].
     pub pairs: [Key; MOST_PARTIES],
     /// The seeds of the pieces that it holds, in the order of [crate::sets::held].
     pub pieces: [Key; MOST_HELD],
@@ -120,6 +120,25 @@ impl Share {
         Row::find(self.t, self.n)
             .filter(|_| self.i >= 1 && self.i <= self.n)
             .ok_or(Abort::Malformed)
+    }
+    /// Sets the key of each pair to a hash of the seeds of the pieces that both hold, as the suites of Rime with "keys
+    /// from seeds" do, so that a box in the place of a lost one gets the same keys. Any t - 1 other boxes miss one of
+    /// these seeds. If all boxes sign, no two share a piece, and the keys stay as they are.
+    pub fn pairs_from_pieces(&mut self) {
+        if self.t == self.n {
+            return;
+        }
+        for j in (1..=self.n).filter(|&j| j != self.i) {
+            let mut x = h(b"pair")
+                .part(&self.sid)
+                .word(1 << (self.i - 1) | 1 << (j - 1));
+            for (c, seed) in held(self.t, self.n, self.i).zip(&self.pieces) {
+                if !has(c, j) {
+                    x = x.part(seed);
+                }
+            }
+            self.pairs[usize::from(j) - 1] = *x.secret();
+        }
     }
     pub(crate) fn pair(&self, j: Party) -> &Key {
         &self.pairs[usize::from(j) - 1]

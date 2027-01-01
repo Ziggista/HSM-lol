@@ -1,7 +1,7 @@
 //! The place where a box keeps its one session between two commands.
 use crate::link::{Link, Want, CHUNK};
 use crate::share::{Share, SHARE};
-use crate::{keygen, sign, Abort, Show, SPACE};
+use crate::{help, keygen, restore, sign, Abort, Show, SPACE};
 use core::cell::{Cell, UnsafeCell};
 use core::future::Future;
 use core::mem::MaybeUninit;
@@ -68,6 +68,14 @@ impl Slot {
     /// Starts a signing session of the share, and ends the session before it.
     pub fn sign(&'static self, share: Share, random: impl FnMut(&mut [u8]) + 'static) {
         self.start(|space| sign(&self.link, random, share, space));
+    }
+    /// Starts to help a new box in the place of a lost one, and ends the session before it.
+    pub fn help(&'static self, share: Share) {
+        self.start(|_| help(&self.link, share));
+    }
+    /// Starts to take the place of a lost box, and ends the session before it.
+    pub fn restore(&'static self, random: impl FnMut(&mut [u8]) + 'static) {
+        self.start(|space| restore(&self.link, random, space));
     }
     fn start<F: Future<Output = Result<(), Abort>> + 'static>(
         &'static self,

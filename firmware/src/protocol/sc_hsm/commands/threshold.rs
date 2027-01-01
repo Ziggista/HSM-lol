@@ -1,4 +1,4 @@
-//! M-of-N keys: EXTRAS (INS 54) sub-commands `70`–`74`.
+//! M-of-N keys: EXTRAS (INS 54) sub-commands `70`–`76`.
 //!
 //! Several boxes make one ML-DSA-87 key together and sign together, and no box
 //! ever holds the key (`threshold/README.md`).  The PC carries the boxes'
@@ -12,10 +12,12 @@
 //!                -> status (0 ready for more, 1 more to fetch, 2 done) || bytes
 //! 73 slot        -> t || n || this box's number || in use || name of the key (64)
 //! 74 slot        delete this box's part of a key
+//! 75 slot        help a new box in the place of a lost one, with the key in the slot
+//! 76 slot        take the place of a lost box, into an empty slot
 //! ```
 //!
-//! All need the user PIN.  Making a key, each signature and deleting wait for
-//! a press of APPROVE, with the code on the screen that the PC shows too.
+//! All need the user PIN.  Making a key, each signature, deleting and both
+//! sides of a replacement wait for a press of APPROVE, with the code on the screen that the PC shows too.
 
 #[cfg(all(target_arch = "arm", not(feature = "stm32h7s3")))]
 compile_error!("threshold: only the ball board (stm32h7s3) has the memory and the screen");
@@ -26,7 +28,9 @@ use pico2hsm_core::apdu::{
     SW_MEMORY_FAILURE, SW_SECURITY_STATUS,
 };
 use pico2hsm_core::key::{AppletId, KeyId};
-use pico2hsm_threshold::{code_text, sets::members, Abort, Ask, Share, Show, Slot, CHUNK, SHARE};
+use pico2hsm_threshold::{
+    code_text, sets::members, Abort, Ask, Job, Share, Show, Slot, CHUNK, SHARE,
+};
 use rand_core::RngCore as _;
 
 use crate::domain::records::{threshold_share, THRESHOLD_SLOTS};
@@ -40,6 +44,8 @@ pub const P1_SIGN: u8 = 0x71;
 pub const P1_EXCHANGE: u8 = 0x72;
 pub const P1_LIST: u8 = 0x73;
 pub const P1_DELETE: u8 = 0x74;
+pub const P1_HELP: u8 = 0x75;
+pub const P1_RESTORE: u8 = 0x76;
 
 /// The session ended; the low digit says why (see [`sw_of`]).
 pub const SW_SESSION_ENDED: u16 = 0x66F0;
@@ -99,6 +105,18 @@ fn save(store: &mut dyn KeyStore, at: u8, share: &[u8; SHARE]) -> bool {
     o.private_key.extend_from_slice(share).is_ok() && store.save_key(&o).is_ok()
 }
 
+/// Whether another slot has a part of the same key: a box with two parts would
+/// count for two.
+#[inline(never)]
+fn elsewhere(store: &mut dyn KeyStore, at: u8, share: &[u8; SHARE]) -> bool {
+    let Ok(new) = Share::decode(share) else {
+        return true;
+    };
+    (0..THRESHOLD_SLOTS)
+        .filter(|&slot| slot != at)
+        .any(|slot| matches!(load(store, slot), Ok(Some(s)) if s.gid == new.gid))
+}
+
 /// What the screen says: the code, and what it is for.
 fn text(show: &Show) -> Lines {
     let code = code_text(&show.code);
@@ -119,12 +137,20 @@ fn text(show: &Show) -> Lines {
         Line::new(),
     ];
     let (t, n) = (show.t, show.n);
-    match show.signers {
-        None => {
+    match show.job {
+        Job::Make => {
             let _ = write!(lines[0], "NEW KEY {t} of {n}");
             let _ = write!(lines[3], "Box {}. Same?", show.party);
         }
-        Some(s) => {
+        Job::Replace(new) if new == show.party => {
+            let _ = write!(lines[0], "I AM NEW BOX {new}");
+            let _ = lines[3].push_str("Same on all?");
+        }
+        Job::Replace(lost) => {
+            let _ = write!(lines[0], "REPLACE BOX {lost}");
+            let _ = write!(lines[3], "I am {}. Same?", show.party);
+        }
+        Job::Sign(s) => {
             let _ = write!(lines[0], "SIGN {t} of {n}");
             let _ = lines[3].push_str("Boxes");
             for i in members(s) {
@@ -180,21 +206,29 @@ fn start(
     let at = cmd.p2;
     let share = load(store, at);
     match cmd.p1 {
-        P1_MAKE => {
+        P1_MAKE | P1_RESTORE => {
             end();
             // A key that not all boxes finished is no use to anyone.
             if share?.is_some_and(|s| s.confirmed) {
                 return Err(SW_CONDITIONS_NOT_SATISFIED);
             }
-            slot().keygen(random);
+            if cmd.p1 == P1_MAKE {
+                slot().keygen(random);
+            } else {
+                slot().restore(random);
+            }
         }
-        P1_SIGN => {
+        P1_SIGN | P1_HELP => {
             end();
             let share = share?.ok_or(SW_FILE_NOT_FOUND)?;
             if !share.confirmed {
                 return Err(SW_CONDITIONS_NOT_SATISFIED);
             }
-            slot().sign(share, random);
+            if cmd.p1 == P1_SIGN {
+                slot().sign(share, random);
+            } else {
+                slot().help(share);
+            }
         }
         P1_LIST => {
             let s = share?.ok_or(SW_FILE_NOT_FOUND)?;
@@ -247,7 +281,10 @@ pub(crate) fn exchange(
             no_press = !yes;
             yes
         }
-        Ask::Store(share) => save(store, state.threshold_slot, &share),
+        Ask::Store(share) => {
+            !elsewhere(store, state.threshold_slot, &share)
+                && save(store, state.threshold_slot, &share)
+        }
         Ask::Breathe => breathe(),
     });
     match end {
@@ -358,19 +395,40 @@ mod tests {
     }
 
     #[test]
+    fn a_box_gets_no_second_part_of_one_key() {
+        let mut store = BlobStore::new();
+        let mut b = [7; SHARE];
+        b[..5].copy_from_slice(&[1, 2, 3, 1, 1]);
+        assert!(save(&mut store, 3, &b));
+        // Part 2 of the same key, and its own slot.
+        b[3] = 2;
+        assert!(elsewhere(&mut store, 0, &b));
+        assert!(!elsewhere(&mut store, 3, &b));
+        // The name of the key starts after the head and the seed.
+        b[5 + 32] ^= 1;
+        assert!(!elsewhere(&mut store, 0, &b));
+    }
+
+    #[test]
     fn the_screen_says_who_signs_and_what() {
         let code = *b"fifteen letters";
         let mut show = Show {
             t: 5,
             n: 5,
             party: 2,
-            signers: Some(0b11111),
+            job: Job::Sign(0b11111),
             code,
         };
         let l = text(&show);
         assert_eq!((&l[0][..], &l[3][..]), ("SIGN 5 of 5", "Boxes 1 2 3 4 5"));
         assert_eq!((l[1].len(), l[2].len()), (14, 14));
-        show.signers = None;
+        show.job = Job::Make;
         assert_eq!(&text(&show)[3][..], "Box 2. Same?");
+        show.job = Job::Replace(4);
+        let l = text(&show);
+        assert_eq!((&l[0][..], &l[3][..]), ("REPLACE BOX 4", "I am 2. Same?"));
+        show.job = Job::Replace(2);
+        let l = text(&show);
+        assert_eq!((&l[0][..], &l[3][..]), ("I AM NEW BOX 2", "Same on all?"));
     }
 }
