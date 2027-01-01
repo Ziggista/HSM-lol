@@ -147,7 +147,7 @@ The chip keeps recently used code in a 32 KB cache, so this cost comes only when
 | What it checks | An image that fits inside the chip. Ours doesn't, so a second loader would be needed anyway | The whole firmware |
 | Can't be replaced | Always, it is in ROM | Once the chip is closed: every start goes through ST's ROM to our loader, whose flash is write-protected |
 
-[ST's guide][an6045] gives the first four facts. **So family 6 is as strong as family 5a here, not stronger.** Using ST's check as well would need a second flash or a chip with two fast ports.
+[ST's guide][an6045] gives the first four facts. **So family 6 is as strong as family 5a here, not stronger.** Using ST's check as well would need a second flash or a chip with two fast ports, as on the [ball version](ball/README.md).
 
 ### Order of events
 

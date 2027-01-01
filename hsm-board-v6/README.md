@@ -4,6 +4,8 @@
 
 This is ["Large" rev C](../hsm-board-v5c/README.md) with a faster main chip (STM32H7S3V8T6, 600 MHz) and 8 MB of outside working memory. It follows the [family 6 architecture](architecture.md).
 
+**There is also a [ball version](ball/README.md)** with the same chip in a 225-ball package. It has faster and larger outside memory, and costs about A$8 to A$14 more a box.
+
 ![Front of the main board, without parts](renders/front.jpg)
 
 [Back of the board](renders/back.jpg), [circuit](schematic.pdf). The pictures show the bare board.
@@ -68,9 +70,10 @@ Every pin function was compared by script with ST's own pin data, and the suppli
 | The data sheet gives this chip the full public-key unit | The front page says signature checking only. The features table and section 3.34 say full | Nothing changes. Test key making and signing early on a real chip |
 | About 40 mA for the outside memory | 14 mA at most for the chip itself | The allowance is ample |
 
-Two rules the architecture doesn't mention:
+Three rules the architecture doesn't mention:
 
 - **The memory's reset command is only allowed at power-up.** Its reset ball is therefore joined to the main chip's reset, so both always restart together.
+- **The firmware should not leave the chip's automatic pin tuning on.** ST's errata (ES0596, 2.2.15) says to write fixed values instead. Users saw the fast port fail past about 55 °C without this. Their boards ran it at 200 MHz and 1.8 V, so this one is less exposed.
 - The high-speed low-voltage option (HSLV) must never be switched on here. It can destroy the chip above 2.7 V. This matches the architecture.
 
 ## What changed from rev C
