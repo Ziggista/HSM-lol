@@ -18,6 +18,9 @@ applet-openpgp-curve25519 = ["pico2hsm-firmware/applet-openpgp-curve25519"]
 serial-cli = ["pico2hsm-firmware/serial-cli"]
 approved-mode = ["pico2hsm-firmware/approved-mode"]
 deprecated-algorithms = ["pico2hsm-firmware/deprecated-algorithms"]
+# The one build for boards in use under the FIPS 140-3 rules:
+# `--no-default-features --features approved-release` (docs/APPROVED_MODE.md).
+approved-release = ["approved-mode", "rsa", "serial-cli"]
 # For the bench: runs on a chip that is not locked, with a key everyone
 # can work out.
 dev = ["pico2hsm-firmware/insecure-dev-keystore"]

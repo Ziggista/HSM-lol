@@ -72,17 +72,6 @@ fn find_tlv(data: &[u8], tag: u8) -> Option<&[u8]> {
     None
 }
 
-/// Compute PBKDF2-HMAC-SHA256 of `pin` with the given salt, writing into `out[..32]`.
-///
-/// Uses `PinState::hash_pin` so the hash format is identical to what VERIFY uses.
-/// Salt composition: device_id (fallback [0;16]) || "pin" || extra_salt.
-fn hash_pin_pbkdf2(pin: &[u8], salt: &[u8; 16]) -> [u8; 32] {
-    use crate::security::pin::PinState;
-    // Use a fixed device_id fallback for INITIALIZE-time hashing.
-    // The salt already contains per-device randomness via `salt`.
-    PinState::hash_pin(pin, b"pico2hsm-device", salt)
-}
-
 /// Compute PBKDF2-HMAC-SHA256 of `puk` with the given salt.
 fn hash_puk_pbkdf2(puk: &[u8], salt: &[u8; 16]) -> [u8; 32] {
     use crate::security::pin::PinState;
@@ -193,12 +182,19 @@ pub fn handle(
         Ok(s) => s,
         Err(sw) => return ApduResponse::err(sw),
     };
+    // The chip takes the new PINs before flash does, so their salts have to
+    // be the ones that flash already holds: after a cut they are all there is.
+    let (so_salt, user_salt) = match &secret {
+        Some(_) if state.chip_bound() => (state.so_pin_salt, state.user_pin_salt),
+        _ => (vault::new_salt(), vault::new_salt()),
+    };
     if let Some(s) = &secret {
-        if let Err(sw) = vault::seal(Gate::SecurityOfficer, init_code, SO_PIN_TRIES, s) {
+        let so = vault::seal(Gate::SecurityOfficer, init_code, &so_salt, SO_PIN_TRIES, s);
+        if let Err(sw) = so {
             return ApduResponse::err(sw);
         }
         let user = match user_pin {
-            Some(up) => vault::seal(Gate::User, up, retry_counter, s),
+            Some(up) => vault::seal(Gate::User, up, &user_salt, retry_counter, s),
             None => vault::erase(Gate::User),
         };
         if let Err(sw) = user {
@@ -207,12 +203,11 @@ pub fn handle(
     }
 
     // The new SO-PIN, so the wipe can write it with SC-HSM's new epoch.
-    let so_salt = vault::new_salt(secret.is_some());
     let so = crate::storage::SoPin {
         salt: so_salt,
         hash: match &secret {
             Some(s) => vault::check_value(s, Gate::SecurityOfficer, &so_salt),
-            None => hash_pin_pbkdf2(init_code, &so_salt),
+            None => vault::hash_without_chip(init_code, &so_salt),
         },
     };
 
@@ -251,9 +246,7 @@ pub fn handle(
         None => store,
     };
 
-    // Generate fresh random salts for the other credentials.
-    let user_salt = vault::new_salt(secret.is_some());
-    let puk_salt_bytes = vault::new_salt(false);
+    let puk_salt_bytes = vault::new_salt();
 
     // Store SO-PIN (init code) hash using PBKDF2.
     state.so_pin_salt = so.salt;
@@ -261,11 +254,12 @@ pub fn handle(
 
     // Store User PIN hash if provided, using PBKDF2.
     // Without one, the previous owner's PIN must not survive re-INITIALIZE.
+    // The salt is stored even so: a user PIN set later needs it.
+    state.user_pin_salt = user_salt;
     if let Some(up) = user_pin {
-        state.user_pin_salt = user_salt;
         state.user_pin_hash = Some(match &secret {
             Some(s) => vault::check_value(s, Gate::User, &user_salt),
-            None => hash_pin_pbkdf2(up, &user_salt),
+            None => vault::hash_without_chip(up, &user_salt),
         });
     } else {
         state.user_pin_hash = None;

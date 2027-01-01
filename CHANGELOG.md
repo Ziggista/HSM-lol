@@ -45,6 +45,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   A wipe works with the backup lock on: it destroys the key that the locked
   chips' contents need, and erases them once the lock goes off.
 - `HL` also says whether the backup lock is on.
+- `tools/python/first_load.py` puts the loader and the first firmware onto a new
+  ball board over its serial port, without a probe.
 - **Health records on the ball board's three memory chips**
   (`docs/STORAGE_HEALTH.md`): wear of every sector, faults, and a map of what
   lies where, with history, all of it on each chip. The names follow the OCP
@@ -52,8 +54,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   shows health, map and history, plans an install and says when to replace a
   chip; `HL` shows a summary. EXTRAS `6D` reads the records without a PIN.
   Advice only, and never run on real chips.
-- `tools/python/first_load.py` puts the loader and the first firmware onto a new
-  ball board over its serial port, without a probe.
 - **Two-letter commands on a serial port** (feature `serial-cli`,
   `docs/SERIAL_CLI.md`): a whole certificate authority from a terminal, with
   sub CAs, revocation lists, backups, a log and storage repair. PINs, paper
@@ -65,6 +65,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of the **build marker**: four bytes in the signed image header, from a private
   file (`HSM_MARKER_FILE`, `docs/STM32U5.md`). An STM32U5 loader built before this
   refuses images with a marker.
+- **NIST gaps closed on the family 6 ball board** (`docs/APPROVED_MODE.md`,
+  `docs/STM32H7.md`). None of it has run on a real board:
+  - AES-GCM with a nonce from the board (SYMMETRIC CIPHER P1 `03`). The
+    approved-mode build refuses GCM encryption with a nonce from the computer,
+    and key shares in clear.
+  - `approved-release`, a build for a closed chip without M-of-N, PIV and OpenPGP.
+  - The loader checks itself (`image.py loader` adds the value, 7 blinks if it
+    is wrong), the hardware AES answers a known question before it gets the
+    hidden key, and the noise source's settings are read back.
+  - Drafts of a security policy (`docs/SECURITY_POLICY_BALL.md`) and of the rules
+    for dev, test and production boards (`docs/NIST_POLICIES.md`).
 
 ### Changed
 
@@ -95,6 +106,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - PIV and OpenPGP sit behind one interface (`protocol/applets.rs`).
 - The version 5 firmware builds without `rsa`; a locked-chip build now names
   its modules (`--no-default-features --features all-modules`).
+- The random generator gets a new seed after 16 KB as well as after 1,000 requests.
+- CI checks the parts list of every board and tool for known holes, not only the
+  first one. `p521`, `curve25519-dalek`, `snow` and `ecdsa` are updated.
 
 ### Fixed
 
@@ -107,6 +121,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `tools/sign-firmware.py` handles an ELF whose segments leave an address gap
   but no room for it in the file.
+- **P-521 signatures of the ball board were wrong**: no other program accepted
+  them. Its build had `ecdsa` 0.17.1, which cuts a P-521 hash differently from
+  0.17.0, while the PC tests still ran 0.17.0. All builds now have 0.17.1 and the
+  code for it, and both emulated boards sign with P-521 for a check by OpenSSL.
+- **PINs kept with the SE052F had the same salt in every box.** Each box now
+  makes its own, for boards 5a and 6. Boxes set up with an earlier build have to
+  be set up again; none exist.
+- The ball board's crash handler wrote the crash message to the debug log. It
+  writes only the line number now.
 
 ## [2.3.0] - 2026-11-05
 

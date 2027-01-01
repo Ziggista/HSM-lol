@@ -243,7 +243,7 @@ impl VouchedStore {
             self.inner
                 .attach_rsa_pool(super::rsa_pool::PoolRegion::open(area(RSA_STOCK)));
         } else if let SoPinHome::Binding(Some(so)) = self.inner.so_pin_home() {
-            if crate::secure_chip::vault::is_bound(&so.salt) {
+            if crate::secure_chip::vault::is_bound(&so.hash) {
                 if let Some(a) = self.inner.counter_log() {
                     a.so_in_ram = Some(None);
                 }

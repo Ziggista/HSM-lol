@@ -10,6 +10,7 @@ const SMK: [u8; 32] = [0x5A; 32];
 
 /// Keeps every object as the encrypted blob the real keystore would write,
 /// so policies go through the on-flash format on every save and load.
+#[derive(Clone)]
 pub(crate) struct BlobStore {
     pub blobs: heapless::Vec<
         (

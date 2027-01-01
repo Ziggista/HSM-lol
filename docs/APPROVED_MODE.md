@@ -7,7 +7,7 @@ This page says what follows the standards and what doesn't.
 
 | What | How | Where |
 |---|---|---|
-| Random numbers | HMAC_DRBG with SHA-256 (SP 800-90A), seeded from the chip's TRNG, reseeded every 1,000 requests | `crypto/drbg.rs`, `rng.rs` |
+| Random numbers | HMAC_DRBG with SHA-256 (SP 800-90A), seeded from the chip's TRNG, reseeded after 1,000 requests or 16 KB, whichever is first | `crypto/drbg.rs`, `rng.rs` |
 | Noise source checks | Start-up test, repetition count and adaptive proportion (SP 800-90B 4.4); any failure resets the chip | `crypto/drbg.rs` |
 | Known-answer tests | SHA-2, HMAC, HKDF, PBKDF2, AES-GCM, AES-CBC, CMAC, AES-KWP and the DRBG before the key store opens; ECDSA, ECDH, ML-DSA-65 and -87, ML-KEM-768 and -1024 before the first command; RSA before its first use | `crypto/selftest.rs` |
 | New key pairs | ECDSA and ML-DSA sign and verify once; ML-KEM makes and opens one secret; RSA does one checked private operation | `crypto/asymmetric.rs`, `rsa_pool.rs`, `pqc.rs` |
@@ -87,17 +87,19 @@ Refuses more than the default build. It can't be combined with
 | Left out or refused | Instead |
 |---|---|
 | RSA decryption, because the card can't tell PKCS#1 v1.5 from OAEP | ECDH |
-| DKEK shares in clear, out or in (`80 54 62`, `80 54 63 00`) | Shares sealed for each holder and for the restoring board |
+| DKEK shares in clear, out or in (`80 54 62`, `80 54 63 00`, and KEY DOMAIN with a 32-byte share, `6985`) | Shares sealed for each holder and for the restoring board |
+| AES-GCM encryption with a nonce from the computer (`6D00`) | P1 `03`: the board makes the nonce |
 
 The ChaCha20-Poly1305 functions in the source are called by no command.
 
 Still not approved in this mode:
 
-- SmartCard-HSM XOR shares (KEY DOMAIN) enter the device unencrypted.
 - The ML-DSA and ML-KEM code (mldsa-native and mlkem-native, portable C) passes
   NIST's vectors, but no lab has tested it in this firmware.
 - For a PSS block padded by the host, the device can't see which hash was used.
-- The TRNG has no SP 800-90B entropy assessment. Its raw samples can't be read
+- The firmware has no SP 800-90B entropy assessment of its own. ST has one for
+  the STM32H7S3 (certificate E255); the ball board sets the block as it says and
+  reads the settings back. The TRNG's raw samples can't be read
   continuously, so the health tests in `drbg.rs` see the output after the
   block's own decorrelation. They catch a stuck or strongly biased source, not
   a slow loss of entropy.
@@ -105,6 +107,31 @@ Still not approved in this mode:
   no estimate of what they were worth; this version doesn't. On boards with a
   secure chip, 32 bytes from its generator are mixed in at each start, and no
   entropy is claimed for them ([SECURE_CHIP.md](SECURE_CHIP.md)).
+
+### How keys are made from other keys
+
+Two methods go by the name HKDF here, and NIST covers both halves:
+
+| Step | NIST text |
+|---|---|
+| Extract: HMAC(salt, secret) | SP 800-133 rev 2, section 6.3, key extraction from key material |
+| Expand | SP 800-108 rev 1, feedback mode, counter of 8 bits, empty first block |
+
+A lab has to agree with this reading.
+
+### On the ball board: `approved-release`
+
+`cargo build --release -p hsm-h7 --no-default-features --features approved-release`
+in `stm32h7` is this mode for a closed chip. It leaves out more, and the
+compiler refuses to put it back:
+
+| Left out | Why |
+|---|---|
+| M-of-N signing | Not a NIST method |
+| PIV and OpenPGP cards | They start with PINs that everyone knows, and their PIN counts aren't held by the SE052F. The PIV management key also lies in clear in the key store |
+| The bench's key store | Its key can be worked out by anyone |
+
+So Windows logon, GnuPG and M-of-N need the ordinary build.
 
 ## The APPROVE button (`approve-button`, part of `rp2354a_raid`)
 

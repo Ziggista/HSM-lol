@@ -1018,7 +1018,7 @@ Performs symmetric encryption or decryption. Key must be selected by a preceding
 |---|---|
 | CLA | `0x00` |
 | INS | `0x78` |
-| P1 | `0x01` encrypt; `0x02` decrypt |
+| P1 | `0x01` encrypt; `0x02` decrypt; `0x03` encrypt with a nonce from the board (AES-GCM only) |
 | P2 | Mode (see table) |
 | Data | Mode-specific input (see below) |
 
@@ -1033,6 +1033,10 @@ Performs symmetric encryption or decryption. Key must be selected by a preceding
 
 **Constraints:**
 - AES-CTR: AES-256 only (32-byte key). Payload max 4080 bytes.
+- AES-GCM with P1 `03`: send `[aad_len: 2 BE][aad][plaintext]`, get
+  `[nonce: 12 bytes][ct][tag: 16]`. The answer, with the aad length and aad put
+  after its nonce, is what P1 `02` opens. The approved-mode build refuses P1
+  `01` with GCM (`6D00`), because NIST accepts only a nonce made in the module.
 - AES-GCM decrypt: payload must include the 16-byte authentication tag appended to ciphertext.
 - AES-CBC: data must be one or more whole blocks (`6700` otherwise). Since
   2026-10 there is no PKCS#7 padding: encrypt added and decrypt stripped it,
