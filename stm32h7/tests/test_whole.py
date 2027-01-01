@@ -13,13 +13,14 @@ import functools
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
 
 import pytest
 
-from board import BUILD, IMAGE_AT, KEY
+from board import BUILD, FOR_USB, IMAGE_AT, KEY, STACK
 from whole import CLOSED, Board
 
 if not os.path.exists(KEY + ".seed"):
@@ -305,6 +306,57 @@ def test_set_up_from_the_serial_port_and_the_keys(new, three):
     assert "64 MB flash    holds a full copy" in hl and "Backup lock    off" in hl and "answers" in hl
     set_up(b)
     assert SO.encode() not in b.said and USER.encode() not in b.said
+
+
+def test_an_mldsa_87_key_from_the_serial_port(new, three):
+    """The command line's own stack under that of the largest key."""
+    b = up(new(three))
+    set_up(b)
+    b.typed += b"LI USER\r"
+    b.run(lambda: "ENTER USER PIN" in b.screen.text())
+    b.press(USER + "\r")
+    b.run(lambda: b.said.endswith(b"user+officer> "))
+    at = len(b.said)
+    b.typed += b"GK 1 ML-DSA-87\r"
+    b.run(lambda: b.restarts or b.said[at:].endswith(b"> "))
+    assert not b.restarts and b"\r\nOK\r\n" in b.said[at:], b.said[at:]
+    assert "ML-DSA-87" in b.say("LK")
+    print(f"deepest stack: {b.stack_used()} of {STACK} bytes")
+    assert b.stack_used() < STACK - FOR_USB
+
+
+def test_usb_fits_on_top_of_every_command():
+    """The model has no USB, so this reads the program: the most that USB's
+    task takes of the stack with all it calls by name."""
+    text = subprocess.run(["arm-none-eabi-objdump", "-d", "--no-show-raw-insn", str(BUILD / "hsm-h7")], check=True, capture_output=True, text=True).stdout
+    frame, calls, name = {}, {}, None
+    for line in text.splitlines():
+        if m := re.match(r"[0-9a-f]+ <(.+)>:$", line):
+            name = m[1]
+            frame[name], calls[name] = 0, set()
+        elif m := re.search(r"\tsub(?:\.w|w)?\tsp, (?:sp, )?#(\d+)", line):
+            frame[name] += int(m[1])
+        elif m := re.search(r"\t(?:push|stmdb\tsp!|vpush)\S*\s.*\{(.+)\}", line):
+            for r in m[1].split(", "):
+                first, _, last = r.partition("-")
+                n = int(last[1:]) - int(first[1:]) + 1 if last else 1
+                frame[name] += n * (8 if r[0] == "d" else 4)
+        elif m := re.search(r"\tb(?:l|\.w|\.n)?\t[0-9a-f]+ <([^+>]+)>", line):
+            calls[name].add(m[1])
+    deepest = {}
+
+    def depth(f, above=()):
+        if f not in deepest:
+            deepest[f] = frame[f] + max((depth(c, (*above, f)) for c in calls[f] if c in frame and c not in above and c != f), default=0)
+        return deepest[f]
+
+    (task,) = [f for f in frame if "usb_side_task" in f and "TaskStorage" in f and "4poll" in f]
+    assert "join" in " ".join(calls[task]), "the task no longer polls USB by a call"
+    used = depth(task)
+    print(f"USB: {used} bytes")
+    # As much again for what this can't see: the frames that the processor
+    # makes, the interrupts above this one, calls by pointer.
+    assert 1024 < used and 2 * used < FOR_USB
 
 
 def test_the_clock_runs_on_without_power(new, three):

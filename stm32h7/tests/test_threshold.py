@@ -11,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from board import KEY, ROOT, Board, make
+from board import FOR_USB, KEY, ROOT, STACK, Board, make
 
 if not os.path.exists(KEY + ".seed"):
     pytest.skip("U5_BOOT_KEY not set", allow_module_level=True)
@@ -25,7 +25,6 @@ from cryptography.hazmat.primitives.asymmetric import ec  # noqa: E402
 from cryptography.hazmat.primitives import hashes  # noqa: E402
 
 HOLD = 1          # someone presses APPROVE again and again
-STACK = 160 << 10
 
 
 def ready(d):
@@ -90,7 +89,7 @@ def test_three_of_five_boxes_are_a_ca(boxes, key):
     for d in boxes[:3]:
         used = d.info()["stack"]
         print(f"deepest stack: {used} of {STACK} bytes")
-        assert used < STACK - 12288
+        assert used < STACK - FOR_USB
     # The others, after a power cut: what they need is in their stores.
     for d in boxes[2:]:
         d.restart()
@@ -168,6 +167,7 @@ def test_a_new_box_takes_the_place_of_a_lost_one(boxes, key):
     assert mofn.replace(key, [hsm(d) for d in boxes], say=said.append) == 4
     print(f"a new box: {time.time() - began:.1f} s here, deepest stack {new.info()['stack']} and "
           f"{boxes[0].info()['stack']} of {STACK} bytes")
+    assert max(d.info()["stack"] for d in boxes) < STACK - FOR_USB
     assert "the new box and boxes 1,2,3" in said[0]
     new.restart()
     ready(new)

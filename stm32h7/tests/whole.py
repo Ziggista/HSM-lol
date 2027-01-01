@@ -28,7 +28,7 @@ from unicorn import (UC_ARCH_ARM, UC_HOOK_CODE, UC_HOOK_MEM_UNMAPPED, UC_HOOK_ME
 from unicorn.unicorn_const import (UC_ERR_FETCH_PROT, UC_ERR_READ_PROT, UC_ERR_WRITE_PROT, UC_HOOK_MEM_PROT, UC_MEM_FETCH_PROT,
                                    UC_MEM_READ_PROT)
 
-from board import BUILD, IMAGE_AT, SecureChip
+from board import BUILD, IMAGE_AT, STACK, SecureChip
 
 _spec = importlib.util.spec_from_file_location("image_h7", pathlib.Path(__file__).parent / "../image.py")
 images = importlib.util.module_from_spec(_spec)
@@ -36,6 +36,7 @@ _spec.loader.exec_module(images)
 
 TRAMPOLINE = 0x1FF10000
 WINDOW = 0x90000000
+STACK_AT, PAINT = 0x24020000, b"\xC1"  # as in app/build.rs
 CODE, SMALL, MAIN, SLOW = 0, 0x20000000, 0x24000000, 0x30000000  # ITCM, DTCM, AXI, AHB memory
 GPIO = {0x58020000 + 0x400 * i: p for i, p in enumerate("ABCDEFGHIJKLMNOP")}
 MHZ = 400
@@ -1239,6 +1240,11 @@ class Board:
                 groups[-1] += 1
         return groups[-2] if len(groups) > 3 and groups[-2] and groups[-2] == groups[-3] else 0
 
+    def stack_used(self):
+        """The most the firmware has used of its stack since it started."""
+        stack = bytes(self.uc.mem_read(STACK_AT, STACK))
+        return len(stack.lstrip(PAINT))
+
     def light(self):
         return {0: "green", 1: "red", None: "off"}[self.drive("B", 5)]
 
@@ -1361,6 +1367,7 @@ class Board:
             if self.options.get(0x230):
                 self.uc.mem_protect(0x08000000, 7 * 0x2000, 0)
             self.in_firmware = True
+            self.uc.mem_write(STACK_AT, PAINT * (self.uc.reg_read(R.UC_ARM_REG_SP) - 64 - STACK_AT))
             core = bytes(self.uc.mem_read(CODE, 128 << 10))
             isr = struct.unpack_from("<I", core, 0x400 + 4 * 16)[0] & ~1
             self.uc.hook_add(UC_HOOK_CODE, self.on_isr, begin=(at := core.index(b"\xef\xf3\x05\x80", isr) + 4), end=at)

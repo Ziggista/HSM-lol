@@ -14,11 +14,11 @@ fn main() {
     .unwrap();
     // QEMU's mps2-an500.  The firmware runs where the loader has copied it,
     // after 1024 bytes of header, and has as much fast memory as on the
-    // board (../app/build.rs): a stack of 160 KB with nothing below it, and
+    // board (../app/build.rs): a stack of 128 KB with nothing below it, and
     // the variables above.
     fs::write(
         out.join("memory.x"),
-        "MEMORY {\n  FLASH : ORIGIN = 0x60000400, LENGTH = 1023K\n  RAM : ORIGIN = 0x20028000, LENGTH = 296K\n}\n_stack_start = 0x20028000;\n_stack_end = 0x20000000;\nINCLUDE inside.x\n",
+        "MEMORY {\n  FLASH : ORIGIN = 0x60000400, LENGTH = 1023K\n  RAM : ORIGIN = 0x20020000, LENGTH = 296K\n}\n_stack_start = 0x20020000;\n_stack_end = 0x20000000;\nINCLUDE inside.x\n",
     )
     .unwrap();
     // `../inside.py` cuts the linked program into pieces.  It needs to know
