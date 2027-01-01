@@ -5,6 +5,7 @@
 //! sidecar      partition  0x10    local object id (16 bits)
 //! member slot  0xD0       0x10    0x01   slot (0..32)
 //! pinned peer  0xD0       0x10    0x02   0x00
+//! M-of-N part  0xD0       0x10    0x03   slot (0..8)
 //! ```
 //!
 //! A sidecar mirrors the SC-HSM object it describes: the low 16 bits are
@@ -24,6 +25,8 @@ pub const DOMAIN_PARTITION: u8 = 0xD0;
 const KIND_MEMBER: u8 = 0x01;
 /// Record kind (bits 15–8) of the pinned peer.
 const KIND_PINNED_PEER: u8 = 0x02;
+/// Record kind (bits 15–8) of this box's part of an M-of-N key.
+const KIND_THRESHOLD_SHARE: u8 = 0x03;
 
 const fn domain_record(kind: u8, index: u8) -> KeyId {
     KeyId(
@@ -50,6 +53,14 @@ pub const fn member_slot(slot: u8) -> KeyId {
 
 /// The peer pinned for the next DKEK exchange (§5.2 step 3).
 pub const PINNED_PEER: KeyId = domain_record(KIND_PINNED_PEER, 0);
+
+/// M-of-N keys that one box can have a part of.
+pub const THRESHOLD_SLOTS: u8 = 8;
+
+/// This box's part of the M-of-N key in `slot`.
+pub const fn threshold_share(slot: u8) -> KeyId {
+    domain_record(KIND_THRESHOLD_SHARE, slot)
+}
 
 #[cfg(test)]
 mod tests {

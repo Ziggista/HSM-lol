@@ -1819,6 +1819,7 @@ dependencies = [
  "pico2hsm-core",
  "pico2hsm-layout",
  "pico2hsm-pqc",
+ "pico2hsm-threshold",
  "pico2hsm-u5boot",
  "png",
  "rand_core 0.10.1",

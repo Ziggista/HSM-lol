@@ -627,6 +627,9 @@ pub struct ScHsmState {
     pub dkek_ceremony: Option<pqc::Ceremony>,
     /// A firmware image on its way in (`port::update`).
     pub update: Option<crate::port::update::Update>,
+    /// Where the M-of-N session under way stores its key (EXTRAS 70).
+    #[cfg(feature = "threshold")]
+    pub threshold_slot: u8,
     /// Shares given to restore a T-of-N DKEK (EXTRAS 63).
     #[cfg(feature = "mldsa")]
     pub dkek_collector: pico2hsm_pqc::shamir::Collector,
@@ -701,6 +704,8 @@ impl ScHsmState {
             #[cfg(feature = "mldsa")]
             dkek_ceremony: None,
             update: None,
+            #[cfg(feature = "threshold")]
+            threshold_slot: 0,
             #[cfg(feature = "mldsa")]
             dkek_collector: pico2hsm_pqc::shamir::Collector::new(),
             #[cfg(feature = "mldsa")]
@@ -728,11 +733,14 @@ impl ScHsmState {
         self.domain = None;
     }
 
-    /// Drop a DKEK split in progress, on either side of it.
+    /// Drop a DKEK split in progress, on either side of it, and the other
+    /// things that take several commands.
     #[cfg(feature = "mldsa")]
     pub fn clear_dkek_split(&mut self) {
         self.dkek_ceremony = None;
         self.update = None;
+        #[cfg(feature = "threshold")]
+        threshold::end();
         self.dkek_collector.reset();
         self.restore_key = None;
     }
@@ -792,6 +800,8 @@ impl ScHsmState {
             {
                 addr_of_mut!((*dest).dkek_ceremony).write(None);
                 addr_of_mut!((*dest).update).write(None);
+            #[cfg(feature = "threshold")]
+            addr_of_mut!((*dest).threshold_slot).write(0);
                 addr_of_mut!((*dest).dkek_collector).write(pico2hsm_pqc::shamir::Collector::new());
                 addr_of_mut!((*dest).restore_key).write(None);
             }
