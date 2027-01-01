@@ -231,6 +231,7 @@ jobs:
         run: |
           cargo fmt --all -- --check
           cargo build --release -p loader-h7
+          cargo build --release -p fill-h7
           cargo build --release -p hsm-h7
           cargo build --release -p emu-loader-h7
           cargo build --release -p emu-h7
