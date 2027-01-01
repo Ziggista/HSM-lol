@@ -5,6 +5,7 @@
 //! address mode never matters, and none leaves it in a mode of its own.
 
 use crate::storage::mirror::{MirrorChip, Wiped};
+use crate::storage::wear::{Kind, Wear};
 use pico2hsm_core::error::StorageError;
 use pico2hsm_u5boot::flash::{PAGE, QUAD};
 
@@ -21,9 +22,11 @@ pub trait NorPort {
     /// 6C: address on one line, 8 clocks, `buf` from four lines.
     fn read(&mut self, at: u32, buf: &mut [u8]) -> bool;
     fn delay_us(&mut self, us: u32);
+    /// A clock that runs on, for how long an erase took.
+    fn now_us(&mut self) -> u32;
 }
 
-pub struct Nor<P>(pub P);
+pub struct Nor<P>(pub P, pub Wear);
 
 const POLL_US: u32 = 20;
 /// Longest sector erase: 400 ms in the data sheet.
@@ -41,6 +44,10 @@ fn ok(r: bool, e: StorageError) -> Result<(), StorageError> {
 }
 
 impl<P: NorPort> Nor<P> {
+    pub const fn new(port: P) -> Self {
+        Nor(port, Wear::NEW)
+    }
+
     fn wait(&mut self) -> bool {
         for _ in 0..BUSY_US / POLL_US {
             let mut s = [0];
@@ -51,6 +58,19 @@ impl<P: NorPort> Nor<P> {
                 return true;
             }
             self.0.delay_us(POLL_US);
+        }
+        false
+    }
+
+    fn answers(&mut self) -> bool {
+        let mut id = [0u8; 3];
+        self.0.answer(0x9F, &mut id) && matches!(id, [0xEF, 0x40 | 0x70, 0x20])
+    }
+
+    /// A failure says something about a sector only if the chip is there.
+    fn failed(&mut self, sector: u32, kind: Kind) -> bool {
+        if self.answers() {
+            self.1.note(sector, kind);
         }
         false
     }
@@ -67,9 +87,23 @@ impl<P: NorPort> Nor<P> {
 
     /// Unless it is blank already; read back.
     fn erase(&mut self, sector: u32) -> bool {
-        sector < BYTES / SECTOR
-            && (self.blank(sector)
-                || self.change(0x21, Some(sector * SECTOR), &[]) && self.blank(sector))
+        if sector >= BYTES / SECTOR {
+            return false;
+        }
+        if self.blank(sector) {
+            return true;
+        }
+        let sent = self.wait()
+            && self.0.send(0x06, None, &[])
+            && self.0.send(0x21, Some(sector * SECTOR), &[]);
+        let start = self.0.now_us();
+        let done = sent && self.wait();
+        let took = self.0.now_us().wrapping_sub(start);
+        if !done || !self.blank(sector) {
+            return self.failed(sector, Kind::EraseFailed);
+        }
+        self.1.erased(sector, took);
+        true
     }
 
     /// Onto blank bytes; read back.
@@ -84,8 +118,9 @@ impl<P: NorPort> Nor<P> {
                 || !self.0.read(at, back)
                 || *back != rest[..n]
             {
-                return false;
+                return self.failed(at / SECTOR, Kind::WriteFailed);
             }
+            self.1.wrote(1);
             at += n as u32;
             rest = &rest[n..];
         }
@@ -130,11 +165,7 @@ impl<P: NorPort> MirrorChip for Nor<P> {
         self.0.delay_us(10);
         let _ = self.0.send(0x66, None, &[]) && self.0.send(0x99, None, &[]);
         self.0.delay_us(100);
-        let mut id = [0u8; 3];
-        if !self.wait() || !self.0.answer(0x9F, &mut id) {
-            return false;
-        }
-        if !matches!(id, [0xEF, 0x40 | 0x70, 0x20]) {
+        if !self.wait() || !self.answers() {
             return false;
         }
         let mut s = [0u8];
@@ -160,6 +191,9 @@ impl<P: NorPort> MirrorChip for Nor<P> {
     fn erase_sector(&mut self, sector: u32) -> Result<(), StorageError> {
         ok(self.erase(sector), StorageError::EraseError)
     }
+    fn wear(&mut self, f: &mut dyn FnMut(&mut Wear)) {
+        f(&mut self.1);
+    }
 }
 
 #[cfg(test)]
@@ -176,6 +210,7 @@ pub(crate) mod model {
         enabled: bool,
         reset: bool,
         busy: u32,
+        us: u32,
         /// Cells asked to go from 0 to 1 without an erase.
         pub refused: u32,
     }
@@ -189,6 +224,7 @@ pub(crate) mod model {
                 enabled: false,
                 reset: false,
                 busy: 0,
+                us: 0,
                 refused: 0,
             }
         }
@@ -246,12 +282,17 @@ pub(crate) mod model {
             }
             true
         }
-        fn delay_us(&mut self, _: u32) {}
+        fn delay_us(&mut self, us: u32) {
+            self.us += us;
+        }
+        fn now_us(&mut self) -> u32 {
+            self.us
+        }
     }
 
     #[test]
     fn it_programs_across_pages_and_erases_sectors() {
-        let mut n = Nor(Chip::new(1 << 20));
+        let mut n = Nor::new(Chip::new(1 << 20));
         n.0.qe = false;
         assert!(n.probe() && n.0.qe);
         let data: Vec<u8> = (0..700).map(|i| i as u8).collect();
@@ -262,6 +303,12 @@ pub(crate) mod model {
         // Onto something else: it says so.
         assert!(n.write(4096 + 100, &[0xFF; 4]).is_err());
         n.erase_sector(1).unwrap();
+        // Blank already: that is no erase.
+        n.erase_sector(1).unwrap();
+        let (mut s, mut sector) = Default::default();
+        n.wear(&mut |w| (s, sector) = (w.take_sums(|_| {}), w.take(1)));
+        assert_eq!((s.pages, s.erases, s.events), (4, 1, [0, 1, 0, 0, 0, 0]));
+        assert!(s.slowest_us >= 8 * POLL_US && sector == (1, 0, true));
         assert!(n.0.mem.iter().all(|&b| b == 0xFF));
         assert!(n.read(BYTES - 1, &mut [0; 2]).is_err());
         assert!(n.erase_sector(BYTES / 4096).is_err());
@@ -269,9 +316,10 @@ pub(crate) mod model {
 
     #[test]
     fn a_chip_that_is_gone_or_another_is_no_flash() {
-        let mut n = Nor(Chip::new(1 << 16));
+        let mut n = Nor::new(Chip::new(1 << 16));
         n.0.dead = true;
-        assert!(!n.probe());
+        assert!(!n.probe() && n.write(0, &[1; 4]).is_err());
+        n.wear(&mut |w| assert!(!w.noted()));
         assert_eq!(n.wipe_sectors(&[(0, 1)], &mut || {}), Wiped::NoAnswer);
     }
 }
