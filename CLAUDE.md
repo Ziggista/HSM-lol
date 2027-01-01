@@ -221,6 +221,7 @@ The `docs/` directory contains generated reference documents:
 | `BOARD_WAVESHARE_LCD_1_47.md` | ST7789V3 + WS2812B, SD card topology |
 | `SD_CARD_WIRING.md` | Per-board SD card wiring tables, embedded-sdmmc integration notes |
 | `BUILD_CONFIGURATIONS.md` | All feature flag combinations with exact cargo commands, flash/RAM budget |
+| `SERIAL_CLI.md` | The two-letter commands on the serial port (`serial-cli`): certificates, lists, backups, and what a board has to connect |
 | `STORAGE_V2.md` | 2.0 journaled keystore design (breaking, no 1.x migration); removal of the unused RAID-1/WAL/multi-chip code |
 | `FLASH_LAYOUT_2_0.md` | 2.0 flash layout as built: partition tables, A/B slots and TBYB (16 MB), closed store partitions, the midpoint rule |
 | `KEYSTORE_RECOVERY.md` | STORE STATUS / OPEN DEGRADED / ACCEPT STORE / FORMAT STORE runbook |
@@ -325,7 +326,9 @@ when changing the code.
 - **On-screen text is firmware-static.** The display never renders
   host-supplied bytes (labels, DOs, names, APDU data); only firmware strings
   and numbers from firmware state (counts, fingerprints, SAS digits computed
-  on the device).  Authentication is shown only from core1's snapshot for
+  on the device).  One exception: with `serial-cli`, the question before a
+  certificate is signed shows its name, on a line of its own under a fixed
+  heading, cut to 16 printable characters (`cli::question`).  Authentication is shown only from core1's snapshot for
   the current `SESSION_EPOCH` with USB configured (stale = not
   authenticated).  The SAS colour #D4F is reserved for a pending SAS.
 
