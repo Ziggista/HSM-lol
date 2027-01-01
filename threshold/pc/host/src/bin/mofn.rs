@@ -3,6 +3,7 @@
 //! ```text
 //! mofn make N T NAME KEYFILE        makes a key on N boxes
 //! mofn sign KEYFILE SET MESSAGE OUT signs the file MESSAGE with the boxes in SET, such as 1,2,5
+//! mofn repair KEYFILE NUMBER HELPERS  puts a new box, the first, in the place of a lost one, with so many others
 //! mofn show KEYFILE                 t, n, the name of the key, the code of its making, the public key and the name that
 //!                                   people gave it, one in a line, the long ones in hex
 //! ```
@@ -15,6 +16,7 @@ use pico2hsm_threshold::{CODE, Parties, Status, code_text};
 use std::io::{Read, Write, stdin, stdout};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use threshold_host::make::{Made, make};
+use threshold_host::repair::repair;
 use threshold_host::sign::session;
 use threshold_host::talk::Talk;
 
@@ -135,6 +137,20 @@ fn run(args: &[&str]) -> Result<bool, String> {
                 Some(signature) => write(out, &signature)?,
                 None => return Ok(false),
             }
+        }
+        ["repair", file, number, helpers] => {
+            let key = key(file)?;
+            let (t, n) = key.size();
+            let (p, helpers) = (number.parse().unwrap_or(0), helpers.parse().unwrap_or(0));
+            if t == n {
+                return Err("a key that takes all its boxes can't replace one".into());
+            }
+            if !(1..=n).contains(&p) || !(t..n).contains(&helpers) {
+                return Err(format!("{t} or more of the other boxes have to help"));
+            }
+            repair(&mut pipes(usize::from(helpers) + 1), &key, p, |code| {
+                put(255, text(code).as_bytes())
+            })?;
         }
         ["show", file] => {
             let key = key(file)?;

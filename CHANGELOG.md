@@ -20,7 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   asks each board with the new EXTRAS `6C`, which needs no PIN.
 - **M-of-N signing** on the family 6 ball board only (`threshold/README.md`):
   2 to 5 boxes share an ML-DSA-87 key and, for example, any 3 of 5 sign
-  certificates with `mofn-ca.py`. New method, not reviewed by others: throwaway
+  certificates with `mofn-ca.py`. Those 3 can also replace a lost box. New method, not reviewed by others: throwaway
   keys only. Run in emulators, never on a real board.
 - **Modules.** `firmware/modules.toml` lists the optional parts;
   `tools/modules.py` builds and tests every combination for the two custom

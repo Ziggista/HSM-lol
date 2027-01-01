@@ -1,90 +1,13 @@
 //! Making a key on the boxes against Rime's own library: each message equals the library's for the same random bytes, and
 //! the shares that the boxes store sign.
 mod common;
-use common::{fixed, record_of};
+use common::{Owner, fixed, joined, made, record_of};
 use pico2hsm_threshold::params::SIGNATURE;
-use pico2hsm_threshold::{CODE, Key, Share, Show, Status, message_code};
+use pico2hsm_threshold::{CODE, Key};
 use rime::{KeyGen, Next, Signer};
-use std::sync::{Arc, Mutex};
-use threshold_host::local::{Local, Person};
-use threshold_host::make::{Made, make};
+use threshold_host::local::Local;
 use threshold_host::sign::session;
 use threshold_host::talk::Talk;
-
-#[derive(Clone, Default)]
-struct Owner {
-    i: usize,
-    run: usize,
-    drawn: usize,
-    store: Arc<Mutex<Vec<Share>>>,
-    codes: Arc<Mutex<Vec<[u8; CODE]>>>,
-}
-impl Person for Owner {
-    fn random(&mut self, out: &mut [u8]) {
-        out.copy_from_slice(
-            &fixed::<64>("owner", self.i, 100 * self.run + self.drawn)[..out.len()],
-        );
-        self.drawn += 1;
-    }
-    fn approve(&mut self, show: Show) -> bool {
-        assert_eq!(usize::from(show.party), self.i + 1);
-        if show.signers.is_some() {
-            return show.code == message_code(b"", b"hello");
-        }
-        self.codes.lock().unwrap().push(show.code);
-        true
-    }
-    fn store(&mut self, share: Share) -> bool {
-        self.store.lock().unwrap().push(share);
-        true
-    }
-}
-
-type Tape = Arc<Mutex<Vec<(bool, Vec<u8>)>>>;
-/// Writes down what goes to a box (true) and what comes back.
-struct Taped(Local, Tape);
-impl Talk for Taped {
-    fn exchange(&mut self, piece: &[u8]) -> Result<(Status, Vec<u8>), String> {
-        self.1.lock().unwrap().push((true, piece.to_vec()));
-        let (status, out) = self.0.exchange(piece)?;
-        self.1.lock().unwrap().push((false, out.clone()));
-        Ok((status, out))
-    }
-}
-/// The requests and the replies, each in one piece.
-fn joined(tape: &Tape) -> Vec<(bool, Vec<u8>)> {
-    let mut out: Vec<(bool, Vec<u8>)> = vec![(true, vec![])];
-    for (to, x) in tape.lock().unwrap().iter().filter(|(_, x)| !x.is_empty()) {
-        match out.last_mut() {
-            Some((last, all)) if last == to => all.extend(x),
-            _ => out.push((*to, x.clone())),
-        }
-    }
-    out
-}
-
-/// A key of these boxes, with their shares and tapes, from the first run that passes the key check.
-fn made(t: usize, n: usize) -> (Made, Vec<Owner>, Vec<Tape>) {
-    for run in 0..20 {
-        let owners: Vec<_> = (0..n)
-            .map(|i| Owner {
-                i,
-                run,
-                ..Owner::default()
-            })
-            .collect();
-        let tapes: Vec<Tape> = (0..n).map(|_| Tape::default()).collect();
-        let mut boxes: Vec<Box<dyn Talk + Send>> = Vec::new();
-        for (o, tape) in owners.iter().zip(&tapes) {
-            boxes.push(Box::new(Taped(Local::keygen(o.clone()), tape.clone())));
-        }
-        match make(&mut boxes, t, b"lab", |_| {}) {
-            Ok(key) => return (key, owners, tapes),
-            Err(e) => assert!(e.contains("KeyCheck"), "{e}"),
-        }
-    }
-    panic!("no key in 20 runs");
-}
 
 /// Compares each message of each box with what the library says to the same replies.
 fn compare(t: usize, n: usize) {
@@ -144,7 +67,9 @@ fn compare(t: usize, n: usize) {
         }
         // The stored share is the one that the library recovers.
         let store = o.store.lock().unwrap();
-        let expected = common::share(t, n, o.i + 1, &seed, &key.description, &data);
+        let mut expected = common::share(t, n, o.i + 1, &seed, &key.description, &data);
+        // But for the keys of the pairs, which follow from the pieces.
+        expected.pairs_from_pieces();
         assert!(!store[0].confirmed && store[1].confirmed && store.len() == 2);
         assert!(
             store[1].encode()[..] == expected.encode()[..],

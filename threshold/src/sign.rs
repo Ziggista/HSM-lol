@@ -22,7 +22,7 @@ use crate::ring::{freeze, freeze64, image_row, ntt, pack, sample_in_ball, unpack
 use crate::sets::{has, members, place, quorum, Parties, Party};
 use crate::share::{Share, Short};
 use crate::steer::{Reach, Steer};
-use crate::{same, take, xor, Abort, Digest, Key, Show, CODE};
+use crate::{same, take, xor, Abort, Digest, Job, Key, Show, CODE};
 use core::hint::black_box;
 use zeroize::{Zeroize, Zeroizing};
 
@@ -247,7 +247,7 @@ pub async fn sign(
         t: share.t,
         n: share.n,
         party: share.i,
-        signers: Some(s),
+        job: Job::Sign(s),
         code,
     };
     if !link.ask(Want::Approval(show)).await {

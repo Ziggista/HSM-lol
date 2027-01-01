@@ -1287,7 +1287,7 @@ RESPONSE (`61xx`); no response exceeds 4084 bytes.
 | `0x51` | RSA_POOL_CONFIG | SO-PIN | 8 bytes, see "RSA key pool" | the new status |
 | `0x6C` | SERIAL NUMBER | none | — | version `01`, then the USB serial number as text: the chip's own number, 16 hex digits (`0001` if it can't be read). For systems such as Windows whose reader names don't show it |
 | `0x6B` | MODULES | none | — | version `01`, then a code and flags for each module ([MODULES.md](MODULES.md)) |
-| `0x70`–`0x74` | M-OF-N KEYS | user PIN | see "M-of-N keys" | only with the module `threshold` (ball board) |
+| `0x70`–`0x76` | M-OF-N KEYS | user PIN | see "M-of-N keys" | only with the module `threshold` (ball board) |
 | `0x4E` | FORMAT_STORE | SO-PIN (see below) | `FORMAT-STORE-V2` | — |
 | `0x4F` | OPEN_DEGRADED | SO-PIN | `OPEN-DEGRADED` | — |
 | `0x52` | STORE_STATUS | none | — | 26 bytes, see "Storage V2 store commands" |
@@ -1570,6 +1570,8 @@ Only with the module `threshold`, which only the ball board (`stm32h7s3`) can ha
 | `80 54 72 00` | the next piece for the session, up to 3,840 bytes, or none | status (`00` ready for more, `01` more to fetch, `02` done), then bytes |
 | `80 54 73 <slot>` | — | boxes needed, boxes in all, this box's number, whether the key is in use, and its name (64 bytes); `6A82` if the slot is empty |
 | `80 54 74 <slot>` | — | deletes this box's part of the key, after a press of APPROVE |
+| `80 54 75 <slot>` | — | starts to help a new box in the place of a lost one, with the key in the slot |
+| `80 54 76 <slot>` | — | starts to take the place of a lost box, into an empty slot; refused (`66F4`) if another slot has a part of the same key |
 
 One session runs at a time, in RAM only. A lost PIN, a new session or a restart ends it, and so does any of these:
 

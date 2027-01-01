@@ -2,9 +2,12 @@
 #![allow(dead_code)]
 use pico2hsm_threshold::hash::hk;
 use pico2hsm_threshold::params::{IDENTITY, IMAGE, KEM, Row, SIGNATURE};
-use pico2hsm_threshold::{Key, Parties, Share, Show, message_code, sets};
+use pico2hsm_threshold::{CODE, Job, Key, Parties, Share, Show, Status, message_code, sets};
 use rime::{KeyGen, Next, Options, Relay, Signer, Suite};
-use threshold_host::local::Person;
+use std::sync::{Arc, Mutex};
+use threshold_host::local::{Local, Person};
+use threshold_host::make::{Made, make};
+use threshold_host::talk::Talk;
 
 /// Fixed bytes for a named place. Test keys alone may come from it.
 pub fn fixed<const N: usize>(name: &str, i: usize, n: usize) -> [u8; N] {
@@ -159,7 +162,7 @@ impl Person for Fixed {
         self.drawn += 1;
     }
     fn approve(&mut self, show: Show) -> bool {
-        show.signers == Some(self.signers) && show.code == message_code(b"", &self.message)
+        show.job == Job::Sign(self.signers) && show.code == message_code(b"", &self.message)
     }
 }
 const _: usize = KEM;
@@ -170,4 +173,80 @@ pub fn row(t: usize, n: usize) -> &'static Row {
 pub fn record_of(confirmed: &[u8]) -> Vec<u8> {
     let len = u32::from_le_bytes(confirmed[11..15].try_into().unwrap()) as usize;
     confirmed[15..15 + len].to_vec()
+}
+
+/// A box of a made key, with what it stored and showed.
+#[derive(Clone, Default)]
+pub struct Owner {
+    pub i: usize,
+    pub run: usize,
+    pub drawn: usize,
+    pub store: Arc<Mutex<Vec<Share>>>,
+    pub codes: Arc<Mutex<Vec<[u8; CODE]>>>,
+}
+impl Person for Owner {
+    fn random(&mut self, out: &mut [u8]) {
+        out.copy_from_slice(
+            &fixed::<64>("owner", self.i, 100 * self.run + self.drawn)[..out.len()],
+        );
+        self.drawn += 1;
+    }
+    fn approve(&mut self, show: Show) -> bool {
+        assert_eq!(usize::from(show.party), self.i + 1);
+        if show.job != Job::Make {
+            return show.code == message_code(b"", b"hello");
+        }
+        self.codes.lock().unwrap().push(show.code);
+        true
+    }
+    fn store(&mut self, share: Share) -> bool {
+        self.store.lock().unwrap().push(share);
+        true
+    }
+}
+
+pub type Tape = Arc<Mutex<Vec<(bool, Vec<u8>)>>>;
+/// Writes down what goes to a box (true) and what comes back.
+pub struct Taped(pub Local, pub Tape);
+impl Talk for Taped {
+    fn exchange(&mut self, piece: &[u8]) -> Result<(Status, Vec<u8>), String> {
+        self.1.lock().unwrap().push((true, piece.to_vec()));
+        let (status, out) = self.0.exchange(piece)?;
+        self.1.lock().unwrap().push((false, out.clone()));
+        Ok((status, out))
+    }
+}
+/// The requests and the replies, each in one piece.
+pub fn joined(tape: &Tape) -> Vec<(bool, Vec<u8>)> {
+    let mut out: Vec<(bool, Vec<u8>)> = vec![(true, vec![])];
+    for (to, x) in tape.lock().unwrap().iter().filter(|(_, x)| !x.is_empty()) {
+        match out.last_mut() {
+            Some((last, all)) if last == to => all.extend(x),
+            _ => out.push((*to, x.clone())),
+        }
+    }
+    out
+}
+
+/// A key of these boxes, with their shares and tapes, from the first run that passes the key check.
+pub fn made(t: usize, n: usize) -> (Made, Vec<Owner>, Vec<Tape>) {
+    for run in 0..20 {
+        let owners: Vec<_> = (0..n)
+            .map(|i| Owner {
+                i,
+                run,
+                ..Owner::default()
+            })
+            .collect();
+        let tapes: Vec<Tape> = (0..n).map(|_| Tape::default()).collect();
+        let mut boxes: Vec<Box<dyn Talk + Send>> = Vec::new();
+        for (o, tape) in owners.iter().zip(&tapes) {
+            boxes.push(Box::new(Taped(Local::keygen(o.clone()), tape.clone())));
+        }
+        match make(&mut boxes, t, b"lab", |_| {}) {
+            Ok(key) => return (key, owners, tapes),
+            Err(e) => assert!(e.contains("KeyCheck"), "{e}"),
+        }
+    }
+    panic!("no key in 20 runs");
 }

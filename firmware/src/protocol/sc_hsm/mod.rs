@@ -1205,7 +1205,9 @@ impl ScHsm {
                 threshold::exchange(&self.state, store, cmd)
             }
             #[cfg(feature = "threshold")]
-            extras::INS_EXTRAS if (threshold::P1_MAKE..=threshold::P1_DELETE).contains(&cmd.p1) => {
+            extras::INS_EXTRAS
+                if (threshold::P1_MAKE..=threshold::P1_RESTORE).contains(&cmd.p1) =>
+            {
                 threshold::handle(&mut self.state, store, cmd)
             }
             extras::INS_EXTRAS => {
