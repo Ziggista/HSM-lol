@@ -200,9 +200,7 @@ impl Uart {
         }
     }
     pub fn try_get(&self) -> Option<u8> {
-        unsafe {
-            (self.reg(4).read_volatile() & 2 != 0).then(|| self.reg(0).read_volatile() as u8)
-        }
+        unsafe { (self.reg(4).read_volatile() & 2 != 0).then(|| self.reg(0).read_volatile() as u8) }
     }
     pub fn get(&self) -> u8 {
         loop {

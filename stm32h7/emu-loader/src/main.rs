@@ -31,14 +31,7 @@ fn main() -> ! {
     }
     let ram = bytes(RUN, IMAGE_MAX as usize);
     let (f, a, b) = (&mut ReadOnly(0), &mut ReadOnly(1), &mut ReadOnly(2));
-    match start(
-        &mut [f, a, b],
-        ram,
-        &Inside,
-        &KEYS,
-        &mut || {},
-        &mut || {},
-    ) {
+    match start(&mut [f, a, b], ram, &Inside, &KEYS, &mut || {}, &mut || {}) {
         Ok((_, from)) => hold().from = from as u32,
         Err(Refused::TooOld) => stop("too old"),
         Err(Refused::Flash) => stop("flash failed"),

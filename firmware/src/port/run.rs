@@ -429,7 +429,11 @@ impl Front {
             },
             copies,
             if locked { "Backups locked" } else { "" },
-            "",
+            if NO_USB.load(SeqCst) {
+                "USB clock fault"
+            } else {
+                ""
+            },
         ]);
         if RESULT_UNTIL.load(SeqCst).wrapping_sub(now_u32()) as i32 > 0 {
             self.said = screen::Lines::default();
@@ -445,6 +449,9 @@ impl Front {
         }
     }
 }
+
+/// The crystal that USB needs doesn't run, so no computer can reach this board.
+pub static NO_USB: AtomicBool = AtomicBool::new(false);
 
 /// What came of typing a PIN stays on the screen until then, in ms.
 static RESULT_UNTIL: AtomicU32 = AtomicU32::new(0);
