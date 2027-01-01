@@ -156,8 +156,8 @@ Full rules: [storage and recovery][store]. "Three copies" means the 64 MB flash,
 - **Compare the code on the new box's own screen before you press.** Otherwise a hacked computer could slip in its own box and get a real part of the key.
 - **Replacing a box doesn't cancel the old one.** If it was stolen, and not only broken, make a new key.
 - **Nobody has proved this way of replacing a box.** It departs from the published method ([why](https://github.com/Ziggista/HSM-lol/pull/46)).
-- **It fits inside the chip,** with 79 KB of fixed memory and 101 KB of the 128 KB stack while signing. Later features have to leave that room.
-- A signature should take about 5 seconds at 600 MHz. That is worked out from an emulator's count, not measured.
+- **It fits, but tightly.** It needs no outside memory for its data, and signing uses 101 KB of the 160 KB stack. With it the program takes 841 KB of its 1 MB, and about 17 KB of memory for variables is left for later features.
+- A signature should take 7 seconds or more at the firmware's 400 MHz. That is worked out from an emulator's count, not measured.
 
 ## Commands on the serial port
 
