@@ -8,6 +8,7 @@ import hashlib
 import os
 import re
 import struct
+import time
 
 from unicorn import (UC_ARCH_ARM, UC_HOOK_CODE, UC_HOOK_MEM_UNMAPPED, UC_HOOK_MEM_WRITE, UC_MODE_MCLASS,
                      UC_MODE_THUMB, Uc, UcError, arm_const as A)
@@ -411,6 +412,8 @@ class Flash(Unit):
 
 
 class Usart(Unit):
+    TAKES = (0x24,)
+
     def __init__(self, *a):
         super().__init__(*a)
         self.out, self.inp = bytearray(), bytearray()
@@ -429,6 +432,8 @@ class Usart(Unit):
 
 
 class Spi(Unit):
+    TAKES = (0x30,)
+
     def __init__(self, board, base, *chips):
         super().__init__(board, base)
         self.chips, self.fifo = chips, []
@@ -451,6 +456,8 @@ class Spi(Unit):
 
 
 class I2c(Unit):
+    TAKES = (0x24,)
+
     def __init__(self, board, base, chips):
         super().__init__(board, base)
         self.chips, self.flags, self.tx, self.rx, self.left, self.to = chips, 0, b"", b"", 0, None
@@ -500,6 +507,7 @@ class I2c(Unit):
 
 
 class Xspi(Unit):
+    TAKES = (0x50,)
     NAMES = dict(cr=0, dcr1=8, sr=0x20, dlr=0x40, ar=0x48, ccr=0x100, tcr=0x108, ir=0x110, wccr=0x180, wtcr=0x188, wir=0x190)
 
     def __init__(self, board, base, chip):
@@ -751,8 +759,8 @@ class Board:
         self.tamp = add(TAMP, Unit)
         self.tamp.v.update(self.backup)
         self.irq, self.dog_on, self.fed, self.tim0, self.same = False, False, self.us, self.us, [None, 0]
-        # As real input and output, not hooks on memory: a memory hook inside
-        # an IT block makes Unicorn skip the instructions after it.
+        # As real input and output, not as hooks on memory, which is also
+        # what Unicorn means these addresses to be.
         for base, size in ((0x40000000, 0x100000), (0x42000000, 0x100000), (0x48000000, 0x100000),
                            (0x52000000, 0x100000), (0x58000000, 0x100000), (0x5C000000, 0x100000), (0xE0001000, 0x1000)):
             uc.mmio_map(base, size, self.on_read, base, self.on_write, base)
@@ -767,6 +775,7 @@ class Board:
         sp, self.pc = struct.unpack_from("<2I", self.flash)
         uc.reg_write(A.UC_ARM_REG_SP, sp)
         self.error = self.want = None
+        self.look = 0
         self.other = {}
 
     def rtc(self):
@@ -797,7 +806,7 @@ class Board:
             if self.same[0] == at:
                 self.same[1] += 1
                 if self.same[1] > 400:
-                    self.tick(1000)
+                    self.tick(100)  # as long as the program's own waiting loop
             else:
                 self.same[:] = [at, 0]
             self.tick(1)
@@ -806,6 +815,11 @@ class Board:
             else:
                 u = self.units.get(at & ~0x3FF)
                 v = u.read(at & 0x3FF, size) if u else self.other.get(at, 0)
+                # Time for `run` to look around.  Going on after a stop does
+                # the same read again, so never where a read takes something.
+                if self.us > self.look and at & 0x3FF not in getattr(u, "TAKES", ()):
+                    self.look = self.us + 1000
+                    uc.emu_stop()
             return v & (1 << 8 * size) - 1
         return self.guard(go) or 0
 
@@ -955,12 +969,18 @@ class Board:
                 return self
             if self.us > end:
                 raise AssertionError("took too long:\n" + self.log + self.heard())
+            # Stops come only from reads in `on_read`.  A timed stop can cut an
+            # LDRD in half; going on then repeats it with its address already
+            # overwritten.  So running into the time limit is final.
+            t = time.monotonic()
             try:
-                self.uc.emu_start(self.pc | 1, 0xFFFFFFFE, timeout=2_000_000)
+                self.uc.emu_start(self.pc | 1, 0xFFFFFFFE, timeout=100_000_000)
             except UcError as e:
                 raise AssertionError(f"processor stops at {self.uc.reg_read(A.UC_ARM_REG_PC):08X}: {e}, {self.fault}") from e
             uc = self.uc
             self.pc = uc.reg_read(A.UC_ARM_REG_PC)
+            if time.monotonic() - t > 99:
+                raise AssertionError(f"stuck near {self.pc:08X}")
             if isinstance(self.error, Restart):
                 self.restart("dog")
                 continue

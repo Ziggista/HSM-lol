@@ -1,36 +1,50 @@
-# Self-test for the "Large" rev C main board
+# Self-test for the family 6 ball board, HSM6B
 
-**Never run on a real board.** The program builds for the main chip. Its checks ran on a PC against simulated chips, both good ones and ones with missing parts, stuck wires and swapped wires.
+**Never run on a real board.** How to use it, and what the lights mean, is in the [factory test guide](../factory-test.md).
 
-**Never load it on a box that holds keys.** Loading erases the main chip, and the tests overwrite blocks in both backup chips and the 64 MB flash. It holds no secrets, sets no permanent locks and leaves the SE052F's keys alone.
-
-How to use it is in the [factory test plan](../factory-test.md#what-the-operator-does).
+**Never load it on a box that holds keys.** Loading erases the main chip. The tests overwrite one small block in the main chip and in each backup chip, and a few in the 64 MB flash. They overwrite them only if they are empty or hold an earlier test, unless the operator allows more. It holds no secrets, sets no permanent locks and leaves the SE052F's keys alone.
 
 ## What it tests
 
-| Name in the report | Test |
-| --- | --- |
-| `core-supply`, `supply` | The switching supply and its coil start. 3.3 V is 3.15 to 3.45 V |
-| `main-crystal`, `time-crystal` | Both start, and agree within 200 ppm |
-| `memory`, `own-flash` | All memory outside the program's 64 KB. The last page of flash |
-| `random`, `sha256` | The random source gives plausible bits. The hash engine gives a known answer |
-| `backup-a`, `backup-b` | ID, erase, write, read. Both are written before either is read, so swapped or shared wires show |
-| `flash-64mb` | ID, erase, write and read on 4 data lines, in 5 places that catch a stuck address |
-| `se052f` | Answers, and obeys its reset wire |
-| `w72` | NXP's built-in loader answers. Only on a blank W72 with DIP switch 6 on |
-| `debug-lights` | The expander answers, no two lights' wires touch, the APPROVE lights' wire goes high and low, and the board is marked rev C |
-| `screen`, `keys` | A screen answers. The test plug's wires read right, or every key was pressed and DIP switch 5 was seen on and off |
-| `case-switch`, `coin-cell` | Seen open and closed. Memory and clock survived a power cut |
-| `usb-pc` | 64 KB sent to the board and back at high speed, unchanged |
+| Light | Name in the report | Test |
+| --- | --- | --- |
+| 0 | `core-supply`, `supply` | The switching supply and its coil start. 3.3 V is 3.15 to 3.45 V |
+| 0 | `main-crystal`, `time-crystal` | Both start, and agree within 200 ppm |
+| 0 | `memory`, `own-flash` | The chip's memory outside the program, and the last block of its flash |
+| 0 | `random`, `sha256` | The random source gives plausible bits. The hash unit gives a known answer |
+| 1 | `ram-32mb` | ID, then each of the 16 data wires alone, then every one of its 32 million bytes, twice with opposite values, and once more after a second's rest |
+| 2 | `flash-64mb` | ID, erase, write and read on 4 wires, in places that catch a stuck address |
+| 3 | `backup-a`, `backup-b` | ID, erase, write, read. Both are written before either is read, so swapped or shared wires show |
+| 3 | `backup-lock` | With the lock wire low, the chip refuses a change of its settings |
+| 4 | `se052f` | Answers, and obeys its reset wire |
+| 5 | `w72` | NXP's built-in loader answers. Only on a blank W72 with switch 6 on |
+| 6 | `light-chip`, `approve-wire`, `screen` | They answer, and no two lights' wires touch |
+| 6 | `lights-seen`, `keys`, `switches`, `case-switch`, `reset-button` | The operator's steps |
+| 7 | `serial-usb`, `pc-usb`, `coin-cell` | A command arrives. A computer uses the other port at high speed, and gets 64 KB back unchanged. Clock and memory survive a power cut |
 
-A test that couldn't run is reported as `SKIP`, never as a pass. If a test hangs, the board restarts within about 10 seconds, reports that test as failed, and carries on with the others.
+A test that couldn't run is `SKIP`, never a pass. If a test hangs, the board restarts within about 10 seconds, reports that test as failed and goes on with the others.
 
-**What it can't find:** weak solder joints that still conduct, a slow leak on the coin cell, wrong small parts that still work, and faults in the W72's or SE052F's insides.
+[coverage.md](coverage.md) has every wire and part of the board, the test that covers it, and what stays unproven. `coverage.py` makes it from the KiCad files and stops the build if a wire, a part or a pin doesn't match.
 
 ## By hand
 
-Open `SERIAL USB` at 115200 baud. The commands are two letters: `RT` runs all tests, `KT` waits for every key, DIP switch 5 and the case switch, and `LT` steps through the lights and screen. The tests also run by themselves at every start.
+Open `SERIAL USB` at 115200 baud. The commands are two letters, then Enter.
+
+| Command | What it does |
+| --- | --- |
+| `RS` | Report again |
+| `RT` | Run the tests again |
+| `NW` | New start: also forget the operator's steps |
+| `WD` | Run the tests again, and overwrite test blocks that hold something else |
+
+## How it was tested
+
+1. **The checks** (`core/`) run on a PC against models of each chip, good ones and ones with missing parts, stuck wires and swapped wires.
+2. **The finished `selftest.bin`** runs on a pretend board (`emu/board.py`, with the Unicorn emulator). `test_firmware.py` plays the operator from the first plug to `ALL PASSED`, then tries one fault at a time and looks at the lights and the screen.
+3. **The PC side** runs against pretend ports that disappear and come back.
+
+The pretend board was written from data sheets by the same author as the test. **A misread data sheet could be wrong in both.** It says nothing about timing, signals, real voltages or USB. The 16-wire memory mode is the most likely place for a surprise.
 
 ## Building
 
-`./build.sh` runs the PC tests and makes `selftest.bin`. It needs Rust with the `thumbv8m.main-none-eabihf` target, and Python. `core/` has the checks, `fw/` the main chip's wiring, `selftest.py` the PC side.
+`./build.sh` runs all of the above and makes `selftest.bin`. It needs Rust with the `thumbv7em-none-eabihf` target, Python and `pip install unicorn`.

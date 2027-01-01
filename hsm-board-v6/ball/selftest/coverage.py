@@ -23,7 +23,7 @@ KICAD = os.path.join(HERE, "..", "kicad", "HSM6B.kicad_")
 GROUPS = [
     ("Power from `PC` USB", "VBUS_USB VBUS", "J1 F1 U5 C42", "load", "The surge parts' protection"),
     ("3.3 V supply", r"\+3V3 GND SW33 FB33", "U2 L1 R61 R62 TP5 TP6", "supply meter", "Ripple, and its limit under full load"),
-    ("Main chip's core supply", "VCORE SW12", "L2 C52 C11 C12 C35 C37 C54 C55", "core-supply meter", "One missing capacitor of several"),
+    ("Main chip's core supply", "VCORE SW12", "L2 C52 C11 C12 C35 C37 C54 C55", "core-supply", "Its exact voltage, and one missing capacitor of several"),
     ("Main chip", "", "U1", "load memory own-flash random sha256", "Its other built-in units, and work at full speed"),
     ("24 MHz crystal", "OSC_IN OSC_OUT", "Y1 C9 C10", "main-crystal", ""),
     ("Clock crystal", "LSE_IN LSE_OUT", "Y2 C47 C48", "time-crystal", "Exact time: the limit is 200 ppm"),
