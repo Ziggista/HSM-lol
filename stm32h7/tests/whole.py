@@ -7,13 +7,14 @@ It can't show anything about timing, signal quality, analogue values or USB,
 nor where the data sheet and this file agree on a mistake.  The idea and many
 of the parts are from the board's self-test (hsm-board-v6/ball/selftest/emu).
 """
+import datetime
 import os
 import pathlib
 import socket
 import struct
 import time
 
-from unicorn import (UC_ARCH_ARM, UC_HOOK_MEM_UNMAPPED, UC_HOOK_MEM_WRITE, UC_MODE_MCLASS, UC_MODE_THUMB,
+from unicorn import (UC_ARCH_ARM, UC_HOOK_CODE, UC_HOOK_MEM_UNMAPPED, UC_HOOK_MEM_WRITE, UC_MODE_MCLASS, UC_MODE_THUMB,
                      UC_PROT_ALL, UC_PROT_EXEC, UC_PROT_READ, Uc, UcError, arm_const as R)
 from unicorn.unicorn_const import UC_HOOK_MEM_PROT
 
@@ -663,6 +664,89 @@ class Tamp(Unit):
         return self.v.get(off, 0)
 
 
+class Usart(Unit):
+    """USART1 and a terminal program at the other end, at 115200 baud."""
+    TAKES = (0x24,)
+    BYTE_US = 87
+
+    def __init__(self, *a):
+        super().__init__(*a)
+        self.fifo, self.lost, self.next = [], False, 0
+
+    def look(self):
+        """Bytes come at their own pace, wanted or not."""
+        b, on = self.b, self.v.get(0, 0) & 5 == 5
+        while on and b.typed and b.us >= self.next:
+            if len(self.fifo) < 16:
+                self.fifo.append(b.typed.pop(0))
+            else:
+                b.typed.pop(0)
+                self.lost = True
+            self.next = max(self.next, b.us - 1200) + self.BYTE_US
+        return (bool(self.fifo) or self.lost) and self.v.get(0, 0) >> 5 & 1
+
+    def read(self, off, size):
+        if off == 0x1C:
+            self.look()
+            return 0xC0 | bool(self.fifo) << 5 | self.lost << 3
+        if off == 0x24:
+            return self.fifo.pop(0)
+        return self.v.get(off, 0)
+
+    def write(self, off, size, v):
+        if off == 0 and v & 1:
+            assert abs(100_000_000 / 115_200 / self.v[0xC] - 1) < 0.01 and not v >> 15 & 1, "the wrong speed"
+            self.b.wired(7, "A9", "A10")
+        if off == 0x20:
+            self.lost = self.lost and not v & 8
+        if off == 0x28:
+            self.b.said += bytes([v & 0xFF])
+        self.v[off] = v
+
+
+class Rtc(Unit):
+    """The calendar; it lives in the backup domain (`Board.calendar`)."""
+    KEYS = [0xCA, 0x53]
+
+    def __init__(self, *a):
+        super().__init__(*a)
+        self.keys, self.init, self.new = [], False, {}
+
+    def now(self):
+        t, at = self.b.calendar
+        t += datetime.timedelta(microseconds=self.b.us - at)
+        bcd = lambda n: n // 10 << 4 | n % 10  # noqa: E731
+        return bcd(t.hour) << 16 | bcd(t.minute) << 8 | bcd(t.second), \
+            bcd(t.year % 100) << 16 | t.isoweekday() << 13 | bcd(t.month) << 8 | bcd(t.day)
+
+    def read(self, off, size):
+        if off in (0, 4):
+            return self.now()[off // 4] if self.b.calendar else 0
+        if off == 0xC:
+            return bool(self.b.calendar) << 4 | self.init << 7 | self.init << 6
+        return self.v.get(off, 0)
+
+    def write(self, off, size, v):
+        if off == 0x24:
+            self.keys.append(v & 0xFF)
+            return
+        assert self.keys[-2:] == self.KEYS, "the calendar is write-protected"
+        if off == 0xC:
+            bdcr = self.b.units[0x58024400].v.get(0x70, 0)
+            assert bdcr & 1 and bdcr >> 8 & 3 == 1 and bdcr >> 15 & 1, f"doesn't run on its crystal: {bdcr:X}"
+            if self.init and not v & 0x80:
+                assert self.v[0x10] == 127 << 16 | 255, "one second isn't a second"
+                n = [self.new[4] >> 16, self.new[4] >> 8 & 0x1F, self.new[4], self.new[0] >> 16, self.new[0] >> 8, self.new[0]]
+                assert self.new[4] >> 13 & 7, "no day of the week"
+                n = [(x & 0xFF) // 16 * 10 + (x & 15) for x in n]
+                self.b.calendar = datetime.datetime(2000 + n[0], *n[1:]), self.b.us
+            self.init = bool(v & 0x80)
+        if off in (0, 4, 0x10):
+            assert self.init
+            self.new[off] = v
+        self.v[off] = v
+
+
 class Core(Unit):
     """The processor's own registers, as far as they matter here."""
 
@@ -676,6 +760,9 @@ class Core(Unit):
         if 0x100 <= off < 0x180:
             self.v[off] = self.v.get(off, 0) | v
             return
+        if off == 0xF00:
+            b.pending.add(v & 0x1FF)
+            return
         if 0x200 <= off < 0x220:
             b.pending |= {(off - 0x200) * 8 + i for i in range(32) if v >> i & 1}
             return
@@ -686,6 +773,10 @@ class Core(Unit):
         if off == 0xDA0:
             region = self.v.get(0xD98, 0)
             b.regions[region] = (self.v.get(0xD9C, 0), v)
+        if size < 4:  # priorities are bytes
+            low, mask = 8 * (off & 3), (1 << 8 * size) - 1
+            off &= ~3
+            v = self.v.get(off, 0) & ~(mask << low) | (v & mask) << low
         self.v[off] = v
 
     def enabled(self, n):
@@ -697,7 +788,7 @@ class Core(Unit):
 # Option bytes of a chip set up as docs/STM32H7.md says: closed, our loader
 # first, its sectors write-protected and hidden.
 CLOSED = {0x200: 0x51, 0x208: 0x6A << 24, 0x218: 0xC0, 0x230: 223 << 16}
-TIM2, TAMP = 51, 13
+TIM2, TAMP, USART1 = 51, 13, 82
 
 
 class Board:
@@ -712,8 +803,10 @@ class Board:
         self.no_hse, self.no_rng, self.case, self.ok = True, False, False, False
         self.switch = {i: i <= 4 for i in range(1, 9)}
         self.chip = SecureChip()
+        self.typed, self.said, self.calendar, self.held = bytearray(), b"", None, ""
         self.w25, self.a, self.bb, self.aps = W25(self), M95(self, "A"), M95(self, "B"), Aps(self)
         self.flash = bytearray(self.loader.ljust(0x10000, b"\xff"))
+        self.quick = 0  # see `on_transfer`
         self.backup, self.restarts, self.nxp, self.reds = {}, [], None, []
         if image:
             for m in (self.w25, self.a, self.bb):
@@ -757,6 +850,8 @@ class Board:
         add(0x48020000, Rng), add(0x48021000, Saes), add(0x58004800, Dog)
         self.tim, self.sbs, self.tamp = add(0x40000000, Tim), add(0x58000400, Sbs), add(0x58004400, Tamp)
         self.tamp.v.update(self.backup)
+        self.usart = add(0x42001000, Usart)
+        add(0x58004000, Rtc)
         self.core = Core(self, 0xE000E000)
         self.dog_on, self.fed, self.same, self.times, self.other = False, self.us, None, 0, {}
         self.inside, self.asked, self.pending, self.regions, self.working, self.hide, self.in_firmware = [], False, set(), {}, False, False, False
@@ -823,7 +918,8 @@ class Board:
             if base == 0xE000E000:
                 self.core.write(off, size, v)
                 if self.pending:
-                    self.stop()
+                    # At the next read: a write that stops is done twice.
+                    self.look = 0
                 return
             u = self.units.get(at & ~0x3FF)
             if u:
@@ -841,6 +937,21 @@ class Board:
             assert at >= 0x0800C000, "writes over the loader"
             assert bytes(uc.mem_read(at, size)) == b"\xff" * size, "writes flash twice"
         except AssertionError as e:
+            self.stop(e)
+
+    def on_transfer(self, uc, at, size, _):
+        """`quick`: the address of the firmware's `transfer(self, buf)` for
+        the backup chips.  Does the whole of it at once, for tests that move
+        megabytes; the others go through the port's registers."""
+        try:
+            result, _, buf, n = (uc.reg_read(r) for r in (R.UC_ARM_REG_R0, R.UC_ARM_REG_R1, R.UC_ARM_REG_R2, R.UC_ARM_REG_R3))
+            chip = next((c for c in (self.a, self.bb) if c.selected), None)
+            if chip:
+                uc.mem_write(buf, bytes(map(chip.byte, uc.mem_read(buf, n))))
+            self.us += 2 * n
+            uc.mem_write(result, b"\xff")  # Ok(())
+            uc.reg_write(R.UC_ARM_REG_PC, uc.reg_read(R.UC_ARM_REG_LR))
+        except Exception as e:  # noqa: BLE001
             self.stop(e)
 
     def on_nothing(self, uc, kind, at, size, v, _):
@@ -869,14 +980,37 @@ class Board:
             u = next(u for b, u in self.units.items() if GPIO.get(b) == p[0])
             assert u.function(int(p[1:])) == function, f"P{p} isn't handed over"
 
-    KEYS = {("A", 1): "R1", ("A", 2): "R2", ("A", 3): "R3", ("B", 0): "R4", ("C", 0): "C1", ("C", 1): "C2", ("A", 0): "C3"}
+    KEY_WIRES = {("A", 1): "R0", ("A", 2): "R1", ("A", 3): "R2", ("B", 0): "R3", ("C", 0): "C0", ("C", 1): "C1", ("A", 0): "C2"}
+    KEYS = "0ABC\r123Dv456E^789F<"
+
+    def key_wires(self, name):
+        """Low if driven low, or through the diodes of switch 5 or a key."""
+        pins = {v: self.drive(*k) for k, v in self.KEY_WIRES.items()}
+        joined = [("C2", "R3")] if self.switch[5] else []
+        for k in self.held.replace(" ", ""):
+            r, n = divmod(self.KEYS.index(k), 5)
+            ends = (f"R{r}", f"C{n // 2}")
+            joined.append(ends[::-1] if n % 2 else ends)
+        return 0 if pins[name] == 0 or any(a == name and pins[b] == 0 for a, b in joined) else 1
+
+    def press(self, text):
+        """Type on the keys, as quickly as a person might."""
+        # It wants to see them all up first.
+        for self.held in " ".join(f" {text} ").replace("  ", " "):
+            end = self.us + 60_000
+            self.run(lambda: self.us > end)
+
+    def say(self, command, *ends, **k):
+        """On the serial port: what comes until one of `ends`."""
+        at, ends = len(self.said), ends or ("\r\nOK\r\n",)
+        self.typed += command.encode() + b"\r"
+        self.run(lambda: any(e.encode() in self.said[at:] for e in ends), **k)
+        return self.said[at:].decode().replace("\r\n", "\n")
 
     def level(self, port, pin):
         d, at = self.drive(port, pin), (port, pin)
-        if at == ("A", 0) and self.switch[5] and self.drive("B", 0) == 0:
-            return 0  # ZEROISE ARM, through its diode
-        if at in self.KEYS:
-            return 1 if d is None else d
+        if at in self.KEY_WIRES:
+            return self.key_wires(self.KEY_WIRES[at])
         ground = {("B", 8): self.switch[6], ("B", 4): self.switch[7], ("B", 9): self.switch[8], ("C", 13): self.case, ("B", 1): self.ok}
         if at in ground:
             return int(not ground[at])
@@ -935,6 +1069,8 @@ class Board:
                 self.uc.mem_protect(0x08000000, 7 * 0x2000, 0)
             self.uc.mem_protect(WINDOW, 1 << 20, UC_PROT_READ | UC_PROT_EXEC)
             self.in_firmware = True
+            if self.quick:
+                self.uc.hook_add(UC_HOOK_CODE, self.on_transfer, begin=self.quick, end=self.quick)
             _, shut = self.regions[0]
             base, window = self.regions[2]
             assert shut >> 24 & 7 == 0 and shut & 1, "the other outside memory is shut"
@@ -964,6 +1100,8 @@ class Board:
                     self.tick(200)  # it waits for an interrupt
                 if self.tim.look():
                     self.pending.add(TIM2)
+                if self.usart.look():
+                    self.pending.add(USART1)
                 if self.tamp.v.get(0x2C, 0) & 1 and self.case:
                     self.pending.add(TAMP)
                 self.interrupts()

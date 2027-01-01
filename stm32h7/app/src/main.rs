@@ -9,6 +9,8 @@
 
 mod board;
 mod panel;
+#[cfg(feature = "serial-cli")]
+mod serial;
 
 use cortex_m_rt::{entry, exception};
 use defmt_rtt as _;
@@ -54,6 +56,8 @@ fn main() -> ! {
     interrupt::LPUART1.set_priority(Priority::P6);
     let above: SendSpawner = ABOVE.start(interrupt::LPUART1);
     above.spawn(feeder().expect("task"));
+    #[cfg(feature = "serial-cli")]
+    above.spawn(serial::sender().expect("task"));
 
     // Without the crystal there is no USB; the screen says so.
     let Some(usb_pins) = usb_pins else {
