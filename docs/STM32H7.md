@@ -15,7 +15,7 @@ What is the same as on "Large" is in its guide: the screen, the APPROVE lights, 
 | `u5boot/src/outside.rs` | The loader's decisions, tested on a PC |
 | `stm32h7/hw` | The chip's registers |
 | `stm32h7/loader` | The loader (41 KB of its 48 KB) |
-| `stm32h7/app` | The firmware: pins, clocks, USB, serial port (658 KB of 1 MB) |
+| `stm32h7/app` | The firmware: pins, clocks, USB, serial port (841 KB of 1 MB, of which 184 KB is [M-of-N signing](../threshold/README.md)) |
 | `stm32h7/emu*` | The same firmware on an emulated Cortex-M7 (QEMU) |
 | `stm32h7/tests` | Tests, and `whole.py`, a model of the whole board |
 | `stm32h7/image.py` | Makes, signs and checks images |
