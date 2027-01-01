@@ -1,6 +1,6 @@
 # Family 6, ball version: specification
 
-Version 0.1, 1 January 2027, for board family 6, ball version, rev A. **No box has been built or ordered, and no firmware for this chip exists yet.**
+Version 0.2, 1 January 2027, for board family 6, ball version, rev A. **No box has been built or ordered, and no firmware for this chip exists yet.**
 
 This is what the finished box must do. It starts from the ["Large" specification](large-spec.md), which still holds wherever this page says nothing. How the board is drawn and priced is in its [README](../hsm-board-v6/ball/README.md).
 
@@ -19,7 +19,7 @@ This is what the finished box must do. It starts from the ["Large" specification
 - **The ball version goes ahead,** with the backup memory and the backup lock on switch 8. I read "that toggle" as switch 8.
 - **Two 4 MB backup chips each hold the keys and the firmware,** beside the 64 MB flash. Any two of the three can die and the box should still start with its keys.
 - **The largest job is firmware:** a new loader, storage and chip drivers. Most of the everyday features exist for family 5a.
-- **Writing this page turned up six points that older pages miss or get wrong for this board.** They are [listed below](#where-this-page-differs-from-older-ones).
+- **Writing this page turned up five points that older pages miss or get wrong for this board.** They are [listed below](#where-this-page-differs-from-older-ones).
 - **Potting is undecided.** Nothing here depends on it.
 
 ## The board
@@ -95,7 +95,7 @@ Full rules: [storage and recovery][store]. "Three copies" means the 64 MB flash,
 | K7 | All copies are read through once a day while the box has power. Family 5a would gain from this too | [Storage review][sreview] | Designed |
 | K8 | Lights 2, 3 and 4 show trouble with backup A, backup B and the 64 MB flash | [Storage rules][store] | Lights 2 and 3 built. Light 4 designed |
 | K9 | An update writes backup A, backup B, then the flash. Only then does it raise the lowest accepted version | [Storage rules][store] | Designed. The order passes in a model |
-| K10 | Data that lives only on the 64 MB flash, such as W72 keys, certificates and logs, gets the self-repairing block scheme (any 4 of 16 blocks rebuild the data) | Asked | Designed on paper only. It doesn't help if the whole chip dies |
+| K10 | Data that lives only on the 64 MB flash, such as W72 keys, gets the self-repairing block scheme (any 4 of 16 blocks rebuild the data) | Asked | Designed on paper only. It doesn't help if the whole chip dies |
 
 **What the backup chips can't do:** if the main chip or the SE052F dies, that box's keys are gone. Only an outside backup restored on a second box brings them back.
 
@@ -142,7 +142,7 @@ Full rules: [storage and recovery][store]. "Three copies" means the 64 MB flash,
 | C1 | ML-DSA-87 and ML-KEM-1024 as defaults. RSA stays. P-256 and the other curves NIST is retiring stay off | Asked | Built |
 | C2 | Every use of a private key needs a press, unless the security officer turns that off for that key | Existing rule | Built |
 | C3 | Fast signing through PKCS#11 | Asked | Driver built. Speed on this chip unknown |
-| C4 | The screen shows the names and dates in a certificate before it is signed | [Command audit][audit] | Proposed. Today it shows the operation, key number and algorithm |
+| C4 | The screen shows the names and dates in a certificate before it is signed | [Command audit][audit] | Built for the serial commands ([PR 41][pr41]): the first 16 characters of the name, the CA's key, the last day and the start of the new key's code. Signing from a PC still shows only the operation, key number and algorithm |
 | C5 | The most important CA key can live in the SE052F, as P-384 or RSA. It can't do ML-DSA | Asked, and [FIPS re-check][fips] | Designed on paper only |
 | C6 | Signing with the W72, under rules W1 to W6 of the ["Large" specification](large-spec.md#keys-in-the-w72). Never a root key | Asked | Separate W72 firmware built, for ML-DSA-65. The link to the main chip is not |
 | C7 | Self-tests at every start, and an error state that refuses everything | [FIPS re-check][fips] | Built |
@@ -154,27 +154,29 @@ The ball chip's larger outside memory doesn't help C10, because what is short is
 
 ## Commands on the serial port
 
-**Nothing on the box reads the serial port yet.** The [command audit][audit] has the full list: 25 two-letter commands, and 3 that can wait.
+**The commands are built in [PR 41][pr41], which isn't merged yet.** They pass on a PC and on the emulated board, except where the table says otherwise. No board's firmware, family 5a's included, connects them to its serial port yet. The [guide][cli] lists them all.
 
 | # | Requirement | From | State |
 | --- | --- | --- | --- |
-| S1 | The 25 commands of the audit, which cover the whole CA process | Asked, and [audit][audit] | Proposed. The work behind many of them is built, and driven from a PC |
-| S2 | `WZ` (wipe) and `PC` (print) are left out. Wiping stays on the switch | [Audit][audit] | Proposed |
-| S3 | The clock can be set and read (`CK`). Every certificate needs the date | Asked | Not built. Proposed as a command |
-| S4 | Certificates of about 7,500 bytes can be stored. Today's limit is 1,024 | [Audit][audit] | Proposed. Needs room on the 64 MB flash |
-| S5 | A log of what the box did, never with a PIN or a share in it | [Audit][audit] | Proposed |
-| S6 | **Storage and recovery commands, which the audit doesn't have.** See below | This page | Proposed |
-| S7 | The box's serial number is shown by `ST`, and PC tools choose a box by it | Asked | Built in `mldsa-ca.py`. Not yet in the PKCS#11 driver or on the box |
+| S1 | The 25 commands of the audit, which cover the whole CA process | Asked, and [audit][audit] | Built |
+| S2 | No wipe and no firmware update over this port. `WZ` and `FU` only say where to do them: the ZEROISE switch, and USB | [Audit][audit] | Built |
+| S3 | The clock can be set and read (`CK`). Every certificate needs the date | Asked | Command built. **Keeping the time without power is not:** that waits for the ball board's firmware. Until then, set the clock after each start |
+| S4 | ML-DSA-87 certificates of about 7,500 bytes can be stored | [Audit][audit] | Built, for 6 certificates, in parts in the key store. **It doesn't need the 64 MB flash.** The register of issued certificates holds 144 |
+| S5 | A log of what the box did, never with a PIN or a share in it | [Audit][audit] | Built. It keeps the newest 240 to 360 entries and isn't signed |
+| S6 | **Storage and recovery commands, which the audit doesn't have.** See below | This page | Built for family 5a's storage. `OD` and `AS` have run on a PC only |
+| S7 | The box's serial number is shown by `ST`, and PC tools choose a box by it | Asked | Built in `ST` and `mldsa-ca.py`. Not yet in the PKCS#11 driver |
 
-Suggested names for S6. The command line's own work may change them:
+The commands of S6:
 
-| Command | Does | Needs | Behind it today |
-| --- | --- | --- | --- |
-| `HL` | Shows the health of all three memories, the lock and the SE052F | Nothing | Built, for the PC |
-| `RP` | Checks and repairs all copies now | User PIN | Built, for the PC |
-| `OD` | Opens a refused store without changing it | Officer's PIN and a press | Built, without the press |
-| `AS` | Accepts an older store, after showing how many changes are lost | Officer's PIN and a press | Built, without the press |
-| `FS` | Starts an empty store | Officer's PIN if one is set, and a press | Built, without the press |
+| Command | Does | Needs |
+| --- | --- | --- |
+| `HL` | Shows the state of the key store's copies and the SE052F | Nothing |
+| `RP` | Checks every copy and mends what differs | Either PIN |
+| `OD` | Opens a refused store, to read only | Officer's PIN and a press |
+| `AS` | Accepts an older store, after showing how many changes are lost | Officer's PIN and a press |
+| `FS` | Starts an empty store | Officer's PIN if one is set, and a press |
+
+**Still to do for this board:** `HL` has to cover the 64 MB flash as the third copy, and say whether switch 8 is on. Today it only hints at the lock.
 
 ## Where this page differs from older ones
 
@@ -236,9 +238,8 @@ On a real board only:
 1. Loader size with both drivers, because everything else depends on it.
 2. The three-copy key store on the SE052F's number and hash.
 3. Backup lock and wipe, with L5 and L6 decided.
-4. The command line, starting with the commands that sign nothing.
-5. Certificates and the log on the 64 MB flash.
-6. The W72 link, then threshold signing.
+4. The command line on the serial port, with the battery clock.
+5. The W72 link, then threshold signing.
 
 ## Sources
 
@@ -256,6 +257,8 @@ Read on 1 January 2027: the project pages linked above, the board file in [PR 36
 [sreview]: ../review/storage-redundancy-2027-01-01.md
 [fips]: ../review/rev-c-fips-recheck-2026-12-31.md
 [audit]: large-commands.md
+[cli]: https://github.com/Ziggista/HSM-lol/blob/84a2c13bac9134c1b349ce210d4c3026fff44179/docs/SERIAL_CLI.md
+[pr41]: https://github.com/ziggista/hsm-lol/pull/41
 [pr36]: https://github.com/ziggista/hsm-lol/pull/36
 [an4230]: https://www.st.com/resource/en/application_note/an4230-stm32-microcontroller-random-number-generation-validation-using-the-nist-statistical-test-suite-stmicroelectronics.pdf
 [e255]: https://csrc.nist.gov/projects/cryptographic-module-validation-program/entropy-validations/certificate/255
