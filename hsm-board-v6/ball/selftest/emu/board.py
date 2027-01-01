@@ -704,7 +704,7 @@ class Board:
         self.flash = bytearray(self.image.ljust(0x10000, b"\xff"))
         self.cell, self.backup, self.bdcr, self.clock0 = True, {}, 0, None
         self.symbols = self.restarts = 0
-        self.log = ""
+        self.log = self.all = ""
         for k, v in faults.items():
             assert hasattr(self, k), k
             setattr(self, k, v)
@@ -933,6 +933,7 @@ class Board:
         t = self.uart.out.decode("ascii", "replace")
         self.uart.out.clear()
         self.log += t
+        self.all += t
         return t
 
     def interrupt(self):

@@ -13,6 +13,8 @@ import sys
 import traceback
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+import selftest  # noqa: E402
+
 sys.path.insert(0, os.path.join(HERE, "emu"))
 try:
     from board import Board, symbol
@@ -182,6 +184,10 @@ def good():
     b.unplug(60)
     got, v = report(b)
     assert v == "PASS", got
+    # The PC's program reads the same from what the board said.
+    w = selftest.Watch(show=lambda t: None)
+    w.feed(b.all.encode())
+    assert w.result == "PASS" and set(w.got) == set(LIGHT) and not w.ask, (w.result, w.got)
     # "Start over" is for the next board, or after a repair.
     b.say("NW\r")
     assert results(b)[1] == "TODO"
