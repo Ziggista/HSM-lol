@@ -257,11 +257,15 @@ mldsa-ca.py intermediate --key 1 --ca root.pem --csr people.csr  --purpose clien
 mofn-ca.py make --need 3 --name "Lab root" --out root.mofn                 # all 5 boxes plugged in
 mofn-ca.py root root.mofn --cn "Lab Root" --out root.pem                   # any 3 boxes
 mofn-ca.py issue root.mofn --ca root.pem --csr leaf.csr --out leaf.pem     # any 3 boxes
+mofn-ca.py replace root.mofn                                               # the new box and any 3 old ones
 ```
 
 - **Compare the code before you press.** A hacked computer can show a false name for what you sign. To be sure, save the request with `--save-signed FILE`, then run `mofn-ca.py code FILE` on a second computer and compare that code with the screens.
 - **Not the same as backup shares.** In [drawing 9](#9-backup-and-restore), 2 of 3 people can restore a key, and the restored box then signs alone. Here 3 of 5 are needed for every signature, and the key is never whole.
-- **A box's part has no backup.** At 3 of 5, two boxes can be lost. If a third goes, the key is gone.
-- **Start with a new key.** An existing CA key can't be split, and a lost box can't be replaced. Each needs a new key and CA.
+- **Replace a lost or broken box soon.** Any 3 old boxes can give a new one its part, and the key and certificates stay. With fewer than 3 left, the key is gone. A key that needs all its boxes, such as 5 of 5, can't replace any.
+- **Check the new box's own screen when replacing.** If its code differs from the other three, stop: the wrong box would get a real part of the key.
+- **A stolen box still works,** even after it's replaced. Make a new key and CA.
+- **Replacing goes beyond the published method,** and [nobody has proved it safe](https://github.com/ziggista/hsm-lol/blob/claude/project-thread-i51v90/threshold/README.md#how-a-box-is-replaced) in this combination.
+- **Start with a new key.** An existing CA key can't be split, and the number of boxes can't change later.
 - **Other sizes work too:** 2 to 5 boxes, with at least 2 signing.
 - **Not ready for real keys.** The method isn't peer reviewed, and pending patents may cover it.
