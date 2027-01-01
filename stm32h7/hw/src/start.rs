@@ -55,6 +55,40 @@ pub fn clocks() {
     while RCC.cfgr().read().sws() != Sw::PLL1_P {}
 }
 
+/// Undo what another program did to the clocks, caches and interrupts, so
+/// that [`clocks`] finds them as after a reset.  For a program that ST's
+/// loader starts.
+pub fn after_another() {
+    use rcc::vals::*;
+    cortex_m::interrupt::disable();
+    // SAFETY: nothing else runs, and interrupts are off.
+    let mut p = unsafe { cortex_m::Peripherals::steal() };
+    p.SYST.disable_counter();
+    p.SYST.disable_interrupt();
+    for (off, clear) in [(0x180, 0x280)]
+        .into_iter()
+        .flat_map(|(e, c)| (0..8).map(move |i| (0xE000_E000 + e + 4 * i, 0xE000_E000 + c + 4 * i)))
+    {
+        crate::set(off, !0);
+        crate::set(clear, !0);
+    }
+    p.SCB.disable_dcache(&mut p.CPUID);
+    p.SCB.disable_icache();
+
+    // On the internal oscillator, undivided, with the PLL off.
+    RCC.cr().modify(|w| {
+        w.set_hsion(true);
+        w.set_hsidiv(Hsidiv::DIV1);
+    });
+    while !RCC.cr().read().hsirdy() {}
+    RCC.cfgr().modify(|w| w.set_sw(Sw::HSI));
+    while RCC.cfgr().read().sws() != Sw::HSI {}
+    RCC.cr().modify(|w| w.set_pllon(0, false));
+    while RCC.cr().read().pllrdy(0) {}
+    RCC.ahbperckselr()
+        .modify(|w| w.set_xspi2sel(Xspisel::HCLK5));
+}
+
 /// Every port the loader uses gets its clock.
 pub fn ports() {
     RCC.ahb4enr().modify(|w| {
