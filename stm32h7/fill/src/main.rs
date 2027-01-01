@@ -176,9 +176,9 @@ fn about(f: &mut Flash) {
     b[2..5].copy_from_slice(&who(f));
     // Bit 0: a key store was here once.
     let mut first = [0; 8];
-    b[5] = (0..32u32).any(|s| {
-        f.read_plain((512 + s) * SECTOR as u32, &mut first) && first == *b"HSM6ROOT"
-    }) as u8;
+    b[5] = (0..32u32)
+        .any(|s| f.read_plain((512 + s) * SECTOR as u32, &mut first) && first == *b"HSM6ROOT")
+        as u8;
     b[6..10].copy_from_slice(&single::floor(&Internal, VERSION).to_le_bytes());
     b[10..].copy_from_slice(&hw_h7::chip_id().to_le_bytes());
     answer(DONE, &b);
