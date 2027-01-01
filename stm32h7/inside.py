@@ -56,7 +56,7 @@ class Chip:
     """Where things go on the board."""
     BASE = 0x00000000
     WINDOW = 0x90000000
-    CORE = 96 << 10         # the most the core may take; the rest is work area
+    CORE = 112 << 10        # the most the core may take; the rest is work area
     # Variables are moved here, largest first, where they fit.
     ROOM = [(0x24040000, 0x32000), (0x20000000, 0x10000), (0x30000000, 0x8000)]
 
@@ -75,8 +75,15 @@ ALWAYS = re.compile(r"9inside_h7|^inside_|^__aeabi_mem|^mem(cpy|move|set|cmp)$|c
 # What the interrupts of USB and the clock run: too often, and too urgent, to
 # be fetched each time.  The emulated board has neither.
 URGENT = re.compile(r"on_interrupt|time_driver|TIM2|OTG_HS|LPUART1|USART1|21embassy_time_queue|14embassy_executor3raw")
+# What each byte to a chip on the board goes through: in pieces, these and
+# the code that wants the bytes would keep replacing each other.
+BUSES = re.compile(r"6hsm_h75board.*(3Bus|SpiPort|10read_image)|13embassy_stm32(3i2c|3spi|4gpio)|5hw_h7(4xspi|5flash|4saes)|"
+                   r"12embassy_time|11secure_chip5se05x2t1|7storage6mirror")
+# Tiny ones that everything calls, whatever piece they would be in.
+HELPERS = re.compile(r"SliceIndex|6subtle|8split_at|13crypto_bigint10primitives|UintRef|7ctutils6choice")
 # The drivers read these for every byte on a bus.  The emulated board has none.
-DRIVERS = re.compile(r"13embassy_stm32.*4info4INFO|^_RNv\w*6hsm_h75board")
+# The last two are the self-tests' tables.
+DRIVERS = re.compile(r"13embassy_stm32.*4info4INFO|^_RNv\w*6hsm_h75board|^mlk_zetas$|^<internal>:\(\.rodata\.cst8\)")
 # Signed or checked by itself, and written after the hashes are made.
 RAW = re.compile(r"selftest15IMAGE_SIGNATURE")
 
@@ -420,13 +427,14 @@ class Cut:
             core.add(a)
             todo += [t for t in self.callees(a) if t.kind == "code"]
         self.must = set(core)
-        wanted = [a for a in self.code if any(URGENT.search(n) for n in a.names)] if self.c is Chip else []
+        wanted = [a for a in self.code if any(URGENT.search(n) or BUSES.search(n) for n in a.names)] if self.c is Chip else []
         known = collections.defaultdict(list)
         for a in self.code:
             known[tag(a.name())].append(a)
         # Written to run from RAM because it is an inner loop.
         wanted += [a for a in self.code if a.section != ".text"]
         wanted += [a for name in self.hot for a in known[name]]
+        wanted += [a for a in self.code if a.size <= 64 and HELPERS.search(a.name())]
         room = self.c.CORE - HEADER - 27 * 1024      # for the tables, entries and constants
         used = sum(a.size + 3 & ~3 for a in core)
         for a in wanted:
@@ -437,7 +445,7 @@ class Cut:
         self.core_constants = []
         pinned = {t for a in self.must if "9inside_h7" in a.name() for t in self.callees(a) if t.kind == "const"}
         drivers = {t for a in self.p.atoms if DRIVERS.search(a.name()) for t in (a, *self.callees(a))
-                   if t.kind == "const" and t.size <= 64} if self.c is Chip else set()
+                   if t.kind == "const" and (t is a or t.size <= 64)} if self.c is Chip else set()
         # And the tables by which the rest finds them.
         drivers |= {a for a in self.p.atoms if a.kind == "const" and a.size <= 64 and self.c is Chip
                     and any(t.kind == "code" and DRIVERS.search(t.name()) for t in self.callees(a))}

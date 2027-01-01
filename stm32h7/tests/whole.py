@@ -1333,7 +1333,7 @@ class Board:
             if self.options.get(0x230):
                 self.uc.mem_protect(0x08000000, 7 * 0x2000, 0)
             self.in_firmware = True
-            core = bytes(self.uc.mem_read(CODE, 96 << 10))
+            core = bytes(self.uc.mem_read(CODE, 112 << 10))
             isr = struct.unpack_from("<I", core, 0x400 + 4 * 16)[0] & ~1
             self.uc.hook_add(UC_HOOK_CODE, self.on_isr, begin=(at := core.index(b"\xef\xf3\x05\x80", isr) + 4), end=at)
             if self.quick:
