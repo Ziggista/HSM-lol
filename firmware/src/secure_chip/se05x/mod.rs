@@ -26,6 +26,7 @@
 //! the secrets and use up the attempts.  They can't read a secret.
 
 mod scp03;
+mod state;
 mod t1;
 
 #[cfg(test)]
@@ -673,5 +674,21 @@ impl<B: Bus> SecureChip for Se05x<B> {
         } else {
             Err(ChipError::Link)
         }
+    }
+
+    fn state(&mut self) -> Result<State, ChipError> {
+        self.newest_state()
+    }
+    fn commit_state(&mut self, next: &State) -> Result<(), ChipError> {
+        self.make_newest(next)
+    }
+    fn forget_old_key(&mut self) -> Result<(), ChipError> {
+        self.overwrite_old_key()
+    }
+    fn forget_store_keys(&mut self) -> Result<(), ChipError> {
+        self.overwrite_all_keys()
+    }
+    fn check_version(&mut self, mine: u32) -> Result<(), ChipError> {
+        self.witness_version(mine)
     }
 }
