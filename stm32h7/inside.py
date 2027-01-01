@@ -82,6 +82,8 @@ URGENT = re.compile(r"on_interrupt|time_driver|TIM2|OTG_HS|LPUART1|USART1|21emba
 # the code that wants the bytes would keep replacing each other.
 BUSES = re.compile(r"6hsm_h75board.*(3Bus|SpiPort|10read_image)|13embassy_stm32(3i2c|3spi|4gpio)|5hw_h7(4xspi|5flash|4saes)|"
                    r"12embassy_time|11secure_chip5se05x2t1|7storage6mirror")
+# Reads its table for every byte that is checked, here and on the emulated board.
+SUMS = re.compile(r"7storage5crc32")
 # And each letter on the screen, and the look at the keys while it waits for
 # one; the constants are the font.
 SCREEN = re.compile(r"4port6screen|17embedded_graphics|12CharSearcher|3str4iterNtB2_5Chars|15encode_utf8_raw|rectangle6points|"
@@ -445,6 +447,7 @@ class Cut:
                 todo += self.callees(a)
         self.must = set(core)
         wanted = [a for a in self.code if any(x.search(n) for n in a.names for x in (URGENT, BUSES, SCREEN))] if self.c is Chip else []
+        wanted += [a for a in self.code if SUMS.search(a.name())]
         known = collections.defaultdict(list)
         for a in self.code:
             known[tag(a.name())].append(a)
@@ -463,6 +466,7 @@ class Cut:
         pinned = {t for a in self.must if "9inside_h7" in a.name() for t in self.callees(a) if t.kind == "const"}
         drivers = {t for a in self.p.atoms if DRIVERS.search(a.name()) for t in (a, *self.callees(a))
                    if t.kind == "const" and (t is a or t.size <= 64)} if self.c is Chip else set()
+        drivers |= {a for a in self.p.atoms if a.kind == "const" and SUMS.search(a.name())}
         # And the tables by which the rest finds them.
         drivers |= {a for a in self.p.atoms if a.kind == "const" and a.size <= 64 and self.c is Chip
                     and any(t.kind == "code" and DRIVERS.search(t.name()) for t in self.callees(a))}

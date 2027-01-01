@@ -26,8 +26,8 @@
 //! ciphertext.  The blake2s field covers the decrypted plaintext only and is
 //! verified by the key management layer after decryption.
 
+use crate::storage::crc32::Hasher as Crc32Hasher;
 use blake2::{Blake2s256, Digest};
-use crc32fast::Hasher as Crc32Hasher;
 use pico2hsm_core::{error::StorageError, storage::ObjectHeader};
 
 // Byte offset of the `crc32` field within a serialised `ObjectHeader`.

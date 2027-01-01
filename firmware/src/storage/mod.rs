@@ -14,6 +14,7 @@
 //! multi-chip layers were removed in 2.0 (STORAGE_V2 §12).
 
 pub mod binding;
+pub mod crc32;
 pub mod flash_layout;
 #[cfg(any(feature = "stm32h7s3", test))]
 pub mod health_log;
