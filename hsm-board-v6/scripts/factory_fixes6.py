@@ -9,9 +9,9 @@ mm=pcbnew.FromMM; X=pcbnew.VECTOR2I_MM; path=pathlib.Path(sys.argv[1]); name=pat
 W='WSON-8-1EP_8x6mm_P1.27mm_EP3.4x4.3mm'
 PASTE={'U7':((.9,1.125),(1.27,1.63)),'U6':((.65,.65),(.9,.9))}   # opening centre and size, in the part's own directions
 cross=lambda row,col:[(x,0) for x in row]+[(0,y) for y in col]    # offsets on the board, millimetres
-HOLES={'HSM6':{'U6':cross((),(-1,-.5,.5,1)),'U7':cross((-1.5,-1,-.5,0,.5,1,1.5),(-1,-.5,.5,1,1.5))},
- 'HSM6B':{'U6':cross((),(-1,-.5,.5,1)),'U7':cross((-1.5,-1,-.5,0,.5,1.5),(-1.5,-1,-.5,.5,1,1.5))}}
-HOLE={'HSM6':(.5,.25),'HSM6B':(.45,.2)}   # copper and drill
+HOLES={'HSM6':{'U6':cross((),(-1.1,-.5,.5,1.1)),'U7':cross((-1.9,-1.3,-.65,0,.65,1.3),(-.65,.65,1.3))},
+ 'HSM6B':{'U6':cross((),(-1.1,-.5,.5,1.1)),'U7':cross((-1.9,-1.3,-.65,0,.6,1.4),(-1.3,-.65,.65,1.3))}}   # copper rings at least 0.15 mm apart
+HOLE={'HSM6':(.45,.25),'HSM6B':(.45,.2)}   # copper and drill
 MOVE={'HSM6B':(('/W_SCK',(81.5,98.3),(81.49,98.31)),('GND',(116.8,101.6),(116.9,101.65)),('/SCR_P1',(80,62.5),(80.05,62.5)),('GND',(124,78),(124.05,77.92))),
  'HSM5c-keys':(('GND',(58.4,80),(58.5,80)),)}
 
@@ -23,7 +23,7 @@ def set_paste(text,ref):
     text,n=re.subn(r'\t\(pad "" smd roundrect\n.*?\n\t\)\n',one,text,flags=re.S); assert n==4,n
     return text
 
-pro=path.with_suffix('.kicad_pro'); t=pro.read_bytes(); pro.write_bytes(re.sub(rb'("min_hole_clearance": )[\d.]+',rb'\g<1>0.2',t))
+pro=path.with_suffix('.kicad_pro'); t=pro.read_bytes(); pro.write_bytes(re.sub(rb'("min_hole_clearance": )[\d.]+',rb'\g<1>0.2',t).replace(b'"min_via_diameter": 0.5,',b'"min_via_diameter": 0.45,' if name=='HSM6' else b'"min_via_diameter": 0.5,'))
 b=pcbnew.LoadBoard(str(path)); F={f.GetReference():f for f in b.GetFootprints()}
 vias=lambda:[v for v in b.GetTracks() if v.Type()==pcbnew.PCB_VIA_T]
 if name in HOLES:
@@ -42,6 +42,7 @@ if name in HOLES:
         for x,y in off:
             v=pcbnew.PCB_VIA(b); v.SetPosition(c+X(x,y)); v.SetWidth(mm(HOLE[name][0])); v.SetDrill(mm(HOLE[name][1])); v.SetNet(gnd); b.Add(v)
             gap=min(math.hypot(max(abs(v.GetPosition().x-p.GetPosition().x)-p.GetBoundingBox().GetWidth()/2,0),max(abs(v.GetPosition().y-p.GetPosition().y)-p.GetBoundingBox().GetHeight()/2,0)) for p in paste)/1e6-HOLE[name][1]/2
+            near=[math.hypot(v.GetPosition().x-o.GetPosition().x,v.GetPosition().y-o.GetPosition().y)/1e6 for o in vias() if o.GetPosition()!=v.GetPosition()]; assert min(near)>=HOLE[name][0]+.149,(ref,x,y,min(near))
             assert gap>.07,(ref,x,y,gap)
 for net,a,z in MOVE.get(name,()):
     a,z=X(*a),X(*z); v=[v for v in vias() if v.GetPosition()==a]; assert len(v)==1 and v[0].GetNetname()==net,(net,len(v)); v[0].SetPosition(z)
