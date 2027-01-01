@@ -1,6 +1,6 @@
 # Ball board: can the crypto run where probes can't reach?
 
-**Built on 2027-01-01.** The [firmware's guide](https://github.com/Ziggista/HSM-lol/blob/firmware/docs/STM32H7.md#the-program-runs-inside-the-chip) says how it works. It runs on the emulated chip and on the model of the board, never on a real chip. The rest of this page is the paper check from before, with [what came out differently](#what-came-out-differently).
+**Built on 2027-01-01.** The [firmware's guide](https://github.com/Ziggista/HSM-lol/blob/firmware/docs/STM32H7.md#the-program-runs-inside-the-chip) says how it works. It runs on the emulated chip and on the model of the board, never on a real chip. The rest of this page is the paper check from before, with [what came out differently](#what-came-out-differently). The opposite choice, running straight from the outside memory, has [its own paper study](program-outside-option.md).
 
 **Question:** can the crypto code be loaded before the outside working memory is set up, and then run protected?
 
