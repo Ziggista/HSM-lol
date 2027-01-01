@@ -26,6 +26,9 @@ compile_error!("approve-button: only the Pico 2 and RP2354A boards have the butt
 pub const SW_NOT_APPROVED: u16 = 0x6600;
 pub const TIMEOUT_S: u64 = 30;
 
+/// Presses that approved something since power-up, for the log.
+pub static APPROVALS: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
 /// Whether this build has the button.
 pub const ENABLED: bool = cfg!(feature = "approve-button");
 
@@ -94,8 +97,8 @@ impl Press {
 
 #[cfg(all(feature = "approve-button", target_arch = "arm"))]
 fn pressed(text: Option<&crate::port::screen::Lines>) -> bool {
-    use crate::{APDU_EPOCH, SESSION_EPOCH, WATCHDOG_HEARTBEAT};
-    use core::sync::atomic::Ordering::{Relaxed, SeqCst};
+    use crate::WATCHDOG_HEARTBEAT;
+    use core::sync::atomic::Ordering::Relaxed;
     use embassy_time::{block_for, Duration, Instant};
 
     let end = Instant::now() + Duration::from_secs(TIMEOUT_S);
@@ -113,7 +116,7 @@ fn pressed(text: Option<&crate::port::screen::Lines>) -> bool {
         }
         // The host is gone: don't let its request wait for a press meant
         // for the next one.
-        if Instant::now() > end || SESSION_EPOCH.load(SeqCst) != APDU_EPOCH.load(SeqCst) {
+        if Instant::now() > end || crate::requester_gone() {
             break false;
         }
         hw::set(hw::GREEN, tick / 25 % 2 == 0); // 4 Hz
@@ -122,6 +125,7 @@ fn pressed(text: Option<&crate::port::screen::Lines>) -> bool {
         WATCHDOG_HEARTBEAT.fetch_add(1, Relaxed);
         block_for(Duration::from_millis(5));
     };
+    APPROVALS.fetch_add(approved.into(), Relaxed);
     hw::live(false);
     hw::set(hw::GREEN, true);
     hw::answered(approved);
@@ -219,6 +223,7 @@ mod hw {
 #[cfg(all(feature = "approve-button", test))]
 fn pressed(_: Option<&crate::port::screen::Lines>) -> bool {
     mock::PRESSES.with(|p| p.set(p.get() + 1));
+    mock::note(crate::port::panel::asking());
     mock::ANSWER.with(|a| a.get())
 }
 
@@ -230,6 +235,14 @@ pub mod mock {
     std::thread_local! {
         pub static ANSWER: Cell<bool> = const { Cell::new(true) };
         pub static PRESSES: Cell<u32> = const { Cell::new(0) };
+        /// What the screen said at each press that had a text of its own.
+        pub static SAID: core::cell::RefCell<std::vec::Vec<std::string::String>> =
+            const { core::cell::RefCell::new(std::vec::Vec::new()) };
+    }
+    pub(super) fn note(text: Option<crate::port::screen::Lines>) {
+        if let Some(t) = text {
+            SAID.with(|s| s.borrow_mut().push(t.join("|")));
+        }
     }
     /// Run `f` with a button that nobody presses.
     pub fn unattended<R>(f: impl FnOnce() -> R) -> R {

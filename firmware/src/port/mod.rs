@@ -11,6 +11,7 @@
 //! - `panel`, `screen`, `zeroise`: a front panel, and the wipe that is
 //!   started there (host-tested);
 //! - `keypad`, `pin_pad`: PINs typed on the front panel (host-tested);
+//! - `serial`: the bytes of the serial command line's port;
 //! - `update`: a new image over USB, for the loader to install (host-tested).
 //!
 //! One processor core instead of two.  What ran on the RP2350's core1 runs
@@ -27,6 +28,8 @@ pub mod pin_pad;
 #[cfg(port)]
 pub mod run;
 pub mod screen;
+#[cfg(feature = "serial-cli")]
+pub mod serial;
 pub mod update;
 pub mod zeroise;
 
@@ -86,6 +89,15 @@ pub trait Chip: Sync {
     /// The internal flash, if a first-stage loader installs new images from
     /// its staging slot (`pico2hsm_u5boot::map`).
     fn staging(&self) -> Option<&'static dyn flash::PageFlash>;
+    /// The clock with its own battery, in seconds since 1970 (UTC).  `None`:
+    /// there is none, or it was never set or has lost power since.
+    fn utc(&self) -> Option<u64> {
+        None
+    }
+    /// Set it.  `false`: there is none, or it doesn't run.
+    fn set_utc(&self, _: u64) -> bool {
+        false
+    }
 }
 
 struct Slot(UnsafeCell<Option<&'static dyn Chip>>);
