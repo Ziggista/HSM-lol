@@ -138,15 +138,14 @@ def test_pins_set_from_the_pc_work_on_the_keys_and_the_other_way_round():
 def test_wrong_pins_block_it_and_a_power_cut_gives_no_free_guess():
     with boxed() as d:
         set_up(d)
-        # The plug pulled at the first write, and just after it.
+        # The plug pulled while the try is written, to its first copy and to
+        # its second.
         left = 3
         for writes in (1, 2):
-            d.cut_after(writes)
-            try:
-                assert login(d, "111111") == 0x63C0 + left - 1
-                d.cut_after(0)
-            except Dead:
-                d.select()
+            d.cut_after(writes, only_tries=True)
+            with pytest.raises(Dead):
+                login(d, "111111")
+            d.select()
             now = tries(d) & 0xF
             assert now in ((left, left - 1) if writes == 1 else (left - 1,)), (writes, left, now)
             left = now
@@ -218,11 +217,16 @@ def test_the_readers_own_command():
         assert d.after(b"V") == b"\xEF"
 
 
-@pytest.mark.parametrize("aid,ref,first,wrong", [
-    ("A000000308000010000100", 0x80, "123456", "999999"), ("D27600012401", 0x83, "12345678", "99999999")])
-def test_the_other_applets(aid, ref, first, wrong):
+@pytest.mark.parametrize("module,aid,ref,first,wrong", [
+    ("piv", "A000000308000010000100", 0x80, "123456", "999999"),
+    ("openpgp", "D27600012401", 0x83, "12345678", "99999999")])
+def test_the_other_applets(module, aid, ref, first, wrong):
     aid = bytes.fromhex(aid)
     with boxed() as d:
+        # `tools/modules.py test` names what it built in; without it, all is.
+        if module not in os.environ.get("HSM_MODULES", "piv+openpgp").split("+"):
+            assert d.send(0, 0xA4, 4, 0, aid)[1] == 0x6A82, "a card that isn't built in"
+            return
         d.ok(0, 0xA4, 4, 0, aid)
         assert d.send(0, 0x20, 0, ref, first.encode().ljust(8, b"\xFF"))[1] == 0x6985
         assert d.ask_pins(pad(0, 0x20, 0, ref), ("ENTER P", wrong)) == 0x63C2

@@ -118,8 +118,10 @@ class Device:
         self._send(b"R")
         self.version = self.wait_up()
 
-    def cut_after(self, writes):
-        self.ask(b"C", struct.pack("<I", writes))
+    def cut_after(self, writes, only_tries=False):
+        """Pull the plug in the middle of that write from now; `only_tries`:
+        of a PIN's tries, since the RSA stock writes when it likes."""
+        self.ask(b"C", struct.pack("<IB", writes, only_tries))
 
     def info(self):
         return dict(zip(("refused", "writes", "stack", "lights"), struct.unpack("<4I", self.ask(b"I"))))

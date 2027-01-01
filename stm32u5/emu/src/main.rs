@@ -259,8 +259,10 @@ fn simple(kind: u8, data: &[u8]) {
             uart::frame(b'B', &[]);
         }
         // Cut the power in the middle of the n-th write from now.
+        // The fifth byte: count only the PIN counter's writes.
         b'C' => {
             hold().fuel = u32::from_le_bytes([data[0], data[1], data[2], data[3]]);
+            hold().only_tries = data[4].into();
             uart::frame(b'C', &[]);
         }
         // Lose copy 0 or 1 (a memory chip) or 2 (internal flash).
