@@ -43,7 +43,7 @@ The box takes any split up to 8 shares. **You can't change a split later.** You 
 | | What happens | Today |
 | --- | --- | --- |
 | **Backup shares** (this page) | Two people bring the key back, and then it is whole | Works in the emulator |
-| **Threshold signing** ([drawing 14](README.md#14-m-of-n-issuing)) | Two people sign together, and the key is never whole | PC prototype. It makes new ML-DSA keys, so it **can't split a key you already have**, and can't sign for Bitcoin |
+| **Threshold signing** ([drawing 14](README.md#14-m-of-n-issuing)) | Several people sign together, and the key is never whole | Ball board only, run in emulators only. It makes new ML-DSA keys, so it **can't split a key you already have**, and can't sign for Bitcoin |
 | **Bitcoin multisig** | Bitcoin itself asks for two signatures from separate keys | Not part of this project's firmware. [Shelved](../bitcoin-multisig/README.md) |
 
 ## Lock it away
