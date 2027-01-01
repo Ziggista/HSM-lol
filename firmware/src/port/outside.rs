@@ -10,6 +10,7 @@ use super::nor::{Nor, NorPort};
 use super::zeroise::Outside;
 use crate::storage::mirror::{M95p32, MirrorChip, SpiPort, Wiped};
 use crate::storage::vouched::OWN_SECTORS;
+use crate::storage::wear::{Kind, Wear};
 use core::cell::RefCell;
 use pico2hsm_core::error::StorageError;
 use pico2hsm_u5boot::flash::{PageFlash, QUAD};
@@ -77,6 +78,9 @@ impl<T: MirrorChip> MirrorChip for Shared<T> {
     fn protect(&mut self, on: bool) -> Result<(), StorageError> {
         self.with(|m| m.protect(on))
     }
+    fn wear(&mut self, f: &mut dyn FnMut(&mut Wear)) {
+        self.with(|m| m.wear(f));
+    }
 }
 
 /// The firmware's place on it.
@@ -89,6 +93,10 @@ impl<T: MirrorChip> Slot for Shared<T> {
         crate::watchdog::progress();
         self.erase_sector(FIRST + sector).is_ok()
             && self.write(IMAGE_AT + sector * SECTOR as u32, data).is_ok()
+    }
+    fn wrong(&mut self, sector: u32) {
+        let at = IMAGE_AT / SECTOR as u32 + sector;
+        self.wear(&mut |w| w.note(at, Kind::Wrong));
     }
 }
 
@@ -213,6 +221,7 @@ impl FirmwareCheck {
         let c = self.memory;
         let slot = &mut *memories[c];
         if !outside::same_as(slot, running, h.len(), self.sector) {
+            slot.wrong(self.sector);
             let fixed = !(c > 0 && locked)
                 && self.is_sound(running, &h)
                 && outside::restore(slot, running, h.len(), self.sector);

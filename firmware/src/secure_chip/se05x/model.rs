@@ -910,10 +910,10 @@ fn a_wipe_deletes_the_sealed_secrets() {
     let free = || vault::status(true)[5..].to_vec();
     let empty = free();
     for gate in [Gate::User, Gate::SecurityOfficer] {
-        assert!(vault::seal(gate, b"648219", 3, &Secret::new([5; 32])).is_ok());
+        assert!(vault::seal(gate, b"648219", &[9; 16], 3, &Secret::new([5; 32])).is_ok());
     }
     assert_ne!(free(), empty);
     assert_eq!(vault::wipe(), Ok(()));
-    let r = vault::check_pin(Gate::User, b"648219", &vault::new_salt(true), &[0; 32]);
+    let r = vault::check_pin(Gate::User, b"648219", &[9; 16], &[0xFF; 32]);
     assert!(matches!(r, vault::Check::NoAnswer), "nothing to open");
 }

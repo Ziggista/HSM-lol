@@ -104,7 +104,7 @@ fn panic(info: &core::panic::PanicInfo<'_>) -> ! {
         .map_or((0, 0), |l| (l.line(), l.file().as_ptr() as u32));
     crumb(0xFA19_0000 | (line & 0xFFFF));
     crumb(file);
-    defmt::error!("{}", defmt::Display2Format(info));
+    defmt::error!("stopped at line {=u32}", line);
     cortex_m::asm::udf()
 }
 

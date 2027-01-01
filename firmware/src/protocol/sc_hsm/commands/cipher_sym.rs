@@ -8,6 +8,10 @@
 //! - AES-CTR (P2=0x03): `[nonce:16][data]`  (AES-256 only)
 //! - AES-GCM (P2=0x05): encrypt `[nonce:12][aad_len:2 BE][aad][plaintext]`
 //!                       decrypt `[nonce:12][aad_len:2 BE][aad][ct||tag]`
+//!                       P1=0x03: encrypt with the board's own nonce:
+//!                       `[aad_len:2 BE][aad][plaintext]`, answer `[nonce:12][ct||tag]`.
+//!                       The only GCM encryption in `approved-mode`: a nonce from
+//!                       the host could repeat (FIPS 140-3 IG C.H, scenario 2)
 //! - AES-CMAC (P2=0x06): `[message]`, P1 ignored; response is 16-byte tag
 
 use pico2hsm_core::{
@@ -29,6 +33,12 @@ pub const INS_CIPHER_SYM: u8 = 0x78;
 const P1_ENCRYPT: u8 = 0x01;
 /// P1: decrypt
 const P1_DECRYPT: u8 = 0x02;
+
+/// P1: encrypt with a nonce that the board makes (GCM only)
+const P1_ENCRYPT_OWN_NONCE: u8 = 0x03;
+
+/// Whether the host may choose the nonce of a GCM encryption.
+const HOST_NONCE: bool = !cfg!(feature = "approved-mode");
 
 /// P2: AES-CBC
 const P2_AES_CBC: u8 = 0x02;
@@ -107,7 +117,10 @@ pub fn handle(
         (P2_AES_CBC, P1_ENCRYPT) => Some(ALGO_AES_CBC_ENCRYPT),
         (P2_AES_CBC, P1_DECRYPT) => Some(ALGO_AES_CBC_DECRYPT),
         (P2_AES_CMAC, _) => Some(ALGO_AES_CMAC),
-        (P2_AES_CTR, _) | (P2_AES_GCM, P1_ENCRYPT | P1_DECRYPT) => None,
+        (P2_AES_GCM, P1_ENCRYPT) if !HOST_NONCE => {
+            return ApduResponse::err(SW_INS_NOT_SUPPORTED);
+        }
+        (P2_AES_CTR, _) | (P2_AES_GCM, P1_ENCRYPT | P1_DECRYPT | P1_ENCRYPT_OWN_NONCE) => None,
         _ => return ApduResponse::err(SW_INS_NOT_SUPPORTED),
     };
 
@@ -143,6 +156,7 @@ pub fn handle(
     match mode {
         P2_AES_CBC => handle_cbc(&km, direction, data),
         P2_AES_CTR => handle_ctr(&raw_key, data),
+        P2_AES_GCM if direction == P1_ENCRYPT_OWN_NONCE => gcm_with_own_nonce(&km, data),
         P2_AES_GCM => handle_gcm(&km, direction, data),
         P2_AES_CMAC => handle_cmac(&km, data),
         _ => ApduResponse::err(SW_INS_NOT_SUPPORTED),
@@ -267,6 +281,27 @@ fn handle_gcm(km: &KeyMaterial, direction: u8, data: &[u8]) -> ApduResponse {
     }
 }
 
+/// Encrypt under 96 random bits from the board's generator.
+fn gcm_with_own_nonce(km: &KeyMaterial, data: &[u8]) -> ApduResponse {
+    // [aad_len: 2 BE bytes][aad][plaintext]
+    let Some((len, rest)) = data.split_first_chunk::<2>() else {
+        return ApduResponse::err(SW_WRONG_LENGTH);
+    };
+    let Some((aad, plain)) = rest.split_at_checked(u16::from_be_bytes(*len).into()) else {
+        return ApduResponse::err(SW_WRONG_LENGTH);
+    };
+    let mut nonce = [0u8; symmetric::AES_GCM_NONCE_SIZE];
+    rand_core::RngCore::fill_bytes(&mut crate::protocol::sc_hsm::FwRng, &mut nonce);
+    let mut sealed: heapless::Vec<u8, 4112> = heapless::Vec::new();
+    if symmetric::aes_gcm_encrypt(km, &nonce, aad, plain, &mut sealed).is_err() {
+        return ApduResponse::err(SW_CONDITIONS_NOT_SATISFIED);
+    }
+    let mut out: heapless::Vec<u8, 4124> = heapless::Vec::new();
+    let _ = out.extend_from_slice(&nonce);
+    let _ = out.extend_from_slice(&sealed);
+    ApduResponse::ok(&out)
+}
+
 // ---------------------------------------------------------------------------
 // AES-CMAC
 // ---------------------------------------------------------------------------
@@ -376,7 +411,7 @@ mod tests {
             KmType::Rsa,
             KmType::Generic,
         ] {
-            for (p1, p2) in [(1, 2), (2, 2), (1, 3), (1, 5), (1, 6)] {
+            for (p1, p2) in [(1, 2), (2, 2), (1, 3), (3, 5), (1, 6)] {
                 let (mut state, mut store) = make_state_and_store(1, &[7; 32]);
                 store.obj.as_mut().unwrap().key_type = kind;
                 let mut raw = std::vec![0x80, INS_CIPHER_SYM, p1, p2, 32];
@@ -491,6 +526,10 @@ mod tests {
         enc_data.extend_from_slice(plaintext).unwrap();
 
         let enc_resp = run_cmd(&mut state, &mut store, P1_ENCRYPT, P2_AES_GCM, &enc_data);
+        if !HOST_NONCE {
+            assert_eq!(parse_sw(&enc_resp), SW_INS_NOT_SUPPORTED);
+            return;
+        }
         assert_eq!(parse_sw(&enc_resp), SW_OK, "GCM encrypt should succeed");
         let ct_and_tag = resp_data(&enc_resp);
         // ciphertext + 16-byte tag
@@ -511,6 +550,53 @@ mod tests {
             recovered, plaintext,
             "AES-GCM round-trip should recover plaintext"
         );
+    }
+
+    /// The board's nonce is another one each time, and its answer is what
+    /// decryption takes.
+    #[test]
+    fn gcm_with_the_boards_own_nonce() {
+        let (mut state, mut store) = make_state_and_store(0x01, &[0x11; 32]);
+        let plain = b"secret message!!";
+        let mut nonces = std::vec::Vec::new();
+        for aad in [&b""[..], b"assoc data", b""] {
+            let head = (aad.len() as u16).to_be_bytes();
+            let data = [&head[..], aad, plain].concat();
+            let r = run_cmd(
+                &mut state,
+                &mut store,
+                P1_ENCRYPT_OWN_NONCE,
+                P2_AES_GCM,
+                &data,
+            );
+            assert_eq!(parse_sw(&r), SW_OK);
+            let (nonce, sealed) = resp_data(&r).split_at(12);
+            assert_eq!(sealed.len(), plain.len() + 16);
+            nonces.push(nonce.to_vec());
+            let data = [nonce, &head, aad, sealed].concat();
+            let r = run_cmd(&mut state, &mut store, P1_DECRYPT, P2_AES_GCM, &data);
+            assert_eq!((parse_sw(&r), resp_data(&r)), (SW_OK, &plain[..]));
+        }
+        assert!(nonces[0] != nonces[1] && nonces[1] != nonces[2] && nonces[0] != nonces[2]);
+        for short in [&[][..], &[0], &[0, 5, 1]] {
+            let r = run_cmd(
+                &mut state,
+                &mut store,
+                P1_ENCRYPT_OWN_NONCE,
+                P2_AES_GCM,
+                short,
+            );
+            assert_ne!(parse_sw(&r), SW_OK);
+        }
+        // No other mode has it.
+        let r = run_cmd(
+            &mut state,
+            &mut store,
+            P1_ENCRYPT_OWN_NONCE,
+            P2_AES_CBC,
+            &[0; 32],
+        );
+        assert_eq!(parse_sw(&r), SW_INS_NOT_SUPPORTED);
     }
 
     // -----------------------------------------------------------------------

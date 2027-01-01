@@ -73,6 +73,32 @@ impl HmacDrbg {
     }
 }
 
+/// What one seed has served, and when it takes a new one.
+pub struct Served {
+    requests: u32,
+    bytes: usize,
+}
+
+impl Served {
+    const REQUESTS: u32 = 1_000;
+    /// 2^17 bits, the limit of an RBG2 construction (SP 800-90C).
+    pub const BYTES: usize = 1 << 14;
+
+    pub const fn new() -> Self {
+        Served {
+            requests: 0,
+            bytes: 0,
+        }
+    }
+    pub fn room_for(&self, bytes: usize) -> bool {
+        self.requests < Self::REQUESTS && self.bytes + bytes <= Self::BYTES
+    }
+    pub fn add(&mut self, bytes: usize) {
+        self.requests += 1;
+        self.bytes += bytes;
+    }
+}
+
 /// Continuous health tests on the bytes of the noise source.  They assume
 /// 4 bits of entropy per byte and a false alarm rate of 2^-30: a healthy
 /// source practically never fails, a stuck or strongly biased one does.
@@ -177,6 +203,20 @@ mod tests {
             n += 1;
         }
         assert_eq!(n, 30);
+    }
+
+    /// However the bytes are asked for, no seed serves more than 2^17 bits.
+    #[test]
+    fn a_seed_is_changed_in_time() {
+        for (size, requests) in [(1, 1_000), (16, 1_000), (17, 963), (1_000, 16), (16_384, 1)] {
+            let mut s = Served::new();
+            let n = (0..2_000).take_while(|_| {
+                let room = s.room_for(size);
+                s.add(size);
+                room
+            });
+            assert_eq!(n.count(), requests, "{size}");
+        }
     }
 
     #[test]

@@ -69,6 +69,11 @@ pub fn handle(state: &mut ScHsmState, cmd: &ApduCommand<'_>) -> ApduResponse {
             }
             return ApduResponse::ok(&domain_status(state));
         }
+        // In `approved-mode` no share crosses USB in clear (FIPS 140-3 IG
+        // 9.5.A); `80 54 63` takes sealed ones.
+        if cfg!(feature = "approved-mode") {
+            return ApduResponse::err(SW_CONDITIONS_NOT_SATISFIED);
+        }
         if cmd.data.len() != 32 {
             return ApduResponse::err(SW_WRONG_DATA);
         }
@@ -166,6 +171,21 @@ mod tests {
 
     use crate::protocol::sc_hsm::ScHsmState;
 
+    /// FIPS 140-3 IG 9.5.A: no secret in clear from a computer.
+    #[cfg(feature = "approved-mode")]
+    #[test]
+    fn approved_mode_takes_no_share_in_clear() {
+        let mut state = ScHsmState::new();
+        state.pin_verified = true;
+        state.so_pin_verified = true;
+        state.dkek.init_shares(1);
+        let apdu = [&[0x80, 0x52, 0, 0, 32][..], &[7; 32]].concat();
+        let r = handle(&mut state, &ApduCommand::parse(&apdu).unwrap());
+        assert_eq!(r.sw, SW_CONDITIONS_NOT_SATISFIED);
+        assert!(!state.dkek.is_ready() && state.dkek.shares_received() == 0);
+    }
+
+    #[cfg(not(feature = "approved-mode"))]
     #[test]
     fn established_dkek_cannot_be_reset_or_deleted() {
         let mut state = make_state_with_dkek_shares(1);
@@ -201,6 +221,7 @@ mod tests {
         buf
     }
 
+    #[cfg(not(feature = "approved-mode"))]
     #[test]
     fn test_import_share_raw_p1_0x00_no_so_pin_required() {
         let mut state = make_state_with_dkek_shares(1);
@@ -219,6 +240,7 @@ mod tests {
         );
     }
 
+    #[cfg(not(feature = "approved-mode"))]
     #[test]
     fn test_import_share_raw_wrong_length_rejected() {
         let mut state = make_state_with_dkek_shares(1);
@@ -235,6 +257,7 @@ mod tests {
         );
     }
 
+    #[cfg(not(feature = "approved-mode"))]
     #[test]
     fn test_import_share_raw_complete() {
         let mut state = make_state_with_dkek_shares(1);
@@ -262,6 +285,7 @@ mod tests {
         assert_eq!(state.dkek_shares_imported, 1);
     }
 
+    #[cfg(not(feature = "approved-mode"))]
     #[test]
     fn status_and_two_share_import_match_opensc_layout() {
         let mut state = make_state_with_dkek_shares(2);

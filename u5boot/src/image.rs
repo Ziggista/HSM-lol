@@ -144,6 +144,25 @@ pub fn content_matches(flash: &dyn PageFlash, page: u32, h: &Header) -> bool {
     sha.finalize()[..] == *h.hash()
 }
 
+/// Whether a loader of `size` bytes is as it was built: its last 48 bytes are
+/// the SHA-384 of the rest (`stm32h7/image.py loader`).  That finds damage,
+/// not an attacker, who could change both; the chip's write protection is
+/// against those.  After [`self_test`].
+#[inline(never)]
+pub fn loader_intact(flash: &dyn PageFlash, size: u32) -> bool {
+    let (mut sha, mut buf, mut at) = (Sha384::new(), [0u8; 256], 0);
+    let code = size - HASH as u32;
+    while at < code {
+        let n = (code - at).min(buf.len() as u32) as usize;
+        if !flash.read(at, &mut buf[..n]) {
+            return false;
+        }
+        sha.update(&buf[..n]);
+        at += n as u32;
+    }
+    flash.read(code, &mut buf[..HASH]) && sha.finalize()[..] == buf[..HASH]
+}
+
 /// Known answers for the two algorithms that decide what may start, made
 /// with another implementation (OpenSSL): the public key, then its signature
 /// over [`TEST_MESSAGE`].

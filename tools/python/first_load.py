@@ -39,7 +39,7 @@ DONE, SAME, AGAIN, REFUSED, FAILED = range(5)
 TALK = 2
 W25Q512 = (bytes.fromhex("EF4020"), bytes.fromhex("EF7020"))
 TEST_KEY = b"HSM-H7-TEST-KEY!"
-BLINKS = "1 no good image, 2 too old, 3 the chip's flash, 4 not set up as it should be, 5 signature check, 6 working memory, 7 code memory too small"
+BLINKS = "1 no good image, 2 too old, 3 the chip's flash, 4 not set up as it should be, 5 signature check, 6 working memory, 7 the loader is damaged, 8 code memory too small"
 
 
 class Problem(Exception):
@@ -71,9 +71,17 @@ def read_loader(path):
     at, loader = flat(path)
     if at not in (None, LOADER_AT) or b"HSM-H7-" not in loader:
         raise Problem(f"{path} isn't the loader of this board (loader-h7)")
-    if len(loader) > LOADER_PAGES * PAGE:
-        raise Problem(f"{path} is too large for a loader")
-    return loader.ljust(LOADER_PAGES * PAGE, b"\xff")
+    # Its last 48 bytes are the SHA-384 of the rest: the loader checks itself
+    # at every start.  `image.py loader` adds them, and so does this.
+    size = LOADER_PAGES * PAGE
+    if len(loader) > size - 48:
+        if len(loader) != size:
+            raise Problem(f"{path} is too large for a loader")
+        if hashlib.sha384(loader[:-48]).digest() != loader[-48:]:
+            raise Problem(f"{path} is damaged: its check value is wrong")
+        return loader
+    loader = loader.ljust(size - 48, b"\xff")
+    return loader + hashlib.sha384(loader).digest()
 
 
 def read_image(path, loader):

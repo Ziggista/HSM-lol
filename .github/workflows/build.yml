@@ -219,6 +219,12 @@ jobs:
           components: rustfmt
       - run: sudo apt-get update && sudo apt-get install -y gcc-arm-none-eabi qemu-system-arm
       - run: pip install pytest 'cryptography>=47' unicorn
+      - name: Firmware with the store on three memories (host)
+        # docs/STM32H7.md, docs/STORAGE_HEALTH.md
+        run: |
+          cargo test -p pico2hsm-firmware --lib --no-default-features \
+            --features stm32h7s3,serial-cli,rsa \
+            --target x86_64-unknown-linux-gnu
       - name: Build
         working-directory: stm32h7
         # One at a time: the loaders must not get the firmware's features.
@@ -297,8 +303,13 @@ jobs:
         continue-on-error: true
         run: |
           set +e
-          cargo audit
-          rc=$?
+          rc=0
+          # Every list of parts: each board and tool outside the workspace
+          # has its own, and a plain `cargo audit` reads only the first.
+          for lock in $(git ls-files '*Cargo.lock'); do
+            echo "== $lock"
+            cargo audit --file "$lock" || rc=1
+          done
           echo "rc=${rc}" >> "$GITHUB_OUTPUT"
           exit $rc
 

@@ -13,7 +13,7 @@ import pytest
 from test_whole import made, make, new, three, up  # noqa: F401
 from whole import CODE, MAIN, NEW, SLOW, SMALL, UC_PROT_EXEC, UC_PROT_READ, UC_PROT_WRITE, WINDOW
 
-NO_CODE_MEMORY = 7
+NO_CODE_MEMORY = 8
 LAST_CRUMB = 0x168  # where the firmware notes why it stopped
 PIECE, CONSTANT = 0xFA120000, 0xFA120001
 

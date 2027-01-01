@@ -12,18 +12,23 @@
 //! twice = too old, three times = the chip's own flash failed, four times =
 //! the chip isn't set up as it should be, five times = the signature check
 //! itself doesn't work, six times = the working memory doesn't answer, seven
-//! times = the chip hasn't been given 192 KB of code memory.
+//! times = the loader itself is damaged, or was written without its checksum
+//! (`image.py loader`), eight times = the chip hasn't been given 192 KB of
+//! code memory.
 #![no_std]
 #![no_main]
 
 use cortex_m_rt::{entry, exception};
 use hw_h7::mpu::{window, Window, WINDOW};
 use hw_h7::{flash, hide, locks, rng, spi, start as chip, tamp, watchdog, xspi};
-use pico2hsm_u5boot::image::{self_test, HEADER, VECTORS};
+use pico2hsm_u5boot::image::{loader_intact, self_test, HEADER, VECTORS};
 use pico2hsm_u5boot::install::Refused;
 use pico2hsm_u5boot::outside::{start, Slot, CORE_MAX, IMAGE_MAX, SECTOR};
 
 include!(concat!(env!("OUT_DIR"), "/keys.rs"));
+
+/// Six of the chip's eight sectors (build.rs).
+const LOADER: u32 = 48 << 10;
 
 /// Long enough for the slowest step between two feeds: a check of a full
 /// image from the working memory.
@@ -100,10 +105,13 @@ fn main() -> ! {
         blink(4);
     }
     if !options.memory {
-        blink(7);
+        blink(8);
     }
     if !self_test() {
         blink(5);
+    }
+    if !loader_intact(&flash::Internal, LOADER) {
+        blink(7);
     }
     watchdog::feed();
     if !xspi::working_memory() {

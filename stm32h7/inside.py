@@ -44,6 +44,7 @@ PROFILE = HERE / "inside-profile.txt"
 
 # As in inside/src.
 SIZE, UNIT, PAGE, MAX_PIECES = 192 << 10, 256, 1024, 767
+PAGES = 8 * PAGE      # at the end, for constants (inside/src/serve.rs)
 IN_CORE = MAX_PIECES  # instead of a piece's number
 HEADER = 1024       # of the image; the core's first KB, which stays shut
 PIECE = 4096        # the most, unless one function is larger
@@ -582,7 +583,7 @@ class Cut:
         if at - c.BASE > c.CORE:
             raise SystemExit(f"inside.py: the core takes {at - c.BASE} of {c.CORE} bytes")
         self.work = at
-        self.work_len = c.BASE + SIZE - at
+        self.work_len = c.BASE + SIZE - PAGES - at
         self.place_pieces()
         # Outside: the core as the loader finds it, pieces, pages, the rest.
         out = c.WINDOW + (at - c.BASE)
