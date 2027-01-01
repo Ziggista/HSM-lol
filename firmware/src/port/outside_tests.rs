@@ -151,6 +151,7 @@ fn a_wipe_takes_the_store_and_leaves_the_firmware() {
                 assert_eq!(looks.get(), 1, "before any memory");
                 chip
             },
+            &mut || true,
             &mut |_| looks.set(looks.get() + 1),
         )
     };

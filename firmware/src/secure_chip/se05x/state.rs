@@ -57,6 +57,9 @@ impl<B: Bus> Se05x<B> {
         for n in [0, 1] {
             if self.exists(SLOTS + n)? {
                 self.write_slot(n, None)?;
+                if !self.slot(n)?.is_some_and(|s| *s.key == [0; 32]) {
+                    return Err(ChipError::Refused);
+                }
             }
         }
         Ok(())

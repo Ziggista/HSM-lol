@@ -425,10 +425,6 @@ def test_zeroise_wipes_every_memory_and_the_secure_chip(new, images):
     d = new()
     generate(d, 1, MLDSA)
     old = [d.content(m) for m in ALL]
-    arm(d, lock=True)
-    d.button(2)
-    time.sleep(12)
-    assert min(d.left()) > 0, "not while the backups are locked"
     arm(d)
     d.button(2)
     d.wait_screen("WIPING ALL KEYS in", 5)
@@ -449,6 +445,55 @@ def test_zeroise_wipes_every_memory_and_the_secure_chip(new, images):
     d.select()
     assert d.login() != 0x9000 and d.login(so=True) != 0x9000
     d.button(1)
+    assert d.send(0x80, 0x68, 1, MLDSA, b"x")[1] != 0x9000
+
+
+def test_a_wipe_with_the_backups_locked(new):
+    """The keys go at once; the locked copies, which nobody can read any
+    more, as soon as the lock is off."""
+    d = new()
+    generate(d, 1, MLDSA)
+    d.switches(lock=True)
+    d.wait_screen("Backups locked")
+    old = [d.content(m) for m in ALL]
+    arm(d, lock=True)
+    d.button(2)
+    d.wait_screen("WIPING ALL KEYS in", 5)
+    time.sleep(2)
+    d.button(0)
+    assert min(d.left()) > 0, "let go too early"
+    d.wait_screen("ZEROISE ARMED")
+    time.sleep(0.3)
+    d.button(2)
+    d.wait_wipe(30)
+    d.button(0)
+    assert "Switch 8 off" in " ".join(d.wait_screen("KEYS DESTROYED"))
+    flash, a, b = d.left()
+    assert flash == 0 and a and b
+    for m in (A, B):
+        assert d.content(m) == old[m], "a locked chip never changes"
+    # It isn't forgotten, whatever happens to the power or switch 5.
+    d.switches(lock=True)
+    d._send(b"R")
+    d.wait_wipe(30)
+    d.wait_screen("KEYS DESTROYED")
+    assert d.left() == (0, a, b)
+    # Without another press.
+    d.switches(arm=True)
+    d.wait_screen("ALL KEYS WIPED")
+    assert d.left() == (0, 0, 0)
+    d.switches()
+    d.wait_up()
+    d.select()
+    assert d.login() != 0x9000 and d.login(so=True) != 0x9000
+    assert d.send(0x80, 0x68, 1, MLDSA, b"x")[1] != 0x9000
+    # The copies as they were left, put back: of no use to this very box.
+    d.freeze()
+    for m in (A, B):
+        d.put_back(m, old[m])
+    d.restart()
+    d.select()
+    assert d.login() != 0x9000 and d.login(so=True) != 0x9000
     assert d.send(0x80, 0x68, 1, MLDSA, b"x")[1] != 0x9000
 
 
