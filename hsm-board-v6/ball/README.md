@@ -155,7 +155,7 @@ The wires follow ST's routing advice ([AN5935](https://www.st.com/resource/en/ap
 | Memory wire lengths | Measured on the finished board, in the table above |
 | KiCad circuit check | 0 errors |
 | KiCad board check | 0 unconnected, 0 spacing errors, circuit and board match. 19 warnings, all about printed lines or outlines removed on purpose |
-| Firmware on an emulated board | Starts, sets up and logs in. Making an ML-DSA-87 key [needs a fix](how-it-runs.md#a-fault-found-while-tracing-the-stack-is-too-small) first |
+| Firmware on an emulated board | [Runs](how-it-runs.md), from power-on to a signed root certificate |
 | Real board, memory speed, heat, case fit | **Not checked** |
 
 ## Files

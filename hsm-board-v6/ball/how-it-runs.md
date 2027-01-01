@@ -2,14 +2,14 @@
 
 **In short:** two programs run on the main chip, one after the other. A small **loader** in the chip's own flash checks the big **firmware**. The firmware then runs from 192 KB of memory inside the chip, which holds about a fifth of it at a time. The rest waits outside, and every piece is hash-checked as it comes in. One endless loop does all the work, and interrupts only move bytes.
 
-This describes the merged code (`firmware` branch, commit [`d581920`](https://github.com/Ziggista/HSM-lol/commit/d581920)). **No board has been built, so none of it has run on a real chip.** The counts come from that build and from running it on [an emulated board](#what-was-measured-and-what-was-not).
+This describes the merged code (`firmware` branch, commit [`d581920`](https://github.com/Ziggista/HSM-lol/commit/d581920)). A later fix is [noted where it matters](#a-fault-found-while-tracing-now-fixed-the-stack-was-too-small). **No board has been built, so none of it has run on a real chip.** The counts come from that build and from running it on [an emulated board](#what-was-measured-and-what-was-not).
 
 - [Pictures](#pictures)
 - [Data paths](#data-paths)
 - [Where the program sits in memory](#where-the-program-sits-in-memory)
 - [From power-on to ready](#from-power-on-to-ready)
 - [How code runs in pieces](#how-code-runs-in-pieces)
-- [Breakdown of code execution](#breakdown-of-code-execution), with [a fault found on the way](#a-fault-found-while-tracing-the-stack-is-too-small)
+- [Breakdown of code execution](#breakdown-of-code-execution), with [a fault found on the way, now fixed](#a-fault-found-while-tracing-now-fixed-the-stack-was-too-small)
 - [One signature, step by step](#one-signature-step-by-step)
 - [What was measured, and what was not](#what-was-measured-and-what-was-not)
 
@@ -138,16 +138,16 @@ Counted on the emulated board, from the serial port:
 | Make an ML-DSA-87 key ¹ | 214 | 1,110 |
 | Make and sign a root certificate, store and print it ¹ | 440 | 15,271 |
 
-¹ With the fix below.
+¹ With start-up kept apart, which is the main part of the fix below.
 
 - **Set-up and log-in look bad but aren't.** Nearly all of those fetches happen while the box waits for your fingers. Two pieces share one place and swap each time it looks at the keys.
 - **A signature brings in hundreds of pieces, not thousands**, because the signing code is laid out so that its parts don't push each other out.
 
-### A fault found while tracing: the stack is too small
+### A fault found while tracing, now fixed: the stack was too small
 
-**On the merged code, making an ML-DSA-87 key from the serial port stops the box.** It uses about 200 bytes more stack than the 128 KB there is. A real board would stop there and restart, and the key would not be made. It happened both times I tried.
+**On `d581920`, making an ML-DSA-87 key from the serial port stopped the box.** It needed about 200 bytes more stack than the 128 KB there is. A real board would have stopped there and restarted, without making the key.
 
-| Stack used when it stops | |
+| Stack used when it stopped | |
 | --- | --- |
 | Left over from start-up | **50 KB** |
 | The loop and the command rules | 24 KB |
@@ -155,9 +155,17 @@ Counted on the emulated board, from the serial port:
 | Saving it on three memories | 15 KB |
 | Telling the SE052F, encrypted | 21 KB |
 
-The first row is the cause. The compiler folded the start-up code into the main function, so its working space is never given back. Telling the compiler to keep it apart (`#[inline(never)]` on `boot` in `firmware/src/port/run.rs`) cuts that row from 50 KB to 2 KB. With that one line the key and the certificate were made, and OpenSSL accepts the signature. Making the key then takes 82 KB of the 128 KB at the most, and start-up 98 KB.
+The first row was the cause. The compiler had folded the start-up code into the main function, so its working space was never given back. The tests missed it because the emulator they used for this key had 160 KB of stack.
 
-**The fix is not merged yet.** A real board needs more room than the emulated one, because USB runs on the same stack and the model has no USB. The existing tests missed it because they make this key only on the other emulator, which has 160 KB of stack.
+[PR 66](https://github.com/Ziggista/HSM-lol/pull/66) fixed it on the `firmware` branch. Start-up is now a function of its own, USB needs far less, and the tests run with the real 128 KB:
+
+| Most stack used now, of 131,072 bytes | Bytes |
+| --- | --- |
+| Start-up | about 100,100 |
+| M-of-N signing, the deepest command | about 104,600 |
+| USB's interrupt, on top of either | about 4,700, was 25,000 |
+
+The USB figure is worked out from the built program, because no emulator here has USB.
 
 ## One signature, step by step
 
