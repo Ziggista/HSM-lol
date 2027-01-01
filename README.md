@@ -19,7 +19,7 @@ A home-built hardware security module on the RP2350/RP2354A, with ML-DSA-65 cert
 | [hsm-board-v3/](hsm-board-v3/) | Board version 3. Factory files finished, not ordered |
 | [hsm-board-v4/](hsm-board-v4/) | Board version 4: version 3 plus an NXP MCX W72 that signs ML-DSA itself. **Still being changed.** No decision yet between versions 3 and 4 |
 | [hsm-board-v6/](hsm-board-v6/) | Board family 6, on ST's STM32H7S3 with 8 MB of outside memory. Drawn, with factory files. **Not ordered, built or tested**, and no firmware for it yet |
-| [hsm-board-v6/ball/](hsm-board-v6/ball/) | Family 6 with the ball-grid version of the same chip: 32 MB of faster outside memory. Drawn, with factory files. **Not ordered, built or tested** |
+| [hsm-board-v6/ball/](hsm-board-v6/ball/) | Family 6 with the ball-grid version of the same chip: 32 MB of faster outside memory. Drawn, with factory files and firmware that has run on an emulated board. **Not ordered, built or tested.** See [how it runs](hsm-board-v6/ball/how-it-runs.md) |
 | [hsm-board/](hsm-board/), [hsm-board-v2/](hsm-board-v2/) | Versions 1 and 2, superseded and kept for reference |
 | [hsm-case/](hsm-case/) | 3D-printed case for version 3. Version 4's is in its own folder |
 | [hsm-tools/](hsm-tools/) | Scripts that made board version 3 |
