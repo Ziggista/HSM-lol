@@ -1,0 +1,10 @@
+[package]
+name = "emu-hw-h7"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+pico2hsm-u5boot = { path = "../../u5boot" }
+cortex-m = "0.7"
+critical-section = "1"
