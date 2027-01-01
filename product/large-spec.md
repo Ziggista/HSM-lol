@@ -4,6 +4,8 @@ Version 0.5, 31 December 2026, for board version 5 rev C, code name "Large". **N
 
 This is what the finished box must do. The [product specification](product-spec.md) covers versions 3 and 4 and the rules shared by all boards, such as signing keys and gates before boards go to friends. Pins, prices and factory files stay in the [rev C README](../hsm-board-v5c/README.md).
 
+**Board family 6, ball version, has its own [specification](family-6-ball-spec.md),** which builds on this one.
+
 **How to read the tables**
 
 - **Asked:** Ziggista asked for it. **Proposed:** added while writing this page, open to change.
