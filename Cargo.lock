@@ -1788,6 +1788,7 @@ dependencies = [
  "cortex-m",
  "cortex-m-rt",
  "crc32fast",
+ "critical-section",
  "ctr",
  "defmt 1.0.1",
  "defmt-rtt",

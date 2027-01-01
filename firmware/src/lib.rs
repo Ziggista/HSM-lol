@@ -24,6 +24,8 @@
 
 pub mod allocator;
 pub mod apdu;
+#[cfg(feature = "serial-cli")]
+pub mod cli;
 pub mod crypto;
 pub mod display_snapshot;
 pub mod domain;
@@ -150,6 +152,17 @@ pub static SESSION_EPOCH: core::sync::atomic::AtomicU32 = core::sync::atomic::At
 /// already ended, so a command from the old host can't run in (and
 /// authenticate) the new one.
 pub static APDU_EPOCH: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
+/// Whether whoever asked for the command that runs now is gone: the host's
+/// session has ended, or Ctrl-C came on the serial port.
+pub fn requester_gone() -> bool {
+    #[cfg(feature = "serial-cli")]
+    if port::serial::running() {
+        return port::serial::cancelled();
+    }
+    use core::sync::atomic::Ordering::SeqCst;
+    SESSION_EPOCH.load(SeqCst) != APDU_EPOCH.load(SeqCst)
+}
 
 /// Start a new host session (see [`SESSION_EPOCH`]) and wake the display,
 /// which drops the old session's authentication at once.  Core0 only (USB

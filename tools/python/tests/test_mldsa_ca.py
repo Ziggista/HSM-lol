@@ -297,6 +297,30 @@ def test_holders_are_confirmed_before_the_device_is_used(tmp_path, monkeypatch):
             ca.main()
 
 
+def test_files_as_the_serial_port_shows_them(tmp_path):
+    holder = ca.ShareKey()
+    sealed = ca.seal(bytes(56), holder.public)
+    backup = bytes(8) + bytes([ca.ALGORITHMS["ml-dsa-87"].id, 2]) + bytes(60)
+    for data, label in ((holder.public, "HSM SHARE KEY"), (sealed, "HSM SHARE"), (backup, "HSM KEY BACKUP")):
+        f = tmp_path / "f"
+        f.write_bytes(data)
+        assert ca.read_file(f) == data
+        text = ca.as_text(data)
+        assert text.startswith(f"-----BEGIN {label}-----\n") and max(map(len, text.split("\n"))) == 64
+        # A terminal's log, with what was said around it.
+        f.write_bytes(b"user> BK 1\r\n" + text.replace("\n", "\r\n").encode() + b"\r\nOK\r\n")
+        assert ca.read_file(f) == data
+        f.write_bytes(2 * text.encode())
+        with pytest.raises(SystemExit, match="more than one"):
+            ca.read_file(f)
+        f.write_bytes(text.encode().replace(b"\n", b"\n*", 2))
+        with pytest.raises(SystemExit, match="damaged"):
+            ca.read_file(f)
+    for secret in (b"P2KS\1" + bytes(51), ca.lock_key(holder, "x" * 12)):
+        with pytest.raises(SystemExit, match="secret"):
+            ca.as_text(secret)
+
+
 def test_secure_chip_report():
     assert "guards" in ca.secure_chip(b"\2\1\1")[0]
     assert "published" in ca.secure_chip(b"\2\1\0")[0]

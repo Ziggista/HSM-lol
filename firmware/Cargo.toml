@@ -56,6 +56,9 @@ approve-button = []
 # A place for a secure chip (SE052F on I2C0) that guards the PINs and part of
 # the storage key; works without one too (src/secure_chip).
 secure-chip = []
+# Two-letter commands on a serial port of the board (src/cli, docs/SERIAL_CLI.md).
+# For boards behind src/port with keys and a screen.
+serial-cli = ["mldsa", "dep:critical-section"]
 # For boards that go to other people: INITIALIZE refuses (6400) when the
 # secure chip doesn't answer, instead of setting the board up without it.
 require-secure-chip = ["secure-chip"]
@@ -150,6 +153,9 @@ x25519-dalek  = { version = "2", default-features = false, features = ["static_s
 # render code is host-tested (firmware/src/display/tests.rs).
 embedded-graphics = { version = "0.8" }
 
+# The serial port's buffers, filled from an interrupt (serial-cli).
+critical-section = { version = "1", optional = true }
+
 # RSA — feature-gated because it adds ~1MB to the binary
 rsa = { version = "0.9", default-features = false, features = ["hazmat"], optional = true }
 
@@ -193,6 +199,7 @@ snow = { version = "0.10", default-features = false }
 
 
 [dev-dependencies]
+critical-section = { version = "1", features = ["std"] }
 pico2hsm-u5boot = { path = "../u5boot", features = ["model"] }
 # The mock secure chip and the update tests sign with it, also without `mldsa`.
 pico2hsm-pqc = { path = "../pqc" }
