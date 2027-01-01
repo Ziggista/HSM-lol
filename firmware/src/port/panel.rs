@@ -55,30 +55,39 @@ pub trait Panel {
 
 type Fitted = Option<&'static mut (dyn Panel + Send)>;
 
+#[derive(Default)]
+struct Front {
+    panel: Fitted,
+    asking: Option<Lines>,
+}
+
 #[cfg(not(test))]
 mod slot {
-    use super::Fitted;
+    use super::Front;
     use core::cell::UnsafeCell;
     use core::sync::atomic::{AtomicBool, Ordering};
 
     struct Slot {
         taken: AtomicBool,
-        panel: UnsafeCell<Fitted>,
+        front: UnsafeCell<Front>,
     }
     // SAFETY: `with` hands out the contents only while it holds `taken`.
     unsafe impl Sync for Slot {}
     static SLOT: Slot = Slot {
         taken: AtomicBool::new(false),
-        panel: UnsafeCell::new(None),
+        front: UnsafeCell::new(Front {
+            panel: None,
+            asking: None,
+        }),
     };
 
     /// The lock only makes a call from the wrong place harmless.  Never nest.
-    pub(super) fn with<R>(f: impl FnOnce(&mut Fitted) -> R) -> R {
+    pub(super) fn with<R>(f: impl FnOnce(&mut Front) -> R) -> R {
         while SLOT.taken.swap(true, Ordering::Acquire) {
             core::hint::spin_loop();
         }
         // SAFETY: the lock is held, so this is the only reference.
-        let r = f(unsafe { &mut *SLOT.panel.get() });
+        let r = f(unsafe { &mut *SLOT.front.get() });
         SLOT.taken.store(false, Ordering::Release);
         r
     }
@@ -86,67 +95,80 @@ mod slot {
 
 #[cfg(test)]
 mod slot {
-    use super::Fitted;
+    use super::Front;
     extern crate std;
-    std::thread_local!(static PANEL: core::cell::RefCell<Fitted> = const { core::cell::RefCell::new(None) });
-    pub(super) fn with<R>(f: impl FnOnce(&mut Fitted) -> R) -> R {
+    std::thread_local!(static PANEL: core::cell::RefCell<Front> = core::cell::RefCell::new(Front::default()));
+    pub(super) fn with<R>(f: impl FnOnce(&mut Front) -> R) -> R {
         PANEL.with(|p| f(&mut p.borrow_mut()))
     }
 }
 
 pub fn install(panel: &'static mut (dyn Panel + Send)) {
-    slot::with(|p| *p = Some(panel));
+    slot::with(|f| f.panel = Some(panel));
 }
 
 pub fn fitted() -> bool {
-    slot::with(|p| p.is_some())
+    slot::with(|f| f.panel.is_some())
 }
 
 /// Zeroise is armed: nothing may be approved, and commands are refused.
 pub fn armed() -> bool {
-    slot::with(|p| p.as_mut().is_some_and(|p| p.armed()))
+    slot::with(|f| f.panel.as_mut().is_some_and(|p| p.armed()))
 }
 
 pub fn switches() -> Option<Switches> {
-    slot::with(|p| p.as_mut().and_then(|p| p.switches()))
+    slot::with(|f| f.panel.as_mut().and_then(|p| p.switches()))
 }
 
 pub fn approve_light(on: bool) {
-    slot::with(|p| p.as_mut().map(|p| p.approve_light(on)));
+    slot::with(|f| f.panel.as_mut().map(|p| p.approve_light(on)));
 }
 
 pub fn errors(errors: u8) {
-    slot::with(|p| {
-        if let Some(p) = p {
+    slot::with(|f| {
+        if let Some(p) = &mut f.panel {
             p.errors(errors & ERRORS)
         }
     });
 }
 
 pub fn show(lines: &Lines) {
-    slot::with(|p| {
-        if let Some(p) = p {
+    slot::with(|f| {
+        if let Some(p) = &mut f.panel {
             p.show(lines)
         }
     });
 }
 
 pub fn update(lines: &Lines) {
-    slot::with(|p| {
-        if let Some(p) = p {
+    slot::with(|f| {
+        if let Some(p) = &mut f.panel {
             p.update(lines)
         }
     });
 }
 
 pub fn keys() -> Option<u32> {
-    slot::with(|p| p.as_mut().and_then(|p| p.keys()))
+    slot::with(|f| f.panel.as_mut().and_then(|p| p.keys()))
+}
+
+/// What the next commands ask a press for, in place of [`ask`]'s own text;
+/// `None`: that again.
+pub fn ask_with(text: Option<Lines>) {
+    slot::with(|f| f.asking = text);
+}
+
+pub fn asking() -> Option<Lines> {
+    slot::with(|f| f.asking.clone())
 }
 
 /// Say on the screen what is waiting for a press.
 pub fn ask() {
     if !fitted() {
         return;
+    }
+    if let Some(l) = asking() {
+        return show(&l);
     }
     let mut l = Lines::default();
     let _ = l[0].push_str("PRESS APPROVE TO");

@@ -8,7 +8,8 @@
 //! the STM32U5's own registers, its option bytes, and the secure chip, which
 //! doesn't answer.
 //!
-//! The host talks to it over the serial port; tests/ has the other side.
+//! The host talks to it over the first serial port; tests/ has the other side.
+//! The second one is the board's own, with the two-letter commands.
 #![no_std]
 #![no_main]
 
@@ -205,25 +206,42 @@ impl Bus for NoSecureChip {
 // ─── Serial port ─────────────────────────────────────────────────────────────
 
 mod uart {
-    const BASE: usize = 0x5020_0000;
-    fn reg(at: usize) -> *mut u32 {
-        (BASE + at) as *mut u32
+    const HOST: usize = 0x5020_0000;
+    #[cfg(feature = "serial-cli")]
+    pub const TERMINAL: usize = 0x5020_1000;
+    fn reg(port: usize, at: usize) -> *mut u32 {
+        (port + at) as *mut u32
     }
-    // SAFETY (all): the CMSDK UART's registers.
+    // SAFETY (all): the CMSDK UARTs' registers.
     pub fn init() {
-        unsafe {
-            reg(0x10).write_volatile(16);
-            reg(0x08).write_volatile(0b11);
+        for port in [
+            HOST,
+            #[cfg(feature = "serial-cli")]
+            TERMINAL,
+        ] {
+            unsafe {
+                reg(port, 0x10).write_volatile(16);
+                reg(port, 0x08).write_volatile(0b11);
+            }
         }
+    }
+    pub fn get_from(port: usize) -> Option<u8> {
+        unsafe {
+            (reg(port, 4).read_volatile() & 2 != 0).then(|| reg(port, 0).read_volatile() as u8)
+        }
+    }
+    pub fn has_room(port: usize) -> bool {
+        unsafe { reg(port, 4).read_volatile() & 1 == 0 }
+    }
+    pub fn put_to(port: usize, b: u8) {
+        while !has_room(port) {}
+        unsafe { reg(port, 0).write_volatile(b.into()) };
     }
     pub fn try_get() -> Option<u8> {
-        unsafe { (reg(4).read_volatile() & 2 != 0).then(|| reg(0).read_volatile() as u8) }
+        get_from(HOST)
     }
     pub fn put(b: u8) {
-        unsafe {
-            while reg(4).read_volatile() & 1 != 0 {}
-            reg(0).write_volatile(b.into());
-        }
+        put_to(HOST, b);
     }
     /// kind, length (2 bytes, little-endian), data
     pub fn frame(kind: u8, data: &[u8]) {
@@ -449,6 +467,32 @@ async fn host() {
     }
 }
 
+/// The board's serial port, looked at instead of waited for.  Bytes come in
+/// no faster than at 115200 baud, as on the board, which has no way to ask
+/// the other side to wait.
+#[cfg(feature = "serial-cli")]
+#[embassy_executor::task]
+async fn terminal() {
+    use pico2hsm_firmware::port::serial;
+    const PER_MS: u32 = 12;
+    loop {
+        for _ in 0..PER_MS {
+            // The next byte is often close.
+            let Some(b) = (0..100).find_map(|_| uart::get_from(uart::TERMINAL)) else {
+                break;
+            };
+            serial::received(b);
+        }
+        while uart::has_room(uart::TERMINAL) {
+            let Some(b) = serial::next_to_send() else {
+                break;
+            };
+            uart::put_to(uart::TERMINAL, b);
+        }
+        Timer::after_millis(1).await;
+    }
+}
+
 #[embassy_executor::task]
 async fn feeder() {
     run::feeder().await
@@ -531,6 +575,8 @@ fn main() -> ! {
     let above = ABOVE.start(ABOVE_IRQ);
     above.spawn(feeder().expect("task"));
     above.spawn(host().expect("task"));
+    #[cfg(feature = "serial-cli")]
+    above.spawn(terminal().expect("task"));
     device.serve()
 }
 
