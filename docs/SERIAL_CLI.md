@@ -78,7 +78,7 @@ The two web addresses go into each certificate that the CA signs: where its revo
 
 | Command | What it does | Login |
 | --- | --- | --- |
-| `HL` | State of the key store's copies and the secure chip | |
+| `HL` | State of the key store's copies, the secure chip and the backup lock | |
 | `RP` | Check every copy, and mend what differs | Either |
 | `OD` | Open a refused key store, to read only | Officer |
 | `AS ACCEPT` | Accept an older key store, after `OD`. What changed since is lost | Officer |
@@ -147,7 +147,7 @@ Feature `serial-cli` of `pico2hsm-firmware`, which also needs `mldsa` and the co
 3. have the keys and screen of a PIN pad;
 4. give `Chip::utc` and `Chip::set_utc`, if it has a clock with a battery. Otherwise the time runs on from `CK` until power is lost.
 
-`terminal()` in `stm32u5/emu/src/main.rs` is an example. **The family 5a firmware (`stm32u5/app`) doesn't do this yet**, so its port stays silent.
+`terminal()` in `stm32u5/emu/src/main.rs` is an example. **The family 5a firmware (`stm32u5/app`) doesn't do this yet**, so its port stays silent. The family 6 ball board's does (`stm32h7/app/src/serial.rs`), with its battery clock.
 
 On the build for "Large" it adds 77 KB of flash (628,396 bytes instead of 550,972, of 842,752) and 45 KB of RAM, measured on 2027-01-01.
 
@@ -162,7 +162,7 @@ On the build for "Large" it adds 77 KB of flash (628,396 bytes instead of 550,97
 | Encrypted shares and backups with `mldsa-ca.py` | Yes | Yes, both ways | No |
 | `HL`, `RP`, `OD`, `AS`, `FS` | Yes, with a made-up store | `HL`, `RP`, `FS` | No |
 | Serial port at 115200 baud | No | Yes, a stand-in at that speed | No |
-| Clock with a battery, secure chip | No | No | No |
+| Clock with a battery, secure chip | No | `CK`, `SU`, `LI` and `HL` on the [model of the ball board](STM32H7.md#what-was-tested-where) | No |
 
 ```sh
 cargo test -p pico2hsm-firmware --lib --no-default-features --features stm32u5a5,serial-cli,rsa --target x86_64-unknown-linux-gnu cli::
