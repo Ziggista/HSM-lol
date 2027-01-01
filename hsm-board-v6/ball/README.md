@@ -67,6 +67,31 @@ This is [family 6](../README.md) with the ball-grid version of the same main chi
 
 With the flash on a fast port, ST's built-in check (STiRoT) can check our own loader before it runs. It knows only P-256 signatures, which aren't post-quantum. So it can only be an extra layer under our ML-DSA-87 check, not a replacement. Nothing on the board depends on it.
 
+## The memory wiring
+
+![Wires between the main chip, top, and the memory, bottom. Red is the front layer and blue the back](renders/memory-wires.png)
+
+The wires follow ST's routing advice ([AN5935](https://www.st.com/resource/en/application_note/an5935-getting-started-with-stm32h7rx7sx-mcus-hardware-development-stmicroelectronics.pdf), section 10.4). Red is the front layer and blue the back. The small loops make short wires longer.
+
+| | ST's advice | This board |
+| --- | --- | --- |
+| Lower half (D0 to D7 and their strobe) | Within 10 mm of each other | 14.1 to 15.5 mm, **1.4 mm apart** |
+| Upper half (D8 to D15 and their strobe) | Within 10 mm of each other | 17.1 to 19.0 mm, **1.9 mm apart** |
+| All data wires and strobes together | Within 10 mm | 4.9 mm apart |
+| Clock | No loops, few or no holes | 12.4 mm, no loops, no holes |
+| Room around the clock | Three wire widths, 0.42 mm | At least 0.46 mm between the chips. **Down to 0.11 mm under them** |
+| Longest wire | 120 mm | 19.0 mm |
+| Impedance | 50 ohm, within 10% | 0.14 mm wires, 50 ohm by calculation |
+| Layers for data | One if possible | **Two.** 10 of the 20 wires use the back, with 2 holes each |
+
+- Each hole counts as 1.35 mm, from the front layer to the back. The chip select is 16.0 mm, plus 5 mm to its resistor.
+- 1.9 mm is about 13 picoseconds. One data step at 200 MHz lasts 2,500.
+- The flash wires are 9.8 to 11.2 mm long.
+
+### Layers to order
+
+**The wire widths are only right with the right layers.** At JLCPCB choose **JLC04161H-3313**, a free option for 4-layer 1.6 mm boards. Its outer layers sit 0.0994 mm from the inner ones. At PCBWay, ask for outer layers about 0.1 mm from the inner ones, and for 50 ohm at 0.14 mm. The PC USB pair is 0.12 mm wide with a 0.13 mm gap, which is 90 ohm on the same layers.
+
 ## Price
 
 | With GST and a few spare chips, without case or keycaps | JLCPCB, total | JLCPCB, a box | PCBWay, total | PCBWay, a box |
@@ -105,15 +130,15 @@ With the flash on a fast port, ST's built-in check (STiRoT) can check our own lo
 ## Compromises
 
 - **The wiring is much tighter.** It uses 0.10 mm tracks and gaps, where the 100-leg board uses 0.12 and 0.11. Both factories list this as standard. PCBWay's 4 mil setting is 0.1016 mm, so ask it to confirm 0.10 mm before ordering.
-- **The memory wires are not simulated.** They run on the top and bottom layers. The data wires are 7 to 16 mm long, the strobes 11 and 13 mm, the clock 12 mm and the select 17 mm. Start slowly and speed up on a real board.
+- **The memory wires are balanced but not simulated.** Ten of them change layers, and the clock has less room than ST asks for under the two chips, where the balls leave no space. Start slowly and speed up on a real board.
 - **The core supply shares the back layer.** It is a copper area with fixed tracks joining every core ball, broken up by other wires. Its voltage drop hasn't been calculated.
-- The PC USB pair is 31 and 32 mm long. Its impedance hasn't been calculated.
+- The PC USB pair is 31 and 32 mm long.
 - Five more kinds or values of part, and a 1.8 V supply to check at first power-up.
 
 ## Before anyone orders
 
 1. Prove the memory at speed, with stream encryption, on ST's test board.
-2. Ask the factory to confirm 0.10 mm tracks and gaps.
+2. Ask the factory to confirm 0.10 mm tracks and gaps, and [the layers](#layers-to-order).
 3. Check `U1`, `U13` and `U10` in the factory's placement preview. I had no JLCPCB footprint to compare them with. `U14` is turned like `U2`, also unseen.
 4. Read the [100-leg board's warnings](../README.md#before-anyone-orders). All but the memory stock apply here. Its first power-up steps apply too. Also check for 1.8 V on `U14` pin 5.
 
@@ -124,6 +149,7 @@ With the flash on a fast port, ST's built-in check (STiRoT) can check our own lo
 | Main chip's ball map | All 225 balls match: 202 against ST's data sheet, and the other 23 against ST's test board circuit |
 | Memory's ball map | Matches its data sheet and ST's test board circuit |
 | Pins used on the 100-leg board | All present |
+| Memory wire lengths | Measured on the finished board, in the table above |
 | KiCad circuit check | 0 errors |
 | KiCad board check | 0 unconnected, 0 spacing errors, circuit and board match. 19 warnings, all about printed lines or outlines removed on purpose |
 | Real board, firmware, memory speed, heat, case fit | **Not checked** |
@@ -132,7 +158,7 @@ With the flash on a fast port, ST's built-in check (STiRoT) can check our own lo
 
 - [KiCad project](kicad/) and [circuit as PDF](schematic.pdf)
 - [Factory files](fab/): `HSM6B-gerbers.zip`, a parts list for each factory, and JLCPCB's placement file
-- [Scripts](scripts/): `design6b.py` lists what changes from `../scripts/design6.py`. `run2.sh` draws and checks everything, and `run3.sh` makes the factory files, both in the KiCad 9 container. They expect these scripts and the 100-leg board's in `tools/`, KiCad's symbol libraries and `HSM6B.kicad_sym` in `lib/`, `HSM6B.kicad_pro.good` and the compiled `pathfind` beside them, and version 4's KiCad folder as `v4k/`
+- [Scripts](scripts/): `design6b.py` lists what changes from `../scripts/design6.py`. `run2.sh` draws and checks everything, and `run3.sh` makes the factory files, both in the KiCad 9 container. `mem6b-search.py` finds the balanced memory wiring and `mem6b-routes.json` holds the result. They expect these scripts and the 100-leg board's in `tools/`, KiCad's symbol libraries and `HSM6B.kicad_sym` in `lib/`, `HSM6B.kicad_pro.good` and the compiled `pathfind` beside them, and version 4's KiCad folder as `v4k/`
 - Key board: [rev C's](../../hsm-board-v5c/keys/), unchanged
 
 ## Sources
