@@ -378,7 +378,7 @@ class Flash(Unit):
             if v >> 5 & 1:
                 assert v & 4
                 n = v >> 6 & 7
-                assert n >= 6, "erases the loader"
+                assert n < 6 if self.b.filling else n >= 6, "erases the loader"
                 self.b.uc.mem_write(0x08000000 + n * 0x2000, b"\xff" * 0x2000)
                 v &= ~0x20
         assert off < 0x18 or off in (0x28,), f"writes an option or lock register, {off:X}"
@@ -715,6 +715,7 @@ class Usart(Unit):
     def write(self, off, size, v):
         if off == 0 and v & 1:
             assert abs(100_000_000 / 115_200 / self.v[0xC] - 1) < 0.01 and not v >> 15 & 1, "the wrong speed"
+            assert self.b.units[0x58024400].v.get(0x54, 0) & 7 == 0, "counts from another clock"
             self.b.wired(7, "A9", "A10")
         if off == 0x20:
             self.lost = self.lost and not v & 8
@@ -802,6 +803,115 @@ class Core(Unit):
         return self.v.get(0x100 + n // 32 * 4, 0) >> n % 32 & 1
 
 
+# ─── Loading a new board ─────────────────────────────────────────────────────
+
+
+class St:
+    """ST's own loader in the chip's ROM, on USART1, as AN3155 and AN2606
+    (table 149) tell it.  It doesn't run on the emulated processor."""
+    OWN = range(0x24020000, 0x24024000)
+
+    def __init__(self, board):
+        self.b, self.speed, self.at = board, False, self.question()
+        next(self.at)
+
+    def take(self, byte):
+        if not self.speed:
+            # It measures the speed by the first byte, whatever that is.
+            assert byte == 0x7F, "puts ST's loader off"
+            self.speed = True
+            self.b.st_said += b"\x79"
+        else:
+            self.at.send(byte)
+
+    def address(self):
+        a = bytes([(yield), (yield), (yield), (yield)])
+        good = (yield) == a[0] ^ a[1] ^ a[2] ^ a[3]
+        a = int.from_bytes(a, "big")
+        good = good and a % 4 == 0 and 0x24000000 <= a < 0x24072000 and a not in self.OWN
+        self.b.st_said += b"\x79" if good else b"\x1f"
+        return a if good else None
+
+    def question(self):
+        while True:
+            op = yield
+            if (yield) != op ^ 0xFF or op not in (2, 0x11, 0x21, 0x31):
+                self.b.st_said += b"\x1f"
+                continue
+            self.b.st_said += b"\x79"
+            if op == 2:
+                self.b.st_said += b"\x01\x04\x85\x79"
+                continue
+            a = yield from self.address()
+            if a is None:
+                continue
+            if op == 0x21:
+                yield from self.go(a)
+            n = yield
+            if op == 0x11:
+                assert (yield) == n ^ 0xFF
+                self.b.st_said += b"\x79" + bytes(self.b.uc.mem_read(a, n + 1))
+                continue
+            d = bytearray()
+            while len(d) <= n:
+                d.append((yield))
+            x = n
+            for i in d:
+                x ^= i
+            assert (yield) == x and len(d) % 4 == 0
+            self.b.uc.mem_write(a, bytes(d))
+            self.b.st_said += b"\x79"
+
+    def go(self, a):
+        """It leaves its own clocks behind, to be on the safe side."""
+        b = self.b
+        b.rom, b.filling = None, True
+        rcc = b.units[0x58024400].v
+        rcc[0], rcc[0x10], rcc[0x54] = 1 | 1 << 24, 3, 3
+        sp, b.pc = struct.unpack("<2I", b.uc.mem_read(a, 8))
+        b.uc.reg_write(R.UC_ARM_REG_SP, sp)
+        yield
+
+
+class Line:
+    """The PC's end of SERIAL USB, with what first_load.py uses of pyserial.
+    `hook(line)` is called before each read, to do things to the board."""
+
+    def __init__(self, board):
+        self.b, self.parity, self.timeout, self.at, self.hook = board, "N", 1, 0, None
+
+    def heard(self):
+        return self.b.st_said if self.b.rom or self.b.st_said else self.b.said[self.at:]
+
+    def take(self, n):
+        d = self.heard()[:n]
+        if self.b.rom or self.b.st_said:
+            self.b.st_said = self.b.st_said[n:]
+        else:
+            self.at += len(d)
+        return d
+
+    def reset_input_buffer(self):
+        self.b.st_said, self.at = b"", len(self.b.said)
+
+    def write(self, d):
+        if not self.b.rom:
+            self.b.typed += d
+            return
+        for x in d:
+            assert self.parity == "E", "ST's loader wants a parity bit"
+            self.b.rom.take(x)
+
+    def read(self, n):
+        b = self.b
+        if self.hook:
+            self.hook(self)
+        if b.pc is not None and len(self.heard()) < n:
+            end = b.us + self.timeout * 1e6
+            b.run(lambda: len(self.heard()) >= n or b.us > end, real_s=600)
+        return self.take(n)
+
+
 # ─── The board ───────────────────────────────────────────────────────────────
 
 # Option bytes of a chip set up as docs/STM32H7.md says: closed, our loader
@@ -827,6 +937,7 @@ class Board:
         self.flash = bytearray(self.loader.ljust(0x10000, b"\xff"))
         self.quick = 0  # see `on_transfer`
         self.backup, self.restarts, self.nxp, self.reds = {}, [], None, []
+        self.boot, self.rom, self.st_said, self.filling = False, None, b"", False  # the BOOT button; ST's loader; fill-h7
         if image:
             for m in (self.w25, self.a, self.bb):
                 m.mem[IMAGE_AT:IMAGE_AT + len(image)] = image
@@ -886,6 +997,11 @@ class Board:
         sp, self.pc = struct.unpack_from("<2I", self.flash)
         uc.reg_write(R.UC_ARM_REG_SP, sp)
         self.look, self.red = 0, None
+        self.rom, self.st_said, self.filling = None, b"", False
+        if self.boot:
+            self.rom, self.pc = St(self), None
+        elif sp == 0xFFFFFFFF:
+            self.pc = None  # nothing to start
 
     def tick(self, us):
         self.us += us
@@ -953,7 +1069,7 @@ class Board:
     def on_flash(self, uc, _, at, size, v, *__):
         try:
             assert self.units[0x52002000].v[0x10] & 3 == 2, "writes to flash with the lock closed"
-            assert at >= 0x0800C000, "writes over the loader"
+            assert (at < 0x0800C000) == self.filling, "writes over the loader"
             assert bytes(uc.mem_read(at, size)) == b"\xff" * size, "writes flash twice"
         except AssertionError as e:
             self.stop(e)
