@@ -23,7 +23,8 @@ something, 4 when you should act now; `--json` is for programs, with the
 field names of the OCP Datacenter NVMe SSD Specification.
 
 It only reads.  The records are advice: whoever opens the box can change them.
-docs/STORAGE_HEALTH.md has the format, the limits and what the words mean.
+The format, the limits and what the words mean:
+https://github.com/Ziggista/HSM-lol/blob/main/product/storage-tracking.md
 """
 import argparse
 import importlib.util
