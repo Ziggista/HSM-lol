@@ -13,6 +13,7 @@ pub mod mpu;
 pub mod rng;
 pub mod rtc;
 pub mod saes;
+pub mod serial;
 pub mod spi;
 pub mod start;
 pub mod tamp;
