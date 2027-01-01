@@ -1,0 +1,28 @@
+use std::{env, fs, path::PathBuf};
+
+fn main() {
+    println!("cargo:rerun-if-changed=../../stm32u5/test-boot-key.hex");
+    let out = PathBuf::from(env::var("OUT_DIR").unwrap());
+    let k = fs::read_to_string("../../stm32u5/test-boot-key.hex").unwrap();
+    let k: Vec<u8> = (0..48)
+        .map(|i| u8::from_str_radix(&k[2 * i..2 * i + 2], 16).unwrap())
+        .collect();
+    fs::write(
+        out.join("keys.rs"),
+        format!("static KEYS: [[u8; 48]; 1] = [{k:?}];\n"),
+    )
+    .unwrap();
+    // QEMU's mps2-an500.  The firmware runs where the loader has copied it,
+    // after 1024 bytes of header, and has as much fast memory as on the
+    // board: main SRAM for the variables, DTCM for the stack, with nothing
+    // below the stack.
+    fs::write(
+        out.join("memory.x"),
+        "MEMORY {\n  FLASH : ORIGIN = 0x60000400, LENGTH = 1023K\n  RAM : ORIGIN = 0x20040000, LENGTH = 264K\n}\n_stack_start = 0x20020000;\n_stack_end = 0x20000000;\n",
+    )
+    .unwrap();
+    println!("cargo:rustc-link-search={}", out.display());
+    println!("cargo:rustc-link-arg=-Tlink.x");
+    println!("cargo:rustc-link-arg=-Tdefmt.x");
+    println!("cargo:rustc-link-arg=--nmagic");
+}
