@@ -14,7 +14,7 @@ use core::cell::RefCell;
 use pico2hsm_core::error::StorageError;
 use pico2hsm_u5boot::flash::{PageFlash, QUAD};
 use pico2hsm_u5boot::image::{content_matches, Header, Key, HEADER};
-use pico2hsm_u5boot::outside::{self, InRam, Outcome, Slot, IMAGE_AT, SECTOR};
+use pico2hsm_u5boot::outside::{self, Outcome, Slot, IMAGE_AT, SECTOR};
 
 #[cfg(port)]
 pub type Lock<T> = embassy_sync::blocking_mutex::Mutex<
@@ -170,6 +170,23 @@ pub struct FirmwareCheck {
     pub bad: [bool; 3],
 }
 
+/// The image in the working memory, read in large parts (see
+/// `port::read_image`).
+struct Running<'a>(&'a [u8]);
+
+impl PageFlash for Running<'_> {
+    fn read(&self, at: u32, buf: &mut [u8]) -> bool {
+        let from = self.0.get(at as usize..).and_then(|s| s.get(..buf.len()));
+        from.map(|s| super::read_image(s, buf)).is_some()
+    }
+    fn program(&self, _: u32, _: &[u8; QUAD]) -> bool {
+        false
+    }
+    fn erase(&self, _: u32) -> bool {
+        false
+    }
+}
+
 impl FirmwareCheck {
     pub const NEW: Self = FirmwareCheck {
         memory: 0,
@@ -189,15 +206,16 @@ impl FirmwareCheck {
         let Some(h) = running.first_chunk().and_then(outside::parse) else {
             return true;
         };
-        let Some(running) = running.get(..h.len() as usize) else {
+        if running.len() < h.len() as usize {
             return true;
-        };
+        }
+        let running = &Running(running);
         let c = self.memory;
         let slot = &mut *memories[c];
-        if !outside::same_as(slot, running, self.sector) {
+        if !outside::same_as(slot, running, h.len(), self.sector) {
             let fixed = !(c > 0 && locked)
                 && self.is_sound(running, &h)
-                && outside::restore(slot, running, self.sector);
+                && outside::restore(slot, running, h.len(), self.sector);
             self.failed[c] |= !fixed;
         }
         self.sector += 1;
@@ -215,10 +233,10 @@ impl FirmwareCheck {
         true
     }
 
-    fn is_sound(&mut self, running: &[u8], h: &Header) -> bool {
+    fn is_sound(&mut self, running: &Running<'_>, h: &Header) -> bool {
         *self
             .sound
-            .get_or_insert_with(|| content_matches(&InRam(running), 0, h))
+            .get_or_insert_with(|| content_matches(running, 0, h))
     }
 }
 

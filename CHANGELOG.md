@@ -42,7 +42,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with the SE052F vouching for the newest key store. The loader starts from any
   of the three. The backup lock, zeroise, the serial commands and the battery
   clock work on a model of the whole board. Never run on a real board.
+  A wipe works with the backup lock on: it destroys the key that the locked
+  chips' contents need, and erases them once the lock goes off.
 - `HL` also says whether the backup lock is on.
+- `tools/python/first_load.py` puts the loader and the first firmware onto a new
+  ball board over its serial port, without a probe.
 - **Two-letter commands on a serial port** (feature `serial-cli`,
   `docs/SERIAL_CLI.md`): a whole certificate authority from a terminal, with
   sub CAs, revocation lists, backups, a log and storage repair. PINs, paper

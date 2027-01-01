@@ -6,6 +6,10 @@ use crate::{copy, layout, mpu, refused, sha256};
 const UNIT: u32 = 256;
 pub const UNITS: usize = (crate::SIZE / UNIT) as usize;
 pub const PIECES: usize = 768;
+/// "The piece" of functions in the core that call pieces themselves: the one
+/// they were called from may be gone when they return, so they are called as
+/// if they were in another piece.  It is always there.
+const CORE: usize = PIECES - 1;
 /// Calls from one piece to another that haven't come back yet.
 const CALLS: usize = 256;
 /// Pieces that interrupts have to put back.
@@ -59,6 +63,7 @@ pub(crate) unsafe fn init() {
     for o in INSIDE_OWN.iter_mut() {
         *o = NONE;
     }
+    INSIDE_UP[CORE] = 1;
     INSIDE_TOP = core::ptr::addr_of!(INSIDE_CALLS) as u32;
 }
 
@@ -140,7 +145,8 @@ unsafe extern "C" fn inside_back(to: u32) {
 // A call to a function in another piece goes to an entry that `inside.py`
 // makes for that function: its number into `ip`, then `inside_enter`.
 // `__inside_functions` has a word for each: the place in the code memory
-// (with the Thumb bit), and from bit 18 on the piece.
+// (with the Thumb bit), and from bit 18 on the piece.  Functions in the core
+// that call no piece in turn are called without all this.
 //
 // Nothing here may change a register that can hold an argument or a result,
 // nor the flags: the compiler shares code between functions in ways that the

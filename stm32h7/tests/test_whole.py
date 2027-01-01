@@ -9,6 +9,8 @@ What the firmware does with keys is tested in test_outside.py, which has a
 host; here it is the drivers, the pins and the start.  The model has no USB.
 """
 import datetime
+import functools
+import json
 import os
 import pathlib
 import subprocess
@@ -29,19 +31,30 @@ USER, SO = "64A21F", "57621880ABCDEF01"
 STATUS_LOCK, ALL_BLOCKS = 0x80, 0x1C
 
 
-def make(security):
+@functools.lru_cache
+def made(security):
+    """The image, and what `inside.py` says about it."""
     with tempfile.TemporaryDirectory() as t:
         out = t + "/image"
         cmd = [sys.executable, str(pathlib.Path(__file__).parent / "../image.py"), "make", str(BUILD / "hsm-h7"), out]
         subprocess.run(cmd + ["--key", KEY, "--security", str(security), "--release", "2.3.0"], check=True, stdout=subprocess.DEVNULL)
-        return pathlib.Path(out).read_bytes()
+        return pathlib.Path(out).read_bytes(), json.loads(pathlib.Path(out + ".json").read_text())
+
+
+def make(security):
+    return made(security)[0]
 
 
 def address(*parts):
-    """Of the function in the firmware with all of these in its name."""
-    names = subprocess.run(["nm", "-C", str(BUILD / "hsm-h7")], check=True, capture_output=True, text=True).stdout
-    (found,) = [x for x in names.splitlines() if all(p in x for p in parts)]
-    return int(found.split()[0], 16) & ~1
+    """Where the function with all of these in its name runs, and its first
+    bytes."""
+    image, about = made(3)
+    names = about["functions"]
+    plain = subprocess.run(["c++filt"], input="\n".join(names), check=True, capture_output=True, text=True).stdout
+    (found,) = [n for n, p in zip(names, plain.splitlines()) if all(x in p for x in parts)]
+    at, piece = names[found]
+    there = at - about["base"] if piece < 0 else about["pieces"][piece][0] - about["window"] + at - about["pieces"][piece][1]
+    return at, image[there:there + 16]
 
 
 @pytest.fixture(scope="module")
@@ -192,6 +205,28 @@ def test_wipe_at_the_panel(new, three):
         assert m.mem[IMAGE_AT:IMAGE_AT + len(three)] == three
     b.switch[5] = False
     up(b)
+
+
+def test_wipe_with_the_backups_locked(new, three):
+    b = up(new(three))
+    b.switch[8] = True
+    reads(b, "Backups locked")
+    store = [bytes(m.mem) for m in (b.a, b.bb)]
+    b.switch[5] = True
+    reads(b, "Hold APPROVE to")
+    b.run(lambda: b.drive("A", 12) == 1)
+    b.ok = True
+    b.run(lambda: b.restarts)
+    b.ok = False
+    b.quick = address("board::Memory as", "SpiPort", "transfer")
+    b.restart()
+    b.run(lambda: "KEYS DESTROYED" in b.screen.text(), limit_s=600, real_s=600)
+    assert b.screen.text()[1:] == ["A B", "Switch 8 off", "to erase copies"] and b.light() == "red"
+    assert stores(b) == [False, True, True]
+    assert [bytes(m.mem) for m in (b.a, b.bb)] == store, "a locked chip never changes"
+    b.switch[8] = False
+    b.run(lambda: "ALL KEYS WIPED" in b.screen.text(), limit_s=600, real_s=600)
+    assert stores(b) == [False] * 3
 
 
 def test_secure_chip_does_not_answer(new, three):

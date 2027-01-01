@@ -124,6 +124,9 @@ impl Chip for Emulated {
     fn light_is_on(&self, light: Light) -> bool {
         LIGHTS.load(SeqCst) & (1 << light as u8) != 0
     }
+    fn read_image(&self, from: &[u8], to: &mut [u8]) {
+        inside_h7::read_outside(from, to);
+    }
     fn image(&self) -> &'static [u8] {
         // SAFETY: what the loader has put there; nothing writes to it.
         let all = unsafe { core::slice::from_raw_parts(RUN as *const u8, IMAGE_MAX as usize) };

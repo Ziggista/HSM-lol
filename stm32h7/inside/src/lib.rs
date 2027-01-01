@@ -105,6 +105,18 @@ pub(crate) unsafe fn copy(from: u32, to: u32, len: u32) {
     }
 }
 
+/// Copy a part of the image outside as it is, **unchecked**, for code that
+/// looks at the image as a whole and decides by its signature.  Reading it
+/// in the usual way gives the same, a few bytes at a time ([`serve`]).
+pub fn read_outside(from: &[u8], to: &mut [u8]) {
+    for (from, to) in from.chunks(PAGE as usize).zip(to.chunks_mut(PAGE as usize)) {
+        cortex_m::interrupt::free(|_| {
+            // SAFETY: nothing interrupts it, and nothing is written there.
+            unsafe { mpu::open(false, || to.copy_from_slice(&from[..to.len()])) }
+        });
+    }
+}
+
 /// For a program that is about to end and wants to say why, from inside the
 /// fault handler, where no reads can be caught: no memory protection.
 /// Nothing it then reads from the image outside is checked.

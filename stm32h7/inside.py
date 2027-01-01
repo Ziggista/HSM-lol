@@ -16,7 +16,9 @@ every function and constant can be moved on its own, as the linker does it:
   its tables, what interrupts need at once, and what is used all the time;
 - pieces of up to 4 KB with the other functions, each with its place in the
   work area.  Only a call into another piece, or an address of a function
-  that is passed around, goes through an entry in the core;
+  that is passed around, goes through an entry in the core.  So does a call
+  from a piece to a function in the core that calls pieces itself, because
+  the caller's piece may be gone when it returns;
 - constants, on pages with a hash each.
 
 Which functions share a piece, and which pieces share a place, decides only
@@ -41,7 +43,8 @@ HERE = pathlib.Path(__file__).resolve().parent
 PROFILE = HERE / "inside-profile.txt"
 
 # As in inside/src.
-SIZE, UNIT, PAGE, MAX_PIECES = 192 << 10, 256, 1024, 768
+SIZE, UNIT, PAGE, MAX_PIECES = 192 << 10, 256, 1024, 767
+IN_CORE = MAX_PIECES  # instead of a piece's number
 HEADER = 1024       # of the image; the core's first KB, which stays shut
 PIECE = 4096        # the most, unless one function is larger
 HASHED = 32
@@ -72,6 +75,8 @@ ALWAYS = re.compile(r"9inside_h7|^inside_|^__aeabi_mem|^mem(cpy|move|set|cmp)$|c
 # What the interrupts of USB and the clock run: too often, and too urgent, to
 # be fetched each time.  The emulated board has neither.
 URGENT = re.compile(r"on_interrupt|time_driver|TIM2|OTG_HS|LPUART1|USART1|21embassy_time_queue|14embassy_executor3raw")
+# The drivers read these for every byte on a bus.  The emulated board has none.
+DRIVERS = re.compile(r"13embassy_stm32.*4info4INFO|^_RNv\w*6hsm_h75board")
 # Signed or checked by itself, and written after the hashes are made.
 RAW = re.compile(r"selftest15IMAGE_SIGNATURE")
 
@@ -341,6 +346,15 @@ class Program:
             return add
         return next(s[1] for s in self.elf.symbols if s[0] == t) + add & 0xFFFFFFFF
 
+    def jumps(self, a):
+        """May `a` call an address in a register?  Any halfwords that look
+        like it count, also in its constants: too many cost only an entry."""
+        half = struct.unpack_from(f"<{len(a.data) // 2}H", a.data)
+        return any(h & 0xFF80 == 0x4780 or h & 0xFF87 == 0x4700 and h != 0x4770       # blx, bx
+                   or h & 0xFF7F == 0xF85F and k >> 12 == 15                          # ldr pc, a constant
+                   or h & 0xFFF0 in (0xF8D0, 0xF850) and h & 15 != 13 and k >> 12 == 15
+                   for h, k in zip(half, (*half[1:], 0)))
+
     def find(self, at):
         i = bisect.bisect_right(self.starts, at) - 1
         if i < 0:
@@ -422,11 +436,29 @@ class Cut:
         self.core = sorted(core, key=lambda a: a.at)
         self.core_constants = []
         pinned = {t for a in self.must if "9inside_h7" in a.name() for t in self.callees(a) if t.kind == "const"}
+        drivers = {t for a in self.p.atoms if DRIVERS.search(a.name()) for t in (a, *self.callees(a))
+                   if t.kind == "const" and t.size <= 64} if self.c is Chip else set()
+        # And the tables by which the rest finds them.
+        drivers |= {a for a in self.p.atoms if a.kind == "const" and a.size <= 64 and self.c is Chip
+                    and any(t.kind == "code" and DRIVERS.search(t.name()) for t in self.callees(a))}
         for a in self.p.atoms:
-            if a.kind == "const" and not RAW.search(a.name()) and (a in pinned or const_tag(a) in self.read_often):
+            if a.kind == "const" and not RAW.search(a.name()) and (a in pinned or a in drivers or const_tag(a) in self.read_often):
                 self.core_constants.append(a)
         for a in self.core:
             a.piece = -1
+        # Those that leave the core, in any way.
+        self.open = {a for a in core if not a.name().startswith("inside_") and
+                     (self.p.jumps(a) or any(t.kind == "code" and t.piece != -1 for t in self.callees(a)))}
+        calls = collections.defaultdict(list)
+        for a in core:
+            for t in self.callees(a):
+                calls[t].append(a)
+        todo = list(self.open)
+        while todo:
+            for a in calls[todo.pop()]:
+                if a not in self.open and not a.name().startswith("inside_"):
+                    self.open.add(a)
+                    todo.append(a)
 
     def make_pieces(self):
         self.pieces, self.hint = [], []
@@ -477,14 +509,19 @@ class Cut:
             for a in p:
                 a.piece = i
 
+    def direct(self, a, kind, t):
+        """May a reference from `a` to the function `t` go straight there?"""
+        if t.piece == -1 and t not in self.open:
+            return True
+        return kind in (CALL, JUMP24) and a is not None and a.piece == t.piece
+
     def make_entries(self):
         """Functions that something outside their piece wants to reach."""
         self.entries = {}
         for a in self.p.atoms:
             for _, kind, (t, add) in a.relocs:
-                if isinstance(t, Atom) and t.kind == "code" and t.piece != -1:
-                    if not (kind in (CALL, JUMP24) and a.piece == t.piece):
-                        self.entries.setdefault((t, add | 1), len(self.entries))
+                if isinstance(t, Atom) and t.kind == "code" and not self.direct(a, kind, t):
+                    self.entries.setdefault((t, add | 1), len(self.entries))
 
     def place(self):
         c, p = self.c, self.p
@@ -622,7 +659,7 @@ class Cut:
             return add
         if not isinstance(t, Atom):
             return self.names[t] + add & 0xFFFFFFFF
-        if t.kind == "code" and t.piece != -1 and not (kind in (CALL, JUMP24) and a.piece == t.piece):
+        if t.kind == "code" and not self.direct(a, kind, t):
             return self.at_entries + 8 * self.entries[t, add | 1] + 1
         return t.to + add
 
@@ -667,7 +704,7 @@ class Cut:
         put(self.at_vectors, struct.pack(f"<{len(vectors)}I", *vectors))
         for (t, add), n in self.entries.items():
             at = t.to + add
-            put(self.at_functions + 4 * n, struct.pack("<I", at - c.BASE | t.piece << 18))
+            put(self.at_functions + 4 * n, struct.pack("<I", at - c.BASE | (IN_CORE if t.piece == -1 else t.piece) << 18))
             code = bytearray(t32(0xF240, 0x0C00) + t32(0xF000, 0x9000))  # movw ip, n; b.w inside_enter
             write_field(MOVW, code, 0, 0, n)
             write_field(JUMP24, code, 4, self.at_entries + 8 * n + 4, self.by["inside_enter"].to)

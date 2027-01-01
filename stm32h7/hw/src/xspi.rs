@@ -206,6 +206,19 @@ impl Flash {
             )
     }
 
+    /// 13: on one line, as a chip straight from the factory reads.
+    pub fn read_plain(&mut self, at: u32, buf: &mut [u8]) -> bool {
+        buf.is_empty()
+            || run(
+                XSPI2,
+                0x13,
+                Some(at),
+                command(ONE, ONE, ONE),
+                0,
+                Data::Read(buf),
+            )
+    }
+
     /// Whether four-line reads work: status register 2, bit 1.
     fn quad(&mut self) -> bool {
         let mut s = [0];
@@ -227,15 +240,7 @@ impl Slot for Flash {
         if self.quad() {
             return Flash::read(self, IMAGE_AT + at, buf);
         }
-        // 13: a chip straight from the factory reads on one line.
-        run(
-            XSPI2,
-            0x13,
-            Some(IMAGE_AT + at),
-            command(ONE, ONE, ONE),
-            0,
-            Data::Read(buf),
-        )
+        self.read_plain(IMAGE_AT + at, buf)
     }
     fn replace(&mut self, _: u32, _: &[u8; SECTOR]) -> bool {
         false
