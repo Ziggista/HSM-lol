@@ -60,11 +60,11 @@ Measured on an emulated Cortex-M7, 3 of 5, one box:
 | Fixed memory (main SRAM) | 79 KB, shared by both | |
 | Stack at its deepest | 34 KB | 78 KB |
 | Instructions | 1.2 billion | 2.7 billion |
-| At 600 MHz, **estimated** | 2 to 3 s | 5 s |
+| At the board's 400 MHz, **estimated** | 3 to 5 s | 7 s or more |
 
-With the whole firmware around it, a box that signs uses 101 KB of its 160 KB stack. The board's own program, with RSA, both cards and the serial commands, then fills 849 KB of its 1,049 KB, and 17 KB of memory for variables is left.
+With the whole firmware around it, a box that signs uses 101 KB of its 160 KB stack. The board's own program, with RSA, both cards and the serial commands, grows from 657 KB to 841 KB (of 1 MB), and 17 KB of its memory for variables is left.
 
-The emulator counts instructions and not time, so the seconds are a guess until a real chip has run it.
+The emulator counts instructions and not time, so the seconds are a guess until a real chip has run it. They leave out that the program runs from the outside memory, which the firmware drives at 50 MHz, so it may well be slower.
 
 ## Folders
 
