@@ -3,8 +3,10 @@
 //!
 //! **The loader** ([`start`]) takes them in that order.  It copies an image
 //! into RAM and checks the copy, never the memory: what has been checked is
-//! then what runs, whatever a chip answers the second time.  It writes
-//! nothing but the version log.
+//! then what runs, whatever a chip answers the second time.  That RAM is
+//! outside too, so the image's first part, the core, goes into memory inside
+//! the chip and is checked there; the core checks the rest as it is used
+//! (stm32h7/inside).  The loader writes nothing but the version log.
 //!
 //! **The firmware** installs a new image ([`install`]), because it runs from
 //! RAM and can replace every copy of itself: backup A, backup B, the flash.
@@ -31,6 +33,9 @@ pub const PAGES: u32 = 8;
 /// Where each memory has the image, and the most it may take.
 pub const IMAGE_AT: u32 = 1 << 20;
 pub const IMAGE_MAX: u32 = 1 << 20;
+/// The first part of it, which runs from memory inside the chip: as much as
+/// `inside.py` may use.
+pub const CORE_MAX: usize = 96 << 10;
 /// Where a new one waits, on the flash only, in [`PAGE`]s of the flash.
 pub const STAGING: u32 = (4 << 20) / PAGE;
 pub const STAGING_PAGES: u32 = IMAGE_MAX / PAGE;
@@ -50,6 +55,25 @@ impl PageFlash for InRam<'_> {
     fn read(&self, at: u32, buf: &mut [u8]) -> bool {
         let from = self.0.get(at as usize..).and_then(|s| s.get(..buf.len()));
         from.map(|s| buf.copy_from_slice(s)).is_some()
+    }
+    fn program(&self, _: u32, _: &[u8; QUAD]) -> bool {
+        false
+    }
+    fn erase(&self, _: u32) -> bool {
+        false
+    }
+}
+
+/// The same, with the first part in other memory.
+struct InTwo<'a>(&'a [u8], &'a [u8]);
+
+impl PageFlash for InTwo<'_> {
+    fn read(&self, at: u32, buf: &mut [u8]) -> bool {
+        let (at, n) = (at as usize, buf.len());
+        let first = self.0.len().saturating_sub(at).min(n);
+        let (a, b) = buf.split_at_mut(first);
+        (a.is_empty() || InRam(self.0).read(at as u32, a))
+            && InRam(self.1).read((at + first) as u32, b)
     }
     fn program(&self, _: u32, _: &[u8; QUAD]) -> bool {
         false
@@ -100,11 +124,13 @@ fn load(slot: &mut dyn Slot, ram: &mut [u8], tick: &mut dyn FnMut()) -> bool {
     })
 }
 
-/// Find an image that may run and leave it in `ram`.  Also says from which
-/// of `slots` it came: 0 is the flash.
+/// Find an image that may run and leave it in `ram`, and its first part
+/// also in `core`, which is what was checked.  Also says from which of
+/// `slots` it came: 0 is the flash.
 pub fn start(
     slots: &mut [&mut dyn Slot],
     ram: &mut [u8],
+    core: &mut [u8],
     internal: &dyn PageFlash,
     keys: &[Key],
     pause: &mut dyn FnMut(),
@@ -118,7 +144,10 @@ pub fn start(
             continue;
         }
         tick();
-        let Some(h) = good(&InRam(ram), 0, keys, pause) else {
+        for (to, from) in core.iter_mut().zip(ram.iter()) {
+            *to = *from;
+        }
+        let Some(h) = good(&InTwo(core, ram), 0, keys, pause) else {
             continue;
         };
         // Read again, also against glitches.
@@ -291,6 +320,7 @@ mod tests {
         inside: &'static Model,
         waiting: &'static Model,
         ram: Vec<u8>,
+        core: Vec<u8>,
         key: Key,
     }
 
@@ -310,6 +340,7 @@ mod tests {
                 inside: Model::leak(PAGES),
                 waiting: Model::leak(STAGING + 5),
                 ram: [img, &vec![0; AREA - img.len()]].concat(),
+                core: vec![0; 5_000],
                 key,
             }
         }
@@ -318,6 +349,7 @@ mod tests {
             let r = start(
                 &mut [f, a, b],
                 &mut self.ram,
+                &mut self.core,
                 self.inside,
                 &[self.key],
                 &mut || {},
@@ -325,6 +357,7 @@ mod tests {
             );
             r.map(|(h, i)| {
                 assert_eq!(self.ram[..HEADER], h.raw);
+                assert_eq!(self.ram[..5_000], self.core);
                 (h.security_version(), i)
             })
         }

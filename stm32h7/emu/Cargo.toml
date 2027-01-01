@@ -21,6 +21,7 @@ emu-hw-h7 = { path = "../emu-hw" }
 # Without insecure-dev-keystore: the emulated chip says that it is locked.
 pico2hsm-firmware = { path = "../../firmware", default-features = false, features = ["stm32h7s3", "mldsa"] }
 pico2hsm-u5boot = { path = "../../u5boot" }
+inside-h7 = { path = "../inside" }
 pico2hsm-core = { path = "../../pico2hsm-core" }
 embassy-executor = { version = "0.10", features = ["platform-cortex-m", "executor-interrupt"] }
 embassy-time = "0.5"

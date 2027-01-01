@@ -26,6 +26,7 @@ dev = ["pico2hsm-firmware/insecure-dev-keystore"]
 pico2hsm-firmware = { path = "../../firmware", default-features = false, features = ["stm32h7s3", "mldsa"] }
 pico2hsm-u5boot = { path = "../../u5boot" }
 hw-h7 = { path = "../hw" }
+inside-h7 = { path = "../inside" }
 pico2hsm-core = { path = "../../pico2hsm-core" }
 embassy-stm32 = { version = "=0.6.0", default-features = false, features = ["rt", "defmt", "stm32h7s3l8", "time-driver-tim2", "unstable-pac"] }
 embassy-executor = { version = "0.10", features = ["platform-cortex-m", "executor-interrupt"] }
