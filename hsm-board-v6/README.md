@@ -20,14 +20,15 @@ This is ["Large" rev C](../hsm-board-v5c/README.md) with a faster main chip (STM
 | Key board | Rev C's fits unchanged. Use [its files](../hsm-board-v5c/keys/) |
 | Price for 5 boxes, with GST | **About A$161 a box at JLCPCB, A$195 at PCBWay** |
 
-**Every feature of rev C is here:** one W72 on the board, SE052F, 64 MB flash, two backup chips, SH1106 screen, both USB-C ports with the CH340C on the serial one, keypad PIN entry, wipe switch, `APPROVE` lights, debug lights, 8-way DIP switch, and the clock with its coin cell.
+**Every feature of rev C is here:** one W72 on the board, SE052F, 64 MB flash, two 4 MB backup chips, SH1106 screen, both USB-C ports with the CH340C on the serial one, keypad PIN entry, wipe switch, `APPROVE` lights, debug lights, 8-way DIP switch, and the clock with its coin cell.
 
 ## Before anyone orders
 
 1. **The memory encryption freezes the chip.** ST's block encryption of outside memory locks up the STM32H7S, and ST has published no fix. Stream encryption works, but is only safe for data that is written once. **The design never uses block encryption,** so [the freeze can be avoided](memory-encryption-freeze.md), in firmware that isn't written or tested. If stream encryption fails on this board too, the program can run without it at little loss.
 2. **The first-choice memory chip is out of stock.** Mouser had none of the APS6408L-3OBM-BA on 31 December 2026, and expects 7,894 on 19 February 2027. **The APS6408L-3OBMX-BA fits the same pads.** It is the wider-temperature version, and Mouser had 1,926 at US$4.99. The price below uses it.
 3. **JLCPCB doesn't stock either memory chip.** It lists the first only as a part you send in (C5274125). It also had 1 main chip and 3 W72s. So the main chip, memory, W72 and SE052F must all be bought in first.
-4. **Look at the factory's placement preview.** See [angles to check](#angles-to-check).
+4. **JLCPCB has backup chips on the shelf for 5 boxes, not for 10.** On 1 January 2027 its page showed 11 of the M95P32-IXMNT/E (C5267629). 10 boxes need 20, so they need its pre-order, estimated at US$2.88 each. Mouser had 65,380 at US$1.30 for 10 or more. The 1 MB M95P08-IXMNT/E fits the same pads, but has no room for the [second and third copy of the firmware](storage.md).
+5. **Look at the factory's placement preview.** See [angles to check](#angles-to-check).
 
 ## Price
 
@@ -56,6 +57,7 @@ This is ["Large" rev C](../hsm-board-v5c/README.md) with a faster main chip (STM
 - The rest is as for rev C, in A$ and the same for both: shipping 63, screens 58, switches 33, pins and other hardware 40. US$1 is taken as A$1.54.
 - For 10 boxes the boards, PCBWay's fitting and the chip price steps were read live. Shipping and hardware are scaled up by guess.
 - **Why it costs more than the first estimate:** the dearer memory chip, JLCPCB's X-ray fee, and PCBWay's real fitting price for this many parts (131.86 against 89.26).
+- **The larger backup chips, chosen on 1 January 2027, aren't in these totals.** They add at most about A$5 a box at JLCPCB and about A$2 at PCBWay.
 - PCBWay showed a US$30 order discount, which isn't counted.
 - Sending bought-in chips to the factory costs extra postage, which isn't counted.
 
@@ -84,6 +86,7 @@ Three rules the architecture doesn't mention:
 | Memory `U13` | New. 8 MB, 24 balls underneath, straight below the main chip |
 | 3.3 V supply `U2`, `L1` | 2 A switching regulator TLV62569DBVR, set to 3.33 V. The old one would run too hot |
 | Main crystal `Y1` | 24 MHz, 9 pF |
+| Backup chips `U3`, `U4` | 4 MB M95P32 in place of 1 MB M95P08, on the same pads. Each has room for the keys and the firmware |
 | 64 MB flash `U7` | Moves to a plain one-line port, because the memory takes the only fast one |
 | `APPROVE` lights and the DIP switches 6 to 8 | Go to the main chip instead of the lights expander, so a bad screen module can't switch the `APPROVE` lights on |
 | SE052F wire row `J10` | Now upright, at the right edge |
@@ -128,6 +131,7 @@ In the factory's preview, before paying:
 | --- | --- |
 | KiCad circuit check | 0 errors |
 | KiCad board check | 0 unconnected, 0 spacing errors, circuit and board match. 16 warnings, the same kinds as rev C: 4 printed lines that touch the board's edge, and outlines I removed on purpose from four pin rows and the eight link places under the DIP switch |
+| After the change of backup chips, 1 January 2027 | Both KiCad checks give the same result. The factory files for the bare board, exported again, match the ones here apart from their dates |
 | Pin functions | All match ST's pin data |
 | Keypad, in a model with rev C's key board | All 20 keys and the wipe switch read as their own place. All 210 pairs read correctly |
 | Real board, firmware, memory speed, heat, case fit | **Not checked** |
