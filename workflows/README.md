@@ -2,7 +2,7 @@
 
 What you do, what each part of the box does, and where each certificate goes. As of 1 January 2027.
 
-**No box has been built.** The steps follow the "Large" firmware (board family 5a), which has run only on a PC and in an emulator. The new target is the family 6 ball-grid board. It keeps the same keys, screen, switches and APPROVE button, but has no firmware yet, so check these pages again when it does.
+**No box has been built.** The steps follow the "Large" firmware (board family 5a), which has run only on a PC and in an emulator. The new target is the family 6 ball-grid board. It keeps the same keys, screen, switches and APPROVE button, and its firmware has run only in an emulator, so check these pages again before using a real one.
 
 | Drawing | Use it for |
 | --- | --- |
@@ -19,7 +19,7 @@ What you do, what each part of the box does, and where each certificate goes. As
 | [11. ML-KEM](#11-what-ml-kem-is-for) | What an ML-KEM key is for |
 | [12. Sub CA ceremony](#12-sub-ca-ceremony) | Who does what, with a witness. [Play it](#play-the-ceremony) |
 | [13. Split issuing](#13-split-issuing) | One small CA for each job |
-| [14. M-of-N issuing](#14-m-of-n-issuing) | Two of three people approve each certificate. **Planned, not built** |
+| [14. M-of-N issuing](#14-m-of-n-issuing) | Three of five people approve each certificate. **Ball board only, throwaway keys** |
 | [Protect a split secret](protect-a-split-secret.md) | Its own page: lock an old secret, such as a Bitcoin key, so that 2 of 3 or 3 of 5 people can open it |
 
 **Colours:** blue is something a person does, red is where a secret is used, green is the secure chip or a step that checks you in, orange erases keys or lowers protection, yellow is a file.
@@ -249,12 +249,23 @@ mldsa-ca.py intermediate --key 1 --ca root.pem --csr people.csr  --purpose clien
 
 ## 14. M-of-N issuing
 
-**Planned. No box can do this yet.** Today it exists only as a [PC prototype](https://github.com/ziggista/hsm-lol/blob/claude/project-thread-up144y/threshold-mldsa/README.md), for throwaway keys. Until it's built, the closest is one person knowing the PIN and another keeping the box.
+**For the family 6 ball board only, and for throwaway keys only.** It is on the `firmware` branch and has run on five emulated boards, never on a real one. The [guide](https://github.com/ziggista/hsm-lol/blob/firmware/threshold/README.md) has every command.
 
-![M-of-N issuing: two of three holders approve each certificate](14-m-of-n-issuing.drawio.svg)
+![M-of-N issuing: three of five holders approve each certificate](14-m-of-n-issuing.drawio.svg)
 
-- **Not the same as backup shares.** In [drawing 9](#9-backup-and-restore), 2 of 3 people can restore a key, and the restored box then signs alone. Here 2 of 3 are needed for every signature, and the key is never whole.
-- **2 of 3 is an example.** The prototype takes any number up to 5 holders, such as 3 of 5. Whether that fits a box is [a separate question](../product/large-spec.md#threshold-signing-later).
-- **Start with a new key.** An existing CA key can't be split. Shares can't be renewed either, so after a theft, make a new key and CA.
-- **Certificates use ML-DSA-65** in the prototype, not ML-DSA-87.
-- **Not ready for real keys.** The method isn't peer reviewed, and [pending patents](https://github.com/ziggista/hsm-lol/blob/claude/project-thread-up144y/threshold-mldsa/README.md#licences-and-patents) may cover it.
+```sh
+mofn-ca.py make --need 3 --name "Lab root" --out root.mofn                 # all 5 boxes plugged in
+mofn-ca.py root root.mofn --cn "Lab Root" --out root.pem                   # any 3 boxes
+mofn-ca.py issue root.mofn --ca root.pem --csr leaf.csr --out leaf.pem     # any 3 boxes
+mofn-ca.py replace root.mofn                                               # the new box and any 3 old ones
+```
+
+- **Compare the code before you press.** A hacked computer can show a false name for what you sign. To be sure, save the request with `--save-signed FILE`, then run `mofn-ca.py code FILE` on a second computer and compare that code with the screens.
+- **Not the same as backup shares.** In [drawing 9](#9-backup-and-restore), 2 of 3 people can restore a key, and the restored box then signs alone. Here 3 of 5 are needed for every signature, and the key is never whole.
+- **Replace a lost or broken box soon.** Any 3 old boxes can give a new one its part, and the key and certificates stay. With fewer than 3 left, the key is gone. A key that needs all its boxes, such as 5 of 5, can't replace any.
+- **Check the new box's own screen when replacing.** If its code differs from the other three, stop: the wrong box would get a real part of the key.
+- **A stolen box still works,** even after it's replaced. Make a new key and CA.
+- **Replacing goes beyond the published method,** and [nobody has proved it safe](https://github.com/ziggista/hsm-lol/blob/firmware/threshold/README.md#how-a-box-is-replaced) in this combination.
+- **Start with a new key.** An existing CA key can't be split, and the number of boxes can't change later.
+- **Other sizes work too:** 2 to 5 boxes, with at least 2 signing.
+- **Not ready for real keys.** The method isn't peer reviewed, and pending patents may cover it.
