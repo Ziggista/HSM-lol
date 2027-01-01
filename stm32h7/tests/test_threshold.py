@@ -25,7 +25,7 @@ from cryptography.hazmat.primitives.asymmetric import ec  # noqa: E402
 from cryptography.hazmat.primitives import hashes  # noqa: E402
 
 HOLD = 1          # someone presses APPROVE again and again
-STACK = 128 << 10
+STACK = 160 << 10
 
 
 def ready(d):

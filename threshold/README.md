@@ -62,7 +62,7 @@ Measured on an emulated Cortex-M7, 3 of 5, one box:
 | Instructions | 1.2 billion | 2.7 billion |
 | At 600 MHz, **estimated** | 2 to 3 s | 5 s |
 
-With the whole firmware around it, a box that signs uses 101 KB of its 128 KB stack.
+With the whole firmware around it, a box that signs uses 101 KB of its 160 KB stack. The board's own program, with RSA, both cards and the serial commands, then fills 849 KB of its 1,049 KB, and 17 KB of memory for variables is left.
 
 The emulator counts instructions and not time, so the seconds are a guess until a real chip has run it.
 
