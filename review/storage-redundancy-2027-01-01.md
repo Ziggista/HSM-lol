@@ -1,6 +1,8 @@
 # How well the storage survives failures
 
-1 January 2027. A review only: no firmware, board or parts list was changed. Nothing here has run on a real board of any family.
+1 January 2027. Nothing here has run on a real board of any family.
+
+**Since this review:** Ziggista agreed to steps 1 and 2 below. The 100-leg family 6 board now has the larger backup chips, and its [storage and recovery rules](../hsm-board-v6/storage.md) are written. The rest of this page describes the state before that.
 
 ## Short answer
 
@@ -64,7 +66,7 @@ Prices are per box with two chips, at US$1 = A$1.54 plus GST, from shop pages an
 
 | Option | Covers | Cost | Compromise |
 | --- | --- | --- | --- |
-| **1. Larger backup chips, M95P32 (4 MB) in place of M95P08 (1 MB)** | Makes room for option 2. The 1 MB chips are full | About A$3 to A$5 more at JLCPCB (US$2.46 against 1.12 to 1.55 each, for 10). Up to about A$2 more at PCBWay, if it buys at Mouser's US$1.30 | LCSC showed only 11, another stored page 18 at JLCPCB. 5 boxes need 10. Mouser had over 66,000. The firmware already accepts this chip's ID, but that is untested |
+| **1. Larger backup chips, M95P32 (4 MB) in place of M95P08 (1 MB)** | Makes room for option 2. The 1 MB chips are full | About A$3 to A$5 more at JLCPCB (US$2.46 against 1.12 to 1.55 each, for 10). Up to about A$2 more at PCBWay, if it buys at Mouser's US$1.30 | JLCPCB showed 11, read live. 5 boxes need 10, and 10 boxes need 20. Mouser showed 65,380, read live. The firmware already accepts this chip's ID, but that is untested |
 | **2. A signed firmware copy on A and B** | Family 6 starts with a dead 64 MB chip | Firmware work | The loader has about 10 KB spare and needs 4 to 8 KB of it already. An update has to write three copies |
 | **3. Written rules for three copies in family 6,** with the SE052F choosing | The gaps in the table above | Design work, then PC tests | None that I see. It has to come before the port |
 | **4. A second box and a practised restore** | Main chip, SE052F, whole box | Nothing extra if you order 5. Otherwise a box is A$161 at JLCPCB or A$195 at PCBWay | Each new key has to be exported and imported into the second box. A second box is a second thing to guard. Keys that can't be exported stay uncovered |

@@ -41,8 +41,8 @@ flowchart LR
   MCU["STM32H7S3V8T6<br/>600 MHz, 620 KB memory<br/>64 KB flash"]
   MCU <-->|"only fast port, 8 lines"| RAM["APS6408L, 8 MB<br/>program and threshold data"]
   MCU <-->|SPI1| FL["W25Q512JV, 64 MB<br/>firmware, keys, encrypted"]
-  MCU <-->|SPI2| BA[Backup A, M95P08]
-  MCU <-->|SPI3| BB[Backup B, M95P08]
+  MCU <-->|SPI2| BA[Backup A, M95P32, 4 MB]
+  MCU <-->|SPI3| BB[Backup B, M95P32, 4 MB]
   MCU <-->|SPI5| W72["MCXW727A<br/>signing chip"]
   MCU <-->|I2C2| SE["SE052F<br/>PINs, counters, secrets"]
   MCU <-->|I2C1| SCR[SH1106 screen]
@@ -54,7 +54,7 @@ flowchart LR
 
 | Carried over unchanged | Changed |
 | --- | --- |
-| W72, SE052F, both backup chips, 64 MB flash chip, CH340C, both USB-C ports, screen, key board, DIP switch jobs, wipe switch with 10 second hold, APPROVE lights, debug lights, clock and coin cell | Main chip, memory chip, 3.3 V supply, main crystal |
+| W72, SE052F, 64 MB flash chip, CH340C, both USB-C ports, screen, key board, DIP switch jobs, wipe switch with 10 second hold, APPROVE lights, debug lights, clock and coin cell | Main chip, memory chip, 3.3 V supply, main crystal, backup chips (4 MB in place of 1 MB, same pads) |
 | PKCS#11, PIV, OpenPGP, ML-DSA-87 and ML-KEM-1024 as defaults, old curves off, PIN typed on the box, two-letter serial commands (still to be written, as on family 5a) | Loader, storage layout, start-up, chip drivers |
 
 ## The freeze
@@ -153,7 +153,7 @@ The chip keeps recently used code in a 32 KB cache, so this cost comes only when
 
 1. ST's ROM starts our loader at `0x08000000`. On a closed chip there is no other way in.
 2. The loader checks the chip's settings, tests its own ML-DSA-87 and SHA-384 code, and starts the random number source.
-3. It starts the 64 MB flash. If a signed update is waiting, it checks and installs it.
+3. It starts the 64 MB flash and both backup chips. If a signed update is waiting, it checks and installs it on all three. If the flash or its firmware is bad, it uses a [backup chip's copy](storage.md#at-start-the-firmware).
 4. It starts the outside memory, tests it, then turns on stream encryption with a new random key and copies the firmware in: fast code to ITCM, protected code to main memory, the rest outside.
 5. It writes out and empties the data cache, and locks the program area against writing.
 6. **It checks the copies, not the flash,** so a swap during copying is caught: ML-DSA-87 signature, hash and lowest accepted version, twice, with a random pause.
@@ -167,7 +167,7 @@ Copying 550 KB over plain SPI at 50 MHz takes about 90 ms.
 | --- | --- | --- |
 | 0 to 5 (48 KB) | Loader | Write-protected, hidden after start |
 | 6 | Lowest accepted version, only ever added to | Hidden after start |
-| 7 | Pairing with the SE052F, wipe marker | Firmware can write it |
+| 7 | Pairing with the SE052F, wipe marker | Firmware can write it. Sealed copies of the pairing are [outside](storage.md#pairing-with-the-se052f) |
 
 | Loader budget | Bytes |
 | --- | --- |
@@ -179,7 +179,7 @@ I expect the new steps to take 4 to 8 KB, which is a guess. Some family 5a steps
 
 ### Everything else moves outside
 
-Family 5a keeps its key store, PIN counters and waiting update in 4 MB inside the chip. Here they move to the 64 MB flash, encrypted. **Encryption doesn't stop someone putting back an old copy.** An old PIN counter would give fresh guesses. So:
+Family 5a keeps its key store, PIN counters and waiting update in 4 MB inside the chip. Here they move outside, encrypted, except for the PIN counters. **The key store and the firmware are kept three times,** on the 64 MB flash and both backup chips: see the [storage and recovery rules](storage.md). **Encryption doesn't stop someone putting back an old copy.** An old PIN counter would give fresh guesses. So:
 
 - **PIN counters, PIV and OpenPGP ones too, move into the SE052F.** Today only the main HSM PINs are counted there.
 - The SE052F also holds a counter that goes up with each key-store change. An old copy is then refused.
