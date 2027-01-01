@@ -505,6 +505,7 @@ mod tests {
         assert_eq!(&status()[..3], &[1, 1, 0]);
     }
 
+    #[cfg(feature = "mldsa")]
     #[test]
     fn image_signature_covers_everything_but_the_boot_block_and_itself() {
         use pico2hsm_pqc::mldsa::{public_key, sign, Message, Set};
