@@ -254,6 +254,28 @@ pub fn erase(gate: Gate) -> Result<(), u16> {
     with(|f| f.chip.erase(gate)).map_err(|_| SW_CHIP)
 }
 
+/// The newest state of a store outside the main chip; `None`: the chip was
+/// never told one.
+pub fn state() -> Result<Option<State>, ChipError> {
+    match with(|f| f.chip.state()) {
+        Ok(s) => Ok(Some(s)),
+        Err(ChipError::Empty) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+pub fn commit_state(next: &State) -> Result<(), ChipError> {
+    with(|f| f.chip.commit_state(next))
+}
+
+pub fn forget_old_key() -> Result<(), ChipError> {
+    with(|f| f.chip.forget_old_key())
+}
+
+pub fn check_version(mine: u32) -> Result<(), ChipError> {
+    with(|f| f.chip.check_version(mine))
+}
+
 /// It has answered since the start.
 pub fn answered() -> bool {
     BOARD_HAS_CHIP && slot::with(|s| s.as_ref().is_some_and(|f| f.answered))
@@ -263,6 +285,8 @@ pub fn answered() -> bool {
 /// gone.
 pub fn wipe() -> Result<(), ChipError> {
     with(|f| {
+        // First, as this alone makes every copy of an outside store useless.
+        f.chip.forget_store_keys()?;
         for gate in [Gate::User, Gate::SecurityOfficer] {
             f.chip.erase(gate)?;
             match f.chip.open(gate, &[0; PIN_KEY_LEN]) {
