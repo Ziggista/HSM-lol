@@ -27182,7 +27182,7 @@
 				)
 			)
 		)
-		(property "Value" "M95P08-IXMNT/E"
+		(property "Value" "M95P32-IXMNT/E"
 			(at 177.80 108.96 0)
 			(effects
 				(font
@@ -27217,7 +27217,7 @@
 				(hide yes)
 			)
 		)
-		(property "MPN" "M95P08-IXMNT/E"
+		(property "MPN" "M95P32-IXMNT/E"
 			(at 177.80 119.38 0)
 			(effects
 				(font
@@ -27226,7 +27226,7 @@
 				(hide yes)
 			)
 		)
-		(property "LCSC" "C22396240"
+		(property "LCSC" "C5267629"
 			(at 177.80 119.38 0)
 			(effects
 				(font
@@ -28181,7 +28181,7 @@
 				)
 			)
 		)
-		(property "Value" "M95P08-IXMNT/E"
+		(property "Value" "M95P32-IXMNT/E"
 			(at 177.80 152.14 0)
 			(effects
 				(font
@@ -28216,7 +28216,7 @@
 				(hide yes)
 			)
 		)
-		(property "MPN" "M95P08-IXMNT/E"
+		(property "MPN" "M95P32-IXMNT/E"
 			(at 177.80 162.56 0)
 			(effects
 				(font
@@ -28225,7 +28225,7 @@
 				(hide yes)
 			)
 		)
-		(property "LCSC" "C22396240"
+		(property "LCSC" "C5267629"
 			(at 177.80 162.56 0)
 			(effects
 				(font

@@ -31,6 +31,7 @@ This is [family 6](../README.md) with the ball-grid version of the same main chi
 | Outside working memory | 8 MB, 8 lines, 133 MHz, 3.3 V | **32 MB, 16 lines, up to 200 MHz, 1.8 V** |
 | Top speed on paper | 266 MB/s | 800 MB/s |
 | 64 MB flash | Plain one-line port | Second fast port, 4 lines |
+| Two backup chips | 1 MB each as first drawn, 4 MB planned | 4 MB each, M95P32-IXMNT/E |
 | Main chip current, typical, units off / on | 125 / 130 mA | 66 / 70 mA |
 | Board | 90 x 50 mm, 4 layers | The same size and layers |
 | Finest track and gap | 0.12 and 0.11 mm | 0.10 and 0.10 mm |
@@ -93,6 +94,7 @@ With the flash on a fast port, ST's built-in check (STiRoT) can check our own lo
 - For 10 boxes the bare boards were read live (US$31.60 and US$87.47). The rest is the 100-leg board's total plus the extra parts.
 - JLCPCB charges nothing extra for 0.2 mm holes while their copper ring is at least 0.45 mm wide, as here. Ticking its 0.2 mm option adds fees that we don't need.
 - **Stock on 1 January 2027:** Mouser had 1,469 main chips and 15,131 memory chips. JLCPCB had 5 main chips. I didn't check the memory there, so plan to send it in.
+- **Backup chips:** the 4 MB part costs about the same as the 1 MB one, US$1.30 at Mouser for 10 or more, so the totals above stand. Another check the same day found 65,380 at Mouser but only 11 on JLCPCB's own shelf. 10 boxes need 20, so they need JLCPCB's pre-order.
 
 ## Assembly
 
