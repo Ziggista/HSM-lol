@@ -1,0 +1,3 @@
+# The repository builds for the boxes by default. This folder runs on the PC.
+[build]
+target = "host-tuple"

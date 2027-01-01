@@ -38,6 +38,8 @@ pub mod reset_retry;
 pub mod select;
 pub mod session_pin;
 pub mod sign;
+#[cfg(feature = "threshold")]
+pub mod threshold;
 pub mod update_binary;
 pub mod verify;
 pub mod write_data;

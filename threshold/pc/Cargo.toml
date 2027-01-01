@@ -1,0 +1,33 @@
+[workspace]
+# The tests of the vendored crates need files that are not here.
+default-members = ["host"]
+resolver = "3"
+members = ["vendor/ct", "vendor/gauss", "vendor/kem", "vendor/mldsa", "vendor/rime", "host"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT OR CC0-1.0"
+publish = false
+
+[workspace.dependencies]
+ct = { path = "vendor/ct" }
+gauss = { path = "vendor/gauss" }
+kem = { path = "vendor/kem", package = "kem-bytes" }
+mldsa = { path = "vendor/mldsa" }
+ml-kem = { version = "0.3.4", default-features = false, features = ["zeroize"] }
+num-bigint = "0.5"
+zeroize = { version = "1.9", default-features = false, features = ["alloc"] }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+unexpected_cfgs = { level = "allow" }
+
+[profile.release]
+overflow-checks = true
+
+# The protocol is too slow to test without optimization.
+[profile.dev]
+opt-level = 3
+debug = false

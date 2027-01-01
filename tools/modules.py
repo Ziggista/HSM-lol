@@ -48,7 +48,7 @@ CATALOG = tomllib.loads((ROOT / "firmware/modules.toml").read_text())
 MODULES = {m["id"]: m for m in CATALOG["module"]}
 BOARDS = {b["id"]: b for b in CATALOG["board"]}
 PRESETS = {p["id"]: p for p in CATALOG["preset"]}
-OPTIONAL = [i for i, m in MODULES.items() if not m.get("always")]
+OPTIONAL = [i for i, m in MODULES.items() if not m.get("always") and not m.get("only")]
 
 
 # ─── Choices ─────────────────────────────────────────────────────────────────
@@ -129,6 +129,13 @@ def check():
         if m.get("always"):
             continue
         bad += [f"{i}: `lose` is missing"] if not m.get("lose") else []
+        if board := m.get("only"):
+            bad += [f"{i}: a board here has it, so `only` is wrong"] if board in (b["feature"] for b in BOARDS.values()) else []
+            for p in ("app", "emu"):
+                h7 = tomllib.loads((ROOT / f"stm32h7/{p}/Cargo.toml").read_text())["features"]
+                if h7.get(m["feature"]) != [f"pico2hsm-firmware/{m['feature']}"]:
+                    bad.append(f"{i}: stm32h7/{p}/Cargo.toml doesn't pass on {m['feature']}")
+            continue
         for p, f in u5.items():
             if f.get(m["feature"]) != [f"pico2hsm-firmware/{m['feature']}"]:
                 bad.append(f"{i}: stm32u5/{p}/Cargo.toml doesn't pass on {m['feature']}")
@@ -295,7 +302,7 @@ def build(a):
         if x["size"] > slot[x["board"]]:
             sys.exit(f"{x['file']}: {x['size']} bytes don't fit the slot of {slot[x['board']]}")
     version = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["version"]
-    index = {"format": 1, "version": version, "commit": b.commit, "modules": CATALOG["module"], "presets": CATALOG["preset"],
+    index = {"format": 1, "version": version, "commit": b.commit, "modules": [m for m in CATALOG["module"] if not m.get("only")], "presets": CATALOG["preset"],
              "boards": [x | {"slot": slot[x["id"]]} for x in CATALOG["board"]], "builds": builds}
     (out / "index.json").write_text(json.dumps(index, indent=1) + "\n")
     files = sorted(f for f in out.iterdir() if f.is_file() and f.name != "SHA256SUMS")
@@ -367,7 +374,7 @@ def test(a):
 
 def list_all():
     for i, m in MODULES.items():
-        print(f"{i:12} {m['name']:26} {'always there' if m.get('always') else 'switched off' if m.get('off') else m['about']}")
+        print(f"{i:12} {m['name']:26} {'always there' if m.get('always') else 'switched off' if m.get('off') else 'only on ' + m['only'] if m.get('only') else m['about']}")
     print("\nPresets:", *(f"  {i:12} {p['name']}: {label(p['modules'])}" for i, p in PRESETS.items()), sep="\n")
     print("\nBoards:", *(f"  {i:12} {b['name']}, {b['chip']}" for i, b in BOARDS.items()), sep="\n")
 

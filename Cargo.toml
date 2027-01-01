@@ -4,11 +4,12 @@ members = [
     "layout",
     "firmware",
     "pqc",
+    "threshold",
     "u5boot",
 
     "tests/integration",
 ]
-exclude = ["pqc/m33", "stm32u5", "pkcs11"]
+exclude = ["pqc/m33", "stm32u5", "pkcs11", "threshold/pc", "threshold/board"]
 resolver = "2"
 
 [workspace.package]

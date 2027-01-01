@@ -68,6 +68,14 @@ via Cargo / crates.io, which this project does not alter.
   We select MIT. Copyright (c) The mldsa-native / mlkem-native project authors;
   the notices are in the files.
 
+## Rust code kept in this repository
+
+- Rime and the crates it needs (`threshold/pc/vendor/`), MIT OR CC0-1.0, from
+  <https://github.com/anthropics/crypto-notes>, commit
+  `a9d52cd52f439085d5bcb306a8c318cd258878e9`, without some of the tests. The
+  texts are beside it. `threshold/src/` follows that code and is under this
+  project's MIT License.
+
 ## Unicode-3.0 dependencies
 
 - `unicode-ident` v1.x — `(MIT OR Apache-2.0) AND Unicode-3.0`.  The

@@ -183,7 +183,7 @@ With the key board plugged in, PINs are typed on the box and never cross USB. Th
 
 ## Size, and threshold signing
 
-The slot takes a program of up to 842,752 bytes. The firmware for "Large" with every module is 551,116, and both signatures take 7,232. With one threshold ML-DSA signer's code linked in, 102,320 bytes are left (built and measured on 2026-12-31). That build has no commands, share storage or prompts for threshold signing yet.
+The slot takes a program of up to 842,752 bytes. The firmware for "Large" with every module is 551,116, and both signatures take 7,232. With one threshold ML-DSA signer's code linked in, 102,320 bytes are left (built and measured on 2026-12-31). M-of-N signing itself is only for the ball board: [threshold/README.md](../threshold/README.md).
 
 What made that room, measured on the build for "Large":
 

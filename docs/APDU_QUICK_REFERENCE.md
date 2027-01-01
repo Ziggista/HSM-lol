@@ -104,6 +104,7 @@ SERIAL, F9 ATTEST, FA SET PIN RETRIES, FD GET VERSION, PIV FE IMPORT KEY.
 | 78 | 01/02 | 02/03/05/06 | Symmetric cipher AES-CBC/CTR/GCM/CMAC | 9000 | 6982, 6985, 6700 |
 | 84 | 00 | 00 | Get challenge (random bytes, 8 stored) | 9000 | — |
 | 86 | 00 | 00 | General auth DAT challenge-sign | 9000 | 6982, 6A80, 6985 |
+| 54 | 70–76 | slot 0–7 | EXTRAS: M-of-N keys (ball board) | 9000 | 6982, 66F1–66F6, 6600 |
 | 54 | 01–06, 30–53 | 00 | EXTRAS: KDF/MAC, device key, DKEK exchange, domains, store recovery, RSA pool | 9000 | 6982, 6700, 6A80 |
 | FE | 10–16, 20–21 | — | Debug hooks — `debug` builds only (CLA 80); 00–02 dump stub → 6A80 | 9000 | 6A80 |
 
