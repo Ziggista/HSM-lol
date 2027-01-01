@@ -8,6 +8,7 @@
 //! checks against the hash of the first. See `README.md` for what this costs and what has not been reviewed.
 #![cfg_attr(not(test), no_std)]
 #![deny(unsafe_code)]
+#![allow(clippy::chunks_exact_to_as_chunks)] // The sizes are in the calls.
 #![allow(clippy::needless_range_loop)] // Several arrays share most indices here.
 
 mod gauss;

@@ -9,6 +9,7 @@ The firmware is a fixed core plus modules. Leave out what you don't need, and a 
 | `piv` | PIV smart card | about 16 KB |
 | `openpgp` | OpenPGP card with P-384, P-521 and RSA | about 16 KB |
 | `curve25519` | Ed25519 and X25519 for OpenPGP. Needs `openpgp` and `deprecated`. **Switched off** | about 17 KB |
+| `threshold` | M-of-N signing with ML-DSA-87, such as 3 of 5: [what it is](../threshold/README.md). **Only on the ball board** (STM32H7S3), which has no ready-made images yet. Throwaway keys only | |
 | `approved` | Also refuses RSA decryption and key shares in clear. Release images only. Excludes `deprecated` | |
 | `deprecated` | P-256, secp256k1, SHA-1, 3DES and SmartCard-HSM backups. **Switched off** | |
 
@@ -71,11 +72,12 @@ The question is the command `80 54 6B 00` and needs no PIN. The answer is a vers
 4. Add a test for it to `stm32u5/tests/test_modules.py`: that it works when built in, and is refused when not.
 5. Run `tools/modules.py check`, then `test` and `build`. The picker shows it without a change.
 
+A module for a single board whose images aren't ready made gets `only = "feature of that board"`. `check` then looks at `stm32h7/emu`, and the picker leaves it out.
+
 Every optional module multiplies the number of images, so leave out combinations that make no sense with `needs` and `clashes`. `off = "reason"` keeps a module out of every ready-made image.
 
 ## What is not a module yet
 
-- **Threshold signing.** Its commands and share storage aren't written.
 - **Loading from the browser.** The picker downloads a file. Writing to the board over WebUSB needs a real board to test with.
 - **Version 4's signing chip.** Its firmware is on another branch.
 

@@ -22,7 +22,17 @@ fn recorded(x: &Group, s: u16, session: usize, tape: &mut Vec<Vec<u8>>) -> Optio
     let drawn = 3 * session;
     let mut boxes: Vec<_> = parties
         .iter()
-        .map(|&i| Local::sign(&x.shares[i], Fixed { i, drawn, signers: s, message: MESSAGE.to_vec() }))
+        .map(|&i| {
+            Local::sign(
+                &x.shares[i],
+                Fixed {
+                    i,
+                    drawn,
+                    signers: s,
+                    message: MESSAGE.to_vec(),
+                },
+            )
+        })
         .collect();
 
     let handles: Vec<_> = boxes.iter_mut().map(|b| b.ask(&[]).unwrap()).collect();
@@ -42,13 +52,24 @@ fn recorded(x: &Group, s: u16, session: usize, tape: &mut Vec<Vec<u8>>) -> Optio
         let i = parties[m];
         values.push(boxes[m].ask(&requests[m]).unwrap());
         let mut hedged = requests[m].clone();
-        let hedge: [u8; 32] = fixed::<64>("random", i, drawn + 1)[..32].try_into().unwrap();
-        let salt: [u8; 32] =
-            hk(b"hedge").part(&x.seeds[i]).part(&requests[m][64..96]).part(&hedge).public();
+        let hedge: [u8; 32] = fixed::<64>("random", i, drawn + 1)[..32]
+            .try_into()
+            .unwrap();
+        let salt: [u8; 32] = hk(b"hedge")
+            .part(&x.seeds[i])
+            .part(&requests[m][64..96])
+            .part(&hedge)
+            .public();
         hedged[64..96].copy_from_slice(&salt);
-        let fresh = fixed::<64>("random", i, drawn + 2)[..48].try_into().unwrap();
+        let fresh = fixed::<64>("random", i, drawn + 2)[..48]
+            .try_into()
+            .unwrap();
         let (state, _, value) = x.signers[i].commit(o, &hedged, &fresh).unwrap();
-        assert!(values[m] == value, "the commitments of box {} differ", i + 1);
+        assert!(
+            values[m] == value,
+            "the commitments of box {} differ",
+            i + 1
+        );
         states.push(state);
     }
     c.committed(&x.g, &values).unwrap();
@@ -70,7 +91,11 @@ fn recorded(x: &Group, s: u16, session: usize, tape: &mut Vec<Vec<u8>>) -> Optio
         }
         let q = x.signers[i].read_reveal(state, r).unwrap();
         let (state, value) = x.signers[i].reveal(q, x.g.gid(), s, b"", MESSAGE).unwrap();
-        assert!(values[m] == value, "the reveal values of box {} differ", i + 1);
+        assert!(
+            values[m] == value,
+            "the reveal values of box {} differ",
+            i + 1
+        );
         revealed.push(state);
     }
 
@@ -86,7 +111,11 @@ fn recorded(x: &Group, s: u16, session: usize, tape: &mut Vec<Vec<u8>>) -> Optio
         assert_eq!(responses.len() % RESPONSE, 0);
         values.push([bits, responses].concat());
         let value = x.signers[parties[m]].sign(state, &requests[m]).unwrap();
-        assert!(values[m] == value, "the responses of box {} differ", parties[m] + 1);
+        assert!(
+            values[m] == value,
+            "the responses of box {} differ",
+            parties[m] + 1
+        );
     }
     c.signed(&x.g, &values).unwrap()
 }
@@ -95,7 +124,13 @@ fn recorded(x: &Group, s: u16, session: usize, tape: &mut Vec<Vec<u8>>) -> Optio
 fn sign(x: &Group, s: u16) -> usize {
     for session in 0..40 {
         if let Some(signature) = run(x, s, session) {
-            assert!(mldsa::verify(mldsa::Set::MlDsa87, x.g.public_key(), b"", MESSAGE, &signature));
+            assert!(mldsa::verify(
+                mldsa::Set::MlDsa87,
+                x.g.public_key(),
+                b"",
+                MESSAGE,
+                &signature
+            ));
             return session + 1;
         }
     }
@@ -119,7 +154,16 @@ fn three_of_five_gives_the_bytes_of_the_library() {
 #[test]
 fn the_other_sizes_give_the_bytes_of_the_library() {
     std::thread::scope(|scope| {
-        for (t, n) in [(2, 2), (3, 3), (2, 4), (3, 4), (4, 4), (2, 5), (4, 5), (5, 5)] {
+        for (t, n) in [
+            (2, 2),
+            (3, 3),
+            (2, 4),
+            (3, 4),
+            (4, 4),
+            (2, 5),
+            (4, 5),
+            (5, 5),
+        ] {
             scope.spawn(move || sign(&group(t, n), (1 << t) - 1));
         }
     });
@@ -127,7 +171,12 @@ fn the_other_sizes_give_the_bytes_of_the_library() {
 #[test]
 fn the_tables_are_those_of_the_rows() {
     for row in &pico2hsm_threshold::ROWS {
-        assert!(threshold_host::tables::of(row) == row.tables, "{} of {}", row.t, row.n);
+        assert!(
+            threshold_host::tables::of(row) == row.tables,
+            "{} of {}",
+            row.t,
+            row.n
+        );
     }
     assert_eq!(row(3, 5).attempts, 35);
 }
@@ -137,7 +186,10 @@ fn the_tables_are_those_of_the_rows() {
 #[ignore = "run.sh of threshold/board calls it"]
 fn record() {
     let arg = |name: &str| std::env::var(name).unwrap();
-    let (t, n) = (arg("T").parse::<usize>().unwrap(), arg("N").parse::<usize>().unwrap());
+    let (t, n) = (
+        arg("T").parse::<usize>().unwrap(),
+        arg("N").parse::<usize>().unwrap(),
+    );
     let x = group(t, n);
     let (mut tape, mut session) = (Vec::new(), 0);
     while recorded(&x, (1 << t) - 1, session, &mut tape).is_none() {

@@ -5,7 +5,11 @@ use pico2hsm_threshold::params::{IMAGE, K, Q};
 /// 256 values of 23 bits.
 fn values(b: &[u8]) -> Vec<u32> {
     (0..256)
-        .map(|i| (0..23).map(|k| (u32::from(b[(23 * i + k) / 8]) >> ((23 * i + k) % 8) & 1) << k).sum())
+        .map(|i| {
+            (0..23)
+                .map(|k| (u32::from(b[(23 * i + k) / 8]) >> ((23 * i + k) % 8) & 1) << k)
+                .sum()
+        })
         .collect()
 }
 fn put(values: impl Iterator<Item = u32>, bits: usize, out: &mut Vec<u8>) {
@@ -31,7 +35,11 @@ pub fn key_and_t0(rho: &[u8], images: &[u8]) -> Vec<u8> {
             }
         }
         put(t.iter().map(|&t| power2round(t).0), 10, &mut pk);
-        put(t.iter().map(|&t| (4096 - power2round(t).1) as u32), 13, &mut low);
+        put(
+            t.iter().map(|&t| (4096 - power2round(t).1) as u32),
+            13,
+            &mut low,
+        );
     }
     pk.extend(low);
     pk

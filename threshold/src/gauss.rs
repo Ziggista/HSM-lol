@@ -53,19 +53,34 @@ struct Width {
 impl Width {
     fn new(variance: u64, pattern: &'static [u8]) -> Self {
         /// THETA[m - 4] is the least variance, divided by 4^l + 2, at which level l takes m bits.
-        const THETA: [u64; 11] = [26_000_000, 750_000, 75_000, 15_500, 5_200, 1_950, 920, 600, 360, 260, 0];
+        const THETA: [u64; 11] = [
+            26_000_000, 750_000, 75_000, 15_500, 5_200, 1_950, 920, 600, 360, 260, 0,
+        ];
         let (mut ladder, mut levels, mut top) = ([0; LEVELS], 0, 496);
         while variance > top {
             let step = (1 << (2 * levels)) + 2;
-            let k = THETA.iter().position(|t| variance >= t * step).unwrap_or(THETA.len() - 1);
+            let k = THETA
+                .iter()
+                .position(|t| variance >= t * step)
+                .unwrap_or(THETA.len() - 1);
             ladder[levels] = 4 + k as u8;
             top *= 4;
             levels += 1;
         }
         ladder[0] += ladder[0] % 2;
         let bits = ladder.iter().map(|&m| usize::from(m)).sum();
-        let most: u32 = ladder.iter().enumerate().map(|(l, &m)| u32::from(m) << l).sum();
-        Self { levels, ladder, bits, offset: (1 << 23) - most / 2, pattern }
+        let most: u32 = ladder
+            .iter()
+            .enumerate()
+            .map(|(l, &m)| u32::from(m) << l)
+            .sum();
+        Self {
+            levels,
+            ladder,
+            bits,
+            offset: (1 << 23) - most / 2,
+            pattern,
+        }
     }
 }
 
@@ -184,7 +199,10 @@ impl Bench<'_> {
         for (e, row) in self.entry.iter_mut().zip(pattern.chunks_exact(32)) {
             let mut x = ZERO;
             for (two, r) in self.sets.chunks_exact(2).zip(row) {
-                x = xor(x, xor(two[0][usize::from(r % 16)], two[1][usize::from(r / 16)]));
+                x = xor(
+                    x,
+                    xor(two[0][usize::from(r % 16)], two[1][usize::from(r / 16)]),
+                );
             }
             *e = x;
         }
@@ -195,8 +213,10 @@ impl Bench<'_> {
     fn compare(&self, g: usize) -> (Four, Four) {
         let mut below = ZERO;
         for t in 0..60 {
-            let pools =
-                xor(self.read(45 * LANES + 60 + g + t, 1), self.read(46 * LANES + 119 + 2 * g + t, 2));
+            let pools = xor(
+                self.read(45 * LANES + 60 + g + t, 1),
+                self.read(46 * LANES + 119 + 2 * g + t, 2),
+            );
             let shared = self.planes[45 * LANES + t];
             below = borrow(xor([shared; 4], pools), self.entry[t], below);
         }
@@ -279,17 +299,29 @@ pub fn sample(
     one: &mut [Poly; L],
     two: &mut [Poly; K],
 ) -> bool {
-    let (w1, w2) =
-        (Width::new(32 * u64::from(v), &patterns[..PATTERN]), Width::new(u64::from(v), &patterns[PATTERN..]));
+    let (w1, w2) = (
+        Width::new(32 * u64::from(v), &patterns[..PATTERN]),
+        Width::new(u64::from(v), &patterns[PATTERN..]),
+    );
     let (mut planes, mut entry) = ([0; PLANES], [ZERO; ENTRY_BITS]);
-    let mut bench = Bench { planes: &mut planes, sets, entry: &mut entry };
+    let mut bench = Bench {
+        planes: &mut planes,
+        sets,
+        entry: &mut entry,
+    };
     bench.lay(block);
     let first = 48 * LANES + 177;
     let second = first + 4 * L * w1.bits;
     // The count of ties of each string: two bits, and whether it has reached four.
     let (mut low, mut high, mut four) = (0u64, 0u64, 0u64);
-    let polys = one.iter_mut().enumerate().map(|(k, p)| (&w1, 4 * k, first + 4 * k, 4 * L, p));
-    let more = two.iter_mut().enumerate().map(|(k, p)| (&w2, 4 * (L + k), second + 4 * k, 4 * K, p));
+    let polys = one
+        .iter_mut()
+        .enumerate()
+        .map(|(k, p)| (&w1, 4 * k, first + 4 * k, 4 * L, p));
+    let more = two
+        .iter_mut()
+        .enumerate()
+        .map(|(k, p)| (&w2, 4 * (L + k), second + 4 * k, 4 * K, p));
     for (w, g, p, step, out) in polys.chain(more) {
         for tie in bench.lanes(w, g, p, step, out) {
             let carry = low & tie;

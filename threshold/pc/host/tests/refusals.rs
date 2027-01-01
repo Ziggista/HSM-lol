@@ -46,7 +46,10 @@ fn flipped(requests: &[Vec<u8>], m: usize, at: usize) -> Vec<Vec<u8>> {
 }
 /// Places in a request: the first bytes, the last, and some between.
 fn places(len: usize, count: usize) -> impl Iterator<Item = usize> {
-    (0..count).map(move |m| m * (len - 1) / (count - 1)).chain([1, 2, 3, 4, 32, 64, 65, 66, 96, 97, 130]).filter(move |&a| a < len)
+    (0..count)
+        .map(move |m| m * (len - 1) / (count - 1))
+        .chain([1, 2, 3, 4, 32, 64, 65, 66, 96, 97, 130])
+        .filter(move |&a| a < len)
 }
 /// Runs f on each item, on the cores of this machine.
 fn all<T: Send + Sync>(items: &[T], f: impl Fn(&T) + Sync) {
@@ -54,7 +57,9 @@ fn all<T: Send + Sync>(items: &[T], f: impl Fn(&T) + Sync) {
     std::thread::scope(|scope| {
         for _ in 0..std::thread::available_parallelism().map_or(4, usize::from) {
             scope.spawn(|| {
-                while let Some(x) = items.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                while let Some(x) =
+                    items.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+                {
                     f(x);
                 }
             });
@@ -69,10 +74,21 @@ fn session(x: &Group) -> (Vec<Vec<u8>>, usize) {
     let s: Parties = (1 << t) - 1;
     for session in 0..40 {
         let drawn = 3 * session;
-        let person = |i| Fixed { i, drawn, signers: s, message: MESSAGE.to_vec() };
-        let mut boxes: Vec<_> = (0..t).map(|i| Local::sign(&x.shares[i], person(i))).collect();
+        let person = |i| Fixed {
+            i,
+            drawn,
+            signers: s,
+            message: MESSAGE.to_vec(),
+        };
+        let mut boxes: Vec<_> = (0..t)
+            .map(|i| Local::sign(&x.shares[i], person(i)))
+            .collect();
         let mut ask = |r: &[Vec<u8>]| -> Vec<Vec<u8>> {
-            boxes.iter_mut().zip(r).map(|(b, r)| b.ask(r).unwrap()).collect()
+            boxes
+                .iter_mut()
+                .zip(r)
+                .map(|(b, r)| b.ask(r).unwrap())
+                .collect()
         };
         let handles = ask(&vec![vec![]; t]);
         let salts: Vec<_> = (0..t).map(|i| fixed("salt", i, session)).collect();
@@ -82,10 +98,18 @@ fn session(x: &Group) -> (Vec<Vec<u8>>, usize) {
         let reveal = c.reveal(b"", MESSAGE).unwrap();
         let sum = reveal[0][head..head + sums].to_vec();
         let len = (MESSAGE.len() as u32).to_le_bytes();
-        let third: Vec<_> = reveal.iter().map(|r| [&r[..head], &[0], &len, MESSAGE, &sum].concat()).collect();
-        let Ok(last) = c.revealed(&x.g, &ask(&third)) else { continue };
+        let third: Vec<_> = reveal
+            .iter()
+            .map(|r| [&r[..head], &[0], &len, MESSAGE, &sum].concat())
+            .collect();
+        let Ok(last) = c.revealed(&x.g, &ask(&third)) else {
+            continue;
+        };
         let fourth = [&last[0][..], &x.public, &sum].concat();
-        return (vec![vec![], second[0].clone(), third[0].clone(), fourth], session);
+        return (
+            vec![vec![], second[0].clone(), third[0].clone(), fourth],
+            session,
+        );
     }
     panic!("no session");
 }
@@ -94,7 +118,12 @@ fn session(x: &Group) -> (Vec<Vec<u8>>, usize) {
 fn a_changed_bit_in_signing_gets_no_response() {
     let x = group(2, 3);
     let (requests, session) = session(&x);
-    let person = |i| Fixed { i, drawn: 3 * session, signers: 0b11, message: MESSAGE.to_vec() };
+    let person = |i| Fixed {
+        i,
+        drawn: 3 * session,
+        signers: 0b11,
+        message: MESSAGE.to_vec(),
+    };
     let (good, end) = play(Local::sign(&x.shares[0], person(0)), &requests);
     assert!(end.is_none() && good[3].len() > 5000);
 
@@ -103,9 +132,16 @@ fn a_changed_bit_in_signing_gets_no_response() {
         changes.extend(places(requests[m].len(), count).map(|at| (m, at)));
     }
     all(&changes, |&(m, at)| {
-        let (replies, end) = play(Local::sign(&x.shares[0], person(0)), &flipped(&requests, m, at));
+        let (replies, end) = play(
+            Local::sign(&x.shares[0], person(0)),
+            &flipped(&requests, m, at),
+        );
         assert!(end.is_some(), "step {} took a change at {at}", m + 1);
-        assert!(replies.get(3).is_none_or(Vec::is_empty), "step {} gave a response after a change at {at}", m + 1);
+        assert!(
+            replies.get(3).is_none_or(Vec::is_empty),
+            "step {} gave a response after a change at {at}",
+            m + 1
+        );
     });
 
     // A sum with the same change in both steps. The box can't see it, but the other box's tag shows it.
@@ -120,17 +156,34 @@ fn a_changed_bit_in_signing_gets_no_response() {
 fn signing_refuses_a_no_another_box_and_another_order() {
     let x = group(2, 3);
     let (requests, session) = session(&x);
-    let person = |i, message: &[u8]| Fixed { i, drawn: 3 * session, signers: 0b11, message: message.to_vec() };
+    let person = |i, message: &[u8]| Fixed {
+        i,
+        drawn: 3 * session,
+        signers: 0b11,
+        message: message.to_vec(),
+    };
     // The person refuses: the seed of step 3 stays in the box.
-    let (replies, end) = play(Local::sign(&x.shares[0], person(0, b"another message")), &requests);
+    let (replies, end) = play(
+        Local::sign(&x.shares[0], person(0, b"another message")),
+        &requests,
+    );
     assert!(end.unwrap().contains("Refused") && replies.len() == 3 && replies[2].is_empty());
     // A box that is no signer, and a signer that gets the other's requests.
     for i in [1, 2] {
         let (replies, end) = play(Local::sign(&x.shares[i], person(i, MESSAGE)), &requests);
-        assert!(end.is_some() && replies.len() == 2 && replies[1].is_empty(), "box {}", i + 1);
+        assert!(
+            end.is_some() && replies.len() == 2 && replies[1].is_empty(),
+            "box {}",
+            i + 1
+        );
     }
     // A step left out, and one that comes twice.
-    for order in [&[0, 2, 3][..], &[0, 1, 3], &[0, 1, 1, 2, 3], &[0, 1, 2, 2, 3]] {
+    for order in [
+        &[0, 2, 3][..],
+        &[0, 1, 3],
+        &[0, 1, 1, 2, 3],
+        &[0, 1, 2, 2, 3],
+    ] {
         let changed: Vec<_> = order.iter().map(|&m| requests[m].clone()).collect();
         let (replies, end) = play(Local::sign(&x.shares[0], person(0, MESSAGE)), &changed);
         assert!(end.is_some(), "{order:?}");
@@ -156,12 +209,21 @@ struct Owner {
 }
 impl Owner {
     fn new(i: usize, run: usize) -> Self {
-        Self { i, run, drawn: 0, agrees: true, full: false, stored: Arc::default() }
+        Self {
+            i,
+            run,
+            drawn: 0,
+            agrees: true,
+            full: false,
+            stored: Arc::default(),
+        }
     }
 }
 impl Person for Owner {
     fn random(&mut self, out: &mut [u8]) {
-        out.copy_from_slice(&fixed::<64>("owner", self.i, 100 * self.run + self.drawn)[..out.len()]);
+        out.copy_from_slice(
+            &fixed::<64>("owner", self.i, 100 * self.run + self.drawn)[..out.len()],
+        );
         self.drawn += 1;
     }
     fn approve(&mut self, _: Show) -> bool {
@@ -189,7 +251,10 @@ fn keygen(i: usize) -> (Vec<Vec<u8>>, usize) {
         let kept: Vec<Arc<Mutex<Vec<Vec<u8>>>>> = (0..3).map(|_| Arc::default()).collect();
         let mut boxes: Vec<Box<dyn Talk + Send>> = Vec::new();
         for (i, kept) in kept.iter().enumerate() {
-            boxes.push(Box::new(Kept(Local::keygen(Owner::new(i, run)), kept.clone())));
+            boxes.push(Box::new(Kept(
+                Local::keygen(Owner::new(i, run)),
+                kept.clone(),
+            )));
         }
         if make(&mut boxes, 2, b"test", |_| {}).is_ok() {
             return (kept[i].lock().unwrap().clone(), run);
@@ -217,8 +282,16 @@ fn a_changed_bit_in_key_making_gives_no_usable_key() {
             let (_, end) = play(Local::keygen(owner.clone()), &flipped(&requests, m, at));
             assert!(end.is_some(), "step {} took a change at {at}", m + 1);
             let stored = owner.stored.lock().unwrap();
-            assert!(stored.iter().all(|s| !s.confirmed), "step {} at {at}", m + 1);
-            assert!(m == 6 || stored.is_empty(), "step {} stored a share after a change at {at}", m + 1);
+            assert!(
+                stored.iter().all(|s| !s.confirmed),
+                "step {} at {at}",
+                m + 1
+            );
+            assert!(
+                m == 6 || stored.is_empty(),
+                "step {} stored a share after a change at {at}",
+                m + 1
+            );
         });
     }
 }

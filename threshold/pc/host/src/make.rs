@@ -29,24 +29,37 @@ pub fn make(
     if keys.iter().any(|k| k.len() != IDENTITY) {
         return Err("a box gave an identity key of another length".into());
     }
-    let options = Options { bound: true, wanted: false, attempts: 0 };
+    let options = Options {
+        bound: true,
+        wanted: false,
+        attempts: 0,
+    };
     let description = rime::describe_with(Suite::Masked87, options, t as u8, name, &keys);
     let mut relay = rime(Relay::new(&description))?;
     assert_eq!(description[1], SUITE);
 
-    show(&pico2hsm_threshold::hash::hk(b"description").part(&description).public());
+    show(
+        &pico2hsm_threshold::hash::hk(b"description")
+            .part(&description)
+            .public(),
+    );
     let first = ask_all(boxes, &vec![description.clone(); n])?;
     let second = ask_all(boxes, &rime(relay.round(&first))?)?;
     let replies = rime(relay.round(&second))?;
     let after = |list: &[u8], each: usize| -> Vec<u8> {
-        list.chunks(each).zip(&keys).flat_map(|(x, key)| [x, key].concat()).collect()
+        list.chunks(each)
+            .zip(&keys)
+            .flat_map(|(x, key)| [x, key].concat())
+            .collect()
     };
     let signed = after(&replies[0], KEM + 32 + SIGNATURE);
     let third = ask_all(boxes, &vec![signed; n])?;
     let fourth = ask_all(boxes, &rime(relay.round(&third))?)?;
     let mut replies = rime(relay.round(&fourth))?;
     let images = hidden_images(t as u16, n as u16, &third);
-    replies.iter_mut().for_each(|r| r.extend_from_slice(&images));
+    replies
+        .iter_mut()
+        .for_each(|r| r.extend_from_slice(&images));
     let (certified, acks): (Vec<_>, Vec<_>) = ask_all(boxes, &replies)?
         .into_iter()
         .map(|mut x| {
@@ -58,7 +71,10 @@ pub fn make(
     // This checks every signature again, before any box puts its share in use.
     let confirmed = rime(rime::confirm(&description, &data, &acks))?;
     ask_all(boxes, &vec![after(&acks.concat(), SIGNATURE); n])?;
-    Ok(Made { description, confirmed })
+    Ok(Made {
+        description,
+        confirmed,
+    })
 }
 
 /// The padded images in the messages of round 3, by piece.
@@ -86,7 +102,10 @@ impl Made {
     pub fn decode(x: &[u8]) -> Option<Self> {
         let (len, x) = x.strip_prefix(MAGIC)?.split_first_chunk()?;
         let (description, confirmed) = x.split_at_checked(u32::from_le_bytes(*len) as usize)?;
-        Some(Self { description: description.to_vec(), confirmed: confirmed.to_vec() })
+        Some(Self {
+            description: description.to_vec(),
+            confirmed: confirmed.to_vec(),
+        })
     }
     /// What people call the key.
     pub fn name(&self) -> &[u8] {
@@ -98,7 +117,10 @@ impl Made {
     }
     /// The public key and t0, which each box takes in a session.
     pub fn public(&self) -> Vec<u8> {
-        let (t, n) = (u16::from(self.description[2]), u16::from(self.description[3]));
+        let (t, n) = (
+            u16::from(self.description[2]),
+            u16::from(self.description[3]),
+        );
         // The confirmed data begin with a head of 11 bytes and a length, then the description with its length and a view.
         let at = 15 + 4 + self.description.len() + 64;
         let images = at + 96 + 32 * usize::from(n) * (usize::from(n) + 1);

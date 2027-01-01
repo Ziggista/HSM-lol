@@ -21,7 +21,7 @@ Build the computer's part once with `cargo build --release` in `threshold/pc`. T
 | Sign a request | `mofn-ca.py issue root.mofn --ca root.pem --csr leaf.csr --out leaf.pem` | The same |
 
 - **Keep copies of the `.mofn` file.** It holds no secret, but the boxes can't sign without it.
-- **A box's part has no backup.** With 3 of 5, two boxes may break. If a third one goes, the key is gone.
+- **A box's part has no backup.** With 3 of 5, two boxes may break or be lost. If a third one goes, the key is gone.
 - **Sometimes it asks for the presses again.** That is part of the method: about 1 key in 100, and 1 signature in 40 at 3 of 5.
 - All the boxes of a step have to be plugged into one computer at the same time.
 
@@ -52,6 +52,8 @@ Measured on an emulated Cortex-M7, 3 of 5, one box:
 | Stack at its deepest | 34 KB | 78 KB |
 | Instructions | 1.2 billion | 2.7 billion |
 | At 600 MHz, **estimated** | 2 to 3 s | 5 s |
+
+With the whole firmware around it, a box that signs uses 101 KB of its 128 KB stack.
 
 The emulator counts instructions and not time, so the seconds are a guess until a real chip has run it.
 

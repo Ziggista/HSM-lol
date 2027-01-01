@@ -18,6 +18,8 @@ format = 1
 # lose      what an owner gives up without it
 # off       switched off, and why: in no ready-made image; a build of your own
 #           can still name it
+# only      the Cargo feature of the one board that has it; no board below does,
+#           so `tools/modules.py` and the picker leave it out
 
 [[module]]
 id = "mldsa"
@@ -69,6 +71,17 @@ needs = ["openpgp", "deprecated"]
 off = "NIST has deprecated these curves. OpenPGP uses P-384 or P-521 instead."
 clashes = ["approved"]
 lose = "No Ed25519 or X25519 keys in OpenPGP."
+
+[[module]]
+id = "threshold"
+code = 0x06
+feature = "threshold"
+name = "M-of-N signing"
+group = "Keys"
+about = "ML-DSA-87 keys shared by 2 to 5 boxes, some of which have to sign together (3 of 5, for example)."
+note = "New and not reviewed by others: throwaway keys only."
+only = "stm32h7s3"
+lose = "The box can't sign with its shares of M-of-N keys."
 
 [[module]]
 id = "approved"

@@ -28,8 +28,17 @@ pub fn session(
     let requests = c.reveal(ctx, msg).map_err(bad)?;
     let (head, sums) = (66 + 64 * t, PART * g.row().attempts());
     let sum = &requests[0][head..head + sums];
-    let message = [&[ctx.len() as u8], ctx, &(msg.len() as u32).to_le_bytes(), msg].concat();
-    let ordered: Vec<_> = requests.iter().map(|r| [&r[..head], &message, sum].concat()).collect();
+    let message = [
+        &[ctx.len() as u8],
+        ctx,
+        &(msg.len() as u32).to_le_bytes(),
+        msg,
+    ]
+    .concat();
+    let ordered: Vec<_> = requests
+        .iter()
+        .map(|r| [&r[..head], &message, sum].concat())
+        .collect();
     let values = ask_all(boxes, &ordered)?;
 
     // The library gives Nobody here where no attempt has a choice that passes the filter.
@@ -47,7 +56,9 @@ pub fn session(
             bits
         })
         .collect();
-    let Some(signature) = c.signed(g, &values).map_err(bad)? else { return Ok(None) };
+    let Some(signature) = c.signed(g, &values).map_err(bad)? else {
+        return Ok(None);
+    };
     if mldsa::verify(mldsa::Set::MlDsa87, g.public_key(), ctx, msg, &signature) {
         Ok(Some(signature))
     } else {
