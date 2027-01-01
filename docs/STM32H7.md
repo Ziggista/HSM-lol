@@ -15,7 +15,7 @@ What is the same as on "Large" is in its guide: the screen, the APPROVE lights, 
 | `u5boot/src/outside.rs` | The loader's decisions, tested on a PC |
 | `stm32h7/hw` | The chip's registers |
 | `stm32h7/loader` | The loader (41 KB of its 48 KB) |
-| `stm32h7/app` | The firmware: pins, clocks, USB, serial port (841 KB of 1 MB, of which 184 KB is [M-of-N signing](../threshold/README.md)) |
+| `stm32h7/app` | The firmware: pins, clocks, USB, serial port (852 KB of 1 MB, of which 184 KB is [M-of-N signing](../threshold/README.md)) |
 | `stm32h7/emu*` | The same firmware on an emulated Cortex-M7 (QEMU) |
 | `stm32h7/tests` | Tests, and `whole.py`, a model of the whole board |
 | `stm32h7/image.py` | Makes, signs and checks images |
@@ -58,6 +58,7 @@ If the board starts over and over with a dark screen, the chip's noise source ha
 | --- | --- | --- |
 | 1 MB | Firmware | The same firmware |
 | 2 MB | Key store | The same key store |
+| 2.45 to 3 MB | [Health records](STORAGE_HEALTH.md) | The same records |
 | 4 MB | An update that waits | |
 
 The SE052F keeps a hash of the newest key store and the PIN counts. So no copy has to be trusted: one that is old, damaged or from another box doesn't match.
@@ -71,6 +72,8 @@ The SE052F keeps a hash of the newest key store and the PIN counts. So no copy h
 | The SE052F is missing, or another box's | Nothing opens |
 
 After each start, and then once a day, it reads all three copies of the key store and of the firmware, and mends what differs.
+
+Then it records how worn each chip is, what lies where, and what went wrong: see [STORAGE_HEALTH.md](STORAGE_HEALTH.md). `hsm-flash.py health` says when to replace a chip.
 
 **Losing the SE052F loses the keys**, whatever is on the three memories. Only a backup (`BK`) helps then.
 
@@ -137,6 +140,7 @@ Closing a chip has never been tried. The loader expects these option bytes:
 | Applets and crypto | Yes | Yes | The start-up self-tests | No |
 | Loader's decisions: copies, old and wrong images | Yes | Yes | Yes | No |
 | Updates | Yes | Yes | No | No |
+| Health records, and `hsm-flash.py` | Yes | Yes | Yes, with erase times and corrected bits | No |
 | SE052F | Against a model | Against the model | Against the model, over I2C | No |
 | Backup lock, zeroise | Yes | Yes | Yes, with the chips' write protection | No |
 | The finished loader and firmware, pins, clocks, memory drivers, light and screen chips | No | No: stand-ins | Yes | No |

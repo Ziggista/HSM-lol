@@ -23,6 +23,9 @@ from whole import CLOSED, Board
 if not os.path.exists(KEY + ".seed"):
     pytest.skip("U5_BOOT_KEY not set", allow_module_level=True)
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "tools/python"))
+import hsm_health as hh  # noqa: E402
+
 NO_IMAGE, TOO_OLD, NOT_SET_UP, NO_WORKING_MEMORY = 1, 2, 4, 6
 STORE = slice(2 << 20, 4 << 20)
 USER, SO = "64A21F", "57621880ABCDEF01"
@@ -218,10 +221,8 @@ def test_noise_source_fails(new, three):
     assert not b.written
 
 
-def test_set_up_from_the_serial_port_and_the_keys(new, three):
-    b = up(new(three))
-    hl = b.say("HL")
-    assert "64 MB flash    holds a full copy" in hl and "Backup lock    off" in hl and "answers" in hl
+def set_up(b):
+    """PINs at the keys, and the officer logged in."""
     b.typed += b"SU 5\r"
     for title, pin in ("NEW SO PIN", SO), ("REPEAT SO PIN", SO), ("NEW USER PIN", USER), ("REPEAT USER PIN", USER):
         b.run(lambda: title in b.screen.text())
@@ -231,6 +232,13 @@ def test_set_up_from_the_serial_port_and_the_keys(new, three):
     b.run(lambda: "ENTER SO PIN" in b.screen.text())
     b.press(SO + "\r")
     b.run(lambda: b.said.endswith(b"officer> "))
+
+
+def test_set_up_from_the_serial_port_and_the_keys(new, three):
+    b = up(new(three))
+    hl = b.say("HL")
+    assert "64 MB flash    holds a full copy" in hl and "Backup lock    off" in hl and "answers" in hl
+    set_up(b)
     assert SO.encode() not in b.said and USER.encode() not in b.said
 
 
@@ -247,3 +255,22 @@ def test_the_clock_runs_on_without_power(new, three):
     b.said = b""
     up(b)
     assert "2027-02-01 13:05" in b.say("CK")
+
+
+def test_health_records(new, three):
+    """The drivers measure, and ask the backups what they corrected."""
+    # It reads 4 MB of each backup.
+    b = up(new(three, quick=address("board::Memory as", "SpiPort", "transfer")))
+    assert "not recorded yet" in b.say("HL")
+    set_up(b)
+    b.a.ailing[hh.FIRST] = 0x08  # one bit, put right
+    # By itself it takes minutes, one sector at a time.
+    b.say("RP", limit_s=600, real_s=300)
+    log = hh.Log.read([lambda at, n, m=m: bytes(m.mem[hh.FIRST * 4096 + at:][:n]) for m in (b.w25, b.a, b.bb)])
+    flash, a, bb = log.newest.chips
+    assert log.held == [1, 1, 1] and [k.state & 3 for k in log.newest.chips] == [3, 3, 3]
+    assert 45 <= flash.erase_ms <= 60 and flash.slowest_ms <= 60, "45 ms in this model"
+    assert a.events[hh.ONE_BIT] > 0 and not any(bb.events) and not any(flash.events)
+    assert log.map()[1][1][hh.FIRST].extra > 0
+    hl = b.say("HL")
+    assert "Wear 64 MB flash 0% of its life used, 0 bad places" in hl and "REPLACE" not in hl

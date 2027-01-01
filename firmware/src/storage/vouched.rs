@@ -42,11 +42,14 @@
 //! 0..1 MiB, 3..4 MiB   places for sectors and leaves, in no order
 //! 1..2 MiB             the installed firmware (not touched here)
 //! 2 MiB..+128 KiB      root pages, 256 bytes each, a ring
+//! sectors 628..768     health records (`health_log`): not vouched for
 //! ```
 
+use super::health_log::{self, role, HealthLog, Now, View};
 use super::mirror::{Health, MirrorChip};
 use super::retry_counter::CounterFlash;
 use super::store_v2::{Media, StoreFlash};
+use super::wear::Kind;
 use crate::secure_chip::{ChipError, Secret, State};
 use core::cell::RefCell;
 use hmac::{Hmac, Mac};
@@ -91,6 +94,15 @@ fn sector_of(p: u16) -> u32 {
         p
     } else {
         768 + p - 256
+    }
+}
+
+/// The place that sector `s` is, if it is one.
+fn place_at(s: u32) -> Option<u16> {
+    match s {
+        0..=255 => Some(s as u16),
+        768..=1023 => Some((s - 512) as u16),
+        _ => None,
     }
 }
 
@@ -303,6 +315,9 @@ pub struct Medium<'a> {
     health: Health,
     /// Where [`Medium::check_step`] goes on.
     check_at: u32,
+    log: HealthLog,
+    /// What the firmware's own check found: its copies are good.
+    firmware_ok: [bool; COPIES],
 }
 
 impl<'a> Medium<'a> {
@@ -317,6 +332,7 @@ impl<'a> Medium<'a> {
     ) -> Self {
         let mut m = Self::idle(memory, witness, mac_key, locked);
         m.start(new_key);
+        m.log.begin(m.number);
         m
     }
 
@@ -349,6 +365,8 @@ impl<'a> Medium<'a> {
             dirty: false,
             health: Health::default(),
             check_at: 0,
+            log: HealthLog::NEW,
+            firmware_ok: [true; COPIES],
         }
     }
 
@@ -488,6 +506,13 @@ impl<'a> Medium<'a> {
             && self.memory[c]
                 .read(sector_of(p) * SECTOR as u32, &mut self.buf)
                 .is_ok()
+    }
+
+    /// For the health records: `p` no longer holds what was put there.
+    fn wrong(&mut self, c: usize, p: u16) {
+        if usize::from(p) < PLACES {
+            self.memory[c].wear(&mut |w| w.note(sector_of(p), Kind::Wrong));
+        }
     }
 
     /// Erase `p` unless it is blank.
@@ -673,6 +698,7 @@ impl<'a> Medium<'a> {
                 } else {
                     self.copies[c].place[s] = NOWHERE;
                     self.copies[c].bad = true;
+                    self.wrong(c, p);
                 }
             }
             missing |= !found;
@@ -831,6 +857,7 @@ impl<'a> Medium<'a> {
                     self.copies[c].place[s] = NOWHERE;
                     self.copies[c].used.take(p);
                     self.copies[c].bad = true;
+                    self.wrong(c, p);
                 }
                 self.cached = None;
             } else if let Some(i) = (0..LEAVES).find(|&i| k.leaf[i] == p) {
@@ -839,6 +866,7 @@ impl<'a> Medium<'a> {
                     || leaf_hash(i, &self.buf[..leaf_len(i)]) != self.leaf_hash[i]
                 {
                     self.copies[c].bad = true;
+                    self.wrong(c, p);
                 }
             } else if self.takes(c) && !k.used.has(p) && !self.clear_place(c, p) {
                 self.copies[c].used.put(p);
@@ -881,6 +909,89 @@ impl<'a> Medium<'a> {
     pub fn check_all(&mut self) {
         self.check_at = 0;
         while !self.check_step() {}
+    }
+
+    // ── Health records ──────────────────────────────────────────────────
+
+    /// The health log's turn, with what it may know.  Scratch: `buf`.
+    fn with_log<R>(
+        &mut self,
+        f: impl FnOnce(&mut HealthLog, &mut [Memory<'a>; COPIES], &View<'_>, &mut [u8; SECTOR]) -> R,
+    ) -> R {
+        self.cached = None;
+        let (copies, hash, locked) = (&self.copies, &self.hash, self.locked);
+        let image = pico2hsm_u5boot::outside::IMAGE_AT / SECTOR as u32;
+        let holds = |c: usize, s: u32| {
+            let Some(p) = place_at(s) else {
+                return match s {
+                    _ if (image..ROOT_FIRST).contains(&s) => role::FIRMWARE + (s - image) as u16,
+                    _ if (ROOT_FIRST..ROOT_FIRST + ROOT_SECTORS).contains(&s) => role::ROOTS,
+                    _ if s >= health_log::FIRST && s < MEMORY_BYTES / SECTOR as u32 => {
+                        health_log::role_of(s)
+                    }
+                    _ if s >= MEMORY_BYTES / SECTOR as u32 => role::WAITING,
+                    _ => role::UNUSED,
+                };
+            };
+            let k = &copies[c];
+            if !k.current {
+                role::UNKNOWN
+            } else if let Some(n) = (0..SECTORS).find(|&n| k.place[n] == p && hash[n] != BLANK) {
+                role::STORE + n as u16
+            } else if let Some(n) = k.leaf.iter().position(|&l| l == p) {
+                role::LEAF + n as u16
+            } else if k.used.has(p) {
+                role::ASIDE
+            } else {
+                role::FREE
+            }
+        };
+        let health = &self.health;
+        let view = View {
+            there: core::array::from_fn(|c| copies[c].there),
+            store: core::array::from_fn(|c| copies[c].current && !copies[c].bad),
+            firmware: self.firmware_ok,
+            locked,
+            number: self.number,
+            mended: [
+                health.internal_repaired,
+                health.chip_repaired[0],
+                health.chip_repaired[1],
+            ],
+            holds: &holds,
+            is_place: &|s| place_at(s).is_some(),
+            places: (PLACES as u32, (SECTORS + LEAVES) as u32),
+        };
+        f(&mut self.log, &mut self.memory, &view, &mut self.buf)
+    }
+
+    /// A piece of the health log's round.  `true`: that was the last.  Only
+    /// with the store in use: another box's memories are left alone.
+    pub fn record_step(&mut self, now: &Now) -> bool {
+        self.commit().is_err() || self.with_log(|log, mem, view, buf| log.step(mem, view, now, buf))
+    }
+
+    /// Something happened that the log should have before its next round.
+    pub fn record_due(&mut self) -> bool {
+        self.commit().is_ok() && self.with_log(|log, mem, view, _| log.due(mem, view))
+    }
+
+    pub fn note_firmware(&mut self, ok: [bool; COPIES]) {
+        self.firmware_ok = ok;
+    }
+
+    /// As last recorded.
+    pub fn records(&self) -> Option<&[health_log::Chip; COPIES]> {
+        self.log.chips()
+    }
+
+    /// Bytes of the health records as memory `c` has them.
+    pub fn read_record(&mut self, c: usize, at: u32, out: &mut [u8]) -> Result<(), StorageError> {
+        let end = at.checked_add(out.len() as u32);
+        if c >= COPIES || !end.is_some_and(|e| e <= health_log::SECTORS * SECTOR as u32) {
+            return Err(StorageError::ReadError);
+        }
+        self.memory[c].read(health_log::FIRST * SECTOR as u32 + at, out)
     }
 
     // ── What the layers above see ───────────────────────────────────────
@@ -933,7 +1044,10 @@ impl<'a> Medium<'a> {
             }
             let ok = self.read_place(c, self.copies[c].place[s])
                 && Sha256::digest(self.buf)[..] == self.hash[s];
-            self.copies[c].bad |= !ok;
+            if !ok && !self.copies[c].bad {
+                self.copies[c].bad = true;
+                self.wrong(c, self.copies[c].place[s]);
+            }
             ok
         }) {
             return Err(StorageError::ReadError);
@@ -1290,4 +1404,4 @@ impl CounterFlash for Area {
 
 #[cfg(test)]
 #[path = "vouched_tests.rs"]
-pub(super) mod tests;
+pub(crate) mod tests;

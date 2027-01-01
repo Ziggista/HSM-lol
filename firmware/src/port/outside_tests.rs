@@ -51,7 +51,7 @@ type Flash = Shared<Nor<Chip>>;
 fn flash(img: &[u8]) -> Flash {
     let mut c = Chip::new(STAGING as usize * 8192 + (1 << 20));
     c.mem[IMAGE_AT as usize..][..img.len()].copy_from_slice(img);
-    Shared(Box::leak(Box::new(share(Nor(c)))))
+    Shared(Box::leak(Box::new(share(Nor::new(c)))))
 }
 
 fn holds(f: &Flash, img: &[u8]) -> bool {

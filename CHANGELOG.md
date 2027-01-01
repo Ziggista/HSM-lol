@@ -43,6 +43,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of the three. The backup lock, zeroise, the serial commands and the battery
   clock work on a model of the whole board. Never run on a real board.
 - `HL` also says whether the backup lock is on.
+- **Health records on the ball board's three memory chips**
+  (`docs/STORAGE_HEALTH.md`): wear of every sector, faults, and a map of what
+  lies where, with history, all of it on each chip. The names follow the OCP
+  Datacenter NVMe SSD Specification's SMART log. `tools/python/hsm-flash.py`
+  shows health, map and history, plans an install and says when to replace a
+  chip; `HL` shows a summary. EXTRAS `6D` reads the records without a PIN.
+  Advice only, and never run on real chips.
 - **Two-letter commands on a serial port** (feature `serial-cli`,
   `docs/SERIAL_CLI.md`): a whole certificate authority from a terminal, with
   sub CAs, revocation lists, backups, a log and storage repair. PINs, paper
