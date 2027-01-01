@@ -182,6 +182,12 @@ jobs:
       - run: pip install pytest 'cryptography>=47'
       - name: Loader logic (host)
         run: cargo test -p pico2hsm-u5boot --target x86_64-unknown-linux-gnu
+      - name: Firmware with the serial command line (host)
+        # docs/SERIAL_CLI.md
+        run: |
+          cargo test -p pico2hsm-firmware --lib --no-default-features \
+            --features stm32u5a5,serial-cli,rsa,applet-piv,applet-openpgp \
+            --target x86_64-unknown-linux-gnu
       - name: Build
         working-directory: stm32u5
         # One at a time: the loader must not get the firmware's features.
