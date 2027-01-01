@@ -204,7 +204,10 @@ impl NorPort for BigFlash {
         true
     }
     fn read(&mut self, at: u32, buf: &mut [u8]) -> bool {
-        match memory(0).get(at as usize..).and_then(|m| m.get(..buf.len())) {
+        match memory(0)
+            .get(at as usize..)
+            .and_then(|m| m.get(..buf.len()))
+        {
             Some(m) if answers(0) && self.busy == 0 => buf.copy_from_slice(m),
             _ => buf.fill(0xFF),
         }

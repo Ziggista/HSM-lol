@@ -62,6 +62,9 @@ enum ActiveProtocol {
 /// a SELECT AID command is received.
 pub struct Dispatcher {
     active: ActiveProtocol,
+    /// What the host had selected, while the serial port has the applets.
+    #[cfg(feature = "serial-cli")]
+    hosts: ActiveProtocol,
     pub(crate) sc_hsm: ScHsm,
     pub(crate) applets: Applets,
     /// Shared GET RESPONSE chaining buffer — replaces per-protocol buffers.
@@ -132,6 +135,8 @@ impl Dispatcher {
     pub fn new() -> Self {
         Dispatcher {
             active: ActiveProtocol::None,
+            #[cfg(feature = "serial-cli")]
+            hosts: ActiveProtocol::None,
             sc_hsm: ScHsm::new(),
             applets: Applets::new(),
             shared_buf: SharedResponseBuffer::new(),
@@ -163,6 +168,8 @@ impl Dispatcher {
         let ptr = dest.as_mut_ptr();
         unsafe {
             core::ptr::addr_of_mut!((*ptr).active).write(ActiveProtocol::None);
+            #[cfg(feature = "serial-cli")]
+            core::ptr::addr_of_mut!((*ptr).hosts).write(ActiveProtocol::None);
             ScHsm::init_in_place(core::ptr::addr_of_mut!((*ptr).sc_hsm));
             Applets::init_in_place(core::ptr::addr_of_mut!((*ptr).applets));
             // SharedResponseBuffer has a 4 KB inline [u8; 4096].
@@ -597,6 +604,28 @@ impl Dispatcher {
         self.display.awaiting_get_response = false;
         // A comparison code never outlives its session.
         crate::display_snapshot::sas_clear(crate::display_snapshot::SasState::Cancelled);
+    }
+
+    /// Take the applets from the host for the serial port: its login ends,
+    /// and SC-HSM is selected without one.
+    #[cfg(feature = "serial-cli")]
+    pub(crate) fn take_over(&mut self) {
+        self.hosts = self.active;
+        self.clear_session();
+        self.select_aid(SC_HSM_AID);
+    }
+
+    /// The other way round: no login, and the applet that the host had.
+    #[cfg(feature = "serial-cli")]
+    pub(crate) fn give_back(&mut self) {
+        self.clear_session();
+        self.active = self.hosts;
+    }
+
+    /// The host has yet to fetch the rest of an answer.
+    #[cfg(feature = "serial-cli")]
+    pub(crate) fn answer_pending(&self) -> bool {
+        self.shared_buf.offset < self.shared_buf.len
     }
 
     /// Route a SELECT-by-AID command and return the appropriate FCI response.
