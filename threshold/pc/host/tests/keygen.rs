@@ -21,7 +21,9 @@ struct Owner {
 }
 impl Person for Owner {
     fn random(&mut self, out: &mut [u8]) {
-        out.copy_from_slice(&fixed::<64>("owner", self.i, 100 * self.run + self.drawn)[..out.len()]);
+        out.copy_from_slice(
+            &fixed::<64>("owner", self.i, 100 * self.run + self.drawn)[..out.len()],
+        );
         self.drawn += 1;
     }
     fn approve(&mut self, show: Show) -> bool {
@@ -64,7 +66,13 @@ fn joined(tape: &Tape) -> Vec<(bool, Vec<u8>)> {
 /// A key of these boxes, with their shares and tapes, from the first run that passes the key check.
 fn made(t: usize, n: usize) -> (Made, Vec<Owner>, Vec<Tape>) {
     for run in 0..20 {
-        let owners: Vec<_> = (0..n).map(|i| Owner { i, run, ..Owner::default() }).collect();
+        let owners: Vec<_> = (0..n)
+            .map(|i| Owner {
+                i,
+                run,
+                ..Owner::default()
+            })
+            .collect();
         let tapes: Vec<Tape> = (0..n).map(|_| Tape::default()).collect();
         let mut boxes: Vec<Box<dyn Talk + Send>> = Vec::new();
         for (o, tape) in owners.iter().zip(&tapes) {
@@ -86,9 +94,15 @@ fn compare(t: usize, n: usize) {
     assert!(codes.iter().all(|c| *c == g.description_id()[..CODE]));
     let data = record_of(&key.confirmed);
     for (o, tape) in owners.iter().zip(&tapes) {
-        let seed: Key = fixed::<64>("owner", o.i, 100 * o.run)[..32].try_into().unwrap();
-        let fresh = fixed::<64>("owner", o.i, 100 * o.run + 1)[..32].try_into().unwrap();
-        let ack = fixed::<64>("owner", o.i, 100 * o.run + 2)[..32].try_into().unwrap();
+        let seed: Key = fixed::<64>("owner", o.i, 100 * o.run)[..32]
+            .try_into()
+            .unwrap();
+        let fresh = fixed::<64>("owner", o.i, 100 * o.run + 1)[..32]
+            .try_into()
+            .unwrap();
+        let ack = fixed::<64>("owner", o.i, 100 * o.run + 2)[..32]
+            .try_into()
+            .unwrap();
         let tape = joined(tape);
         let said: Vec<_> = tape.iter().filter(|(to, _)| !to).map(|(_, x)| x).collect();
         assert_eq!(*said[0], rime::identity_key(&seed).unwrap());
@@ -97,7 +111,13 @@ fn compare(t: usize, n: usize) {
         // The library's replies, from the messages of all boxes.
         let all: Vec<Vec<Vec<u8>>> = tapes
             .iter()
-            .map(|t| joined(t).into_iter().filter(|(to, _)| !to).map(|(_, x)| x).collect())
+            .map(|t| {
+                joined(t)
+                    .into_iter()
+                    .filter(|(to, _)| !to)
+                    .map(|(_, x)| x)
+                    .collect()
+            })
             .collect();
         let mut relay = rime::Relay::new(&key.description).unwrap();
         for round in 1..5 {
@@ -105,7 +125,12 @@ fn compare(t: usize, n: usize) {
             let replies = relay.round(&messages).unwrap();
             match run.reply(&replies[o.i]).unwrap() {
                 Next::Round(next, m) => {
-                    assert!(*said[round + 1] == m, "round {} of box {}", round + 1, o.i + 1);
+                    assert!(
+                        *said[round + 1] == m,
+                        "round {} of box {}",
+                        round + 1,
+                        o.i + 1
+                    );
                     run = *next;
                 }
                 Next::Certified(m) => {
@@ -121,7 +146,11 @@ fn compare(t: usize, n: usize) {
         let store = o.store.lock().unwrap();
         let expected = common::share(t, n, o.i + 1, &seed, &key.description, &data);
         assert!(!store[0].confirmed && store[1].confirmed && store.len() == 2);
-        assert!(store[1].encode()[..] == expected.encode()[..], "the share of box {}", o.i + 1);
+        assert!(
+            store[1].encode()[..] == expected.encode()[..],
+            "the share of box {}",
+            o.i + 1
+        );
     }
     // The first t boxes sign.
     let s = (1 << t) - 1;
@@ -129,10 +158,19 @@ fn compare(t: usize, n: usize) {
         let mut boxes: Vec<Box<dyn Talk + Send>> = Vec::new();
         for o in &owners[..t] {
             let share = o.store.lock().unwrap()[1].clone();
-            boxes.push(Box::new(Local::sign(&share, Owner { run: 50 + try_, ..o.clone() })));
+            boxes.push(Box::new(Local::sign(
+                &share,
+                Owner {
+                    run: 50 + try_,
+                    ..o.clone()
+                },
+            )));
         }
         let salts: Vec<_> = (0..t).map(|i| fixed("salt", i, try_)).collect();
-        if session(&mut boxes, &g, &key.public(), s, &salts, b"", b"hello").unwrap().is_some() {
+        if session(&mut boxes, &g, &key.public(), s, &salts, b"", b"hello")
+            .unwrap()
+            .is_some()
+        {
             return;
         }
     }
@@ -150,7 +188,16 @@ fn three_of_five_makes_the_key_of_the_library() {
 #[test]
 fn the_other_sizes_make_the_key_of_the_library() {
     std::thread::scope(|scope| {
-        for (t, n) in [(2, 2), (3, 3), (2, 4), (3, 4), (4, 4), (2, 5), (4, 5), (5, 5)] {
+        for (t, n) in [
+            (2, 2),
+            (3, 3),
+            (2, 4),
+            (3, 4),
+            (4, 4),
+            (2, 5),
+            (4, 5),
+            (5, 5),
+        ] {
             scope.spawn(move || compare(t, n));
         }
     });

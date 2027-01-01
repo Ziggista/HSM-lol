@@ -62,7 +62,14 @@ impl Signer<'_> {
         let label = h(b"nonce").part(&self.tk[..]).word(k as u16).public();
         let mut f = F::new(&self.share.own, NONCE, &label);
         let patterns = &self.row.tables[512..];
-        let good = sample(self.row.v, patterns, sets, |m, b| f.block(m, b), y.one, y.two);
+        let good = sample(
+            self.row.v,
+            patterns,
+            sets,
+            |m, b| f.block(m, b),
+            y.one,
+            y.two,
+        );
         if good {
             Ok(())
         } else {
@@ -86,14 +93,19 @@ impl Signer<'_> {
             energy += if l < L { b } else { 2 * b };
         }
         let e = 2 * i64::from(self.row.d()) * inner + energy + self.row.ln_mz as i64;
-        let label = h(b"coin").part(&self.tk[..]).part(lb).word(k as u16).public();
+        let label = h(b"coin")
+            .part(&self.tk[..])
+            .part(lb)
+            .word(k as u16)
+            .public();
         let mut f = F::new(&self.share.own, COIN, &label);
         let mut passed = 0u64;
         for (j, limit) in self.row.tables[..512].chunks_exact(8).enumerate() {
             let (mut coin, mut t) = (Zeroizing::new([0; 8]), [0; 8]);
             t.copy_from_slice(limit);
             f.block(j as u32, &mut coin[..]);
-            let less = u128::from(u64::from_le_bytes(*coin)).wrapping_sub(u128::from(u64::from_le_bytes(t)));
+            let less = u128::from(u64::from_le_bytes(*coin))
+                .wrapping_sub(u128::from(u64::from_le_bytes(t)));
             passed |= black_box((less >> 127) as u64) << j;
         }
         // e <= 0, or the coin of each set bit of e passes.
@@ -101,7 +113,15 @@ impl Signer<'_> {
     }
     /// Part l of the masked response: the nonce plus c times the share over d, and a mask with each other signer.
     #[inline(never)]
-    fn response(&self, masks: &mut [Option<Mask>], l: usize, c: &Turns, share: &Short, y: &Poly, out: &mut [u8]) {
+    fn response(
+        &self,
+        masks: &mut [Option<Mask>],
+        l: usize,
+        c: &Turns,
+        share: &Short,
+        y: &Poly,
+        out: &mut [u8],
+    ) {
         let (mut p, mut z) = (Zeroizing::new([0; 256]), Zeroizing::new([0; 256]));
         widen(&share[l], &mut p);
         c.times(&p, &mut z);
@@ -178,15 +198,30 @@ pub async fn sign(
     }
     let mut hedge = Zeroizing::new([0; 32]);
     random(&mut hedge[..]);
-    salt = hk(b"hedge").part(&share.seed).part(&salt).part(&hedge[..]).public();
+    salt = hk(b"hedge")
+        .part(&share.seed)
+        .part(&salt)
+        .part(&hedge[..])
+        .public();
     random(&mut fresh[..]);
     let next = h(b"handle").part(&fresh[..]).public::<64>();
     if same(&next, &hd) {
         return Err(Abort::Refused);
     }
-    let token = h(b"token").part(&share.gid).word(me).part(&hd).part(&salt).word(s);
+    let token = h(b"token")
+        .part(&share.gid)
+        .word(me)
+        .part(&hd)
+        .part(&salt)
+        .word(s);
     let tk = Zeroizing::new(listed(token, &handles, t).part(&fresh[..]).public());
-    let me = Signer { share, row, t, s, tk };
+    let me = Signer {
+        share,
+        row,
+        t,
+        s,
+        tk,
+    };
     let mut sd = Zeroizing::new([0; 48]);
     F::new(&share.own, TAG, &me.tk).block(2, &mut sd[..]);
     let cm = me.commit(link, &sd, space).await?;
@@ -208,7 +243,13 @@ pub async fn sign(
         ssid.more(&link.array::<{ PART / 8 }>().await);
     }
     let ssid: Digest = listed(ssid, &handles, t).public();
-    let show = Show { t: share.t, n: share.n, party: share.i, signers: Some(s), code };
+    let show = Show {
+        t: share.t,
+        n: share.n,
+        party: share.i,
+        signers: Some(s),
+        code,
+    };
     if !link.ask(Want::Approval(show)).await {
         return Err(Abort::Refused);
     }
@@ -229,7 +270,10 @@ pub async fn sign(
     if picks.iter().all(|p| *p == NONE) {
         return Err(Abort::Nobody);
     }
-    let lb = h(b"challenges").part(&ssid).part(picks.as_flattened()).public();
+    let lb = h(b"challenges")
+        .part(&ssid)
+        .part(picks.as_flattened())
+        .public();
     me.respond(link, &lb, picks, space).await
 }
 
@@ -271,12 +315,7 @@ impl Signer<'_> {
     }
 
     /// Writes the digest of the pad and the padded high parts of each nonce's image.
-    async fn commit(
-        &self,
-        link: &Link,
-        sd: &[u8; 48],
-        space: &mut [u64],
-    ) -> Result<Digest, Abort> {
+    async fn commit(&self, link: &Link, sd: &[u8; 48], space: &mut [u64]) -> Result<Digest, Abort> {
         let mut pad = self.pad(self.share.i, sd);
         let mut cm = [0; 64];
         pad.squeeze(&mut cm);
@@ -307,7 +346,8 @@ impl Signer<'_> {
         }
         link.write(sd).await;
         for j in self.others() {
-            link.write(&self.share.pass(self.share.i, j, ssid)[..]).await;
+            link.write(&self.share.pass(self.share.i, j, ssid)[..])
+                .await;
         }
     }
 

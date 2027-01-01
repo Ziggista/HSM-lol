@@ -26,12 +26,16 @@ struct Pipe {
 fn put(number: u8, x: &[u8]) {
     let mut out = stdout().lock();
     let head = [&[number][..], &(x.len() as u32).to_le_bytes()].concat();
-    out.write_all(&[&head, x].concat()).and_then(|()| out.flush()).expect("the caller reads on");
+    out.write_all(&[&head, x].concat())
+        .and_then(|()| out.flush())
+        .expect("the caller reads on");
 }
 impl Talk for Pipe {
     fn exchange(&mut self, piece: &[u8]) -> Reply {
         put(self.number, piece);
-        self.replies.recv().map_err(|_| "the caller is gone".to_string())?
+        self.replies
+            .recv()
+            .map_err(|_| "the caller is gone".to_string())?
     }
 }
 fn pipes(n: usize) -> Vec<Box<dyn Talk + Send>> {
@@ -50,13 +54,18 @@ fn pipes(n: usize) -> Vec<Box<dyn Talk + Send>> {
                 2 => Ok((Status::Done, x)),
                 _ => Err(String::from_utf8_lossy(&x).into_owned()),
             };
-            let Some(to) = to.get(usize::from(head[0])) else { return };
+            let Some(to) = to.get(usize::from(head[0])) else {
+                return;
+            };
             let _ = to.send(reply);
         }
     });
     let mut boxes: Vec<Box<dyn Talk + Send>> = Vec::new();
     for (number, replies) in from.into_iter().enumerate() {
-        boxes.push(Box::new(Pipe { number: number as u8, replies }));
+        boxes.push(Box::new(Pipe {
+            number: number as u8,
+            replies,
+        }));
     }
     boxes
 }
@@ -66,13 +75,20 @@ fn hex(x: &[u8]) -> String {
 }
 fn text(code: &[u8]) -> String {
     let code = code_text(code[..CODE].try_into().unwrap());
-    let parts: Vec<_> = code.chunks(4).map(|p| String::from_utf8_lossy(p).into_owned()).collect();
+    let parts: Vec<_> = code
+        .chunks(4)
+        .map(|p| String::from_utf8_lossy(p).into_owned())
+        .collect();
     parts.join(" ")
 }
 /// Creates a file, never over another one.
 fn write(path: &str, x: &[u8]) -> Result<(), String> {
-    let file = std::fs::OpenOptions::new().write(true).create_new(true).open(path);
-    file.and_then(|mut f| f.write_all(x).and_then(|()| f.sync_all())).map_err(|e| format!("{path}: {e}"))
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path);
+    file.and_then(|mut f| f.write_all(x).and_then(|()| f.sync_all()))
+        .map_err(|e| format!("{path}: {e}"))
 }
 fn read(path: &str) -> Result<Vec<u8>, String> {
     std::fs::read(path).map_err(|e| format!("{path}: {e}"))
@@ -89,7 +105,9 @@ fn run(args: &[&str]) -> Result<bool, String> {
             if !(2..=5).contains(&n) || !(2..=n).contains(&t) || name.len() > 255 {
                 return Err("a key has 2 to 5 boxes, and 2 or more of them sign".into());
             }
-            let key = match make(&mut pipes(n), t, name.as_bytes(), |code| put(255, text(code).as_bytes())) {
+            let key = match make(&mut pipes(n), t, name.as_bytes(), |code| {
+                put(255, text(code).as_bytes())
+            }) {
                 Ok(key) => key,
                 Err(e) if e.contains("KeyCheck") => return Ok(false),
                 Err(e) => return Err(e),
@@ -101,8 +119,13 @@ fn run(args: &[&str]) -> Result<bool, String> {
             let g = key.group()?;
             let (t, n) = (usize::from(key.description[2]), key.description[3]);
             let set: Vec<u8> = set.split(',').map(|x| x.parse().unwrap_or(0)).collect();
-            if set.len() != t || set.iter().any(|i| !(1..=n).contains(i)) || !set.is_sorted_by(|a, b| a < b) {
-                return Err(format!("this key takes {t} boxes of 1 to {n}, in rising order"));
+            if set.len() != t
+                || set.iter().any(|i| !(1..=n).contains(i))
+                || !set.is_sorted_by(|a, b| a < b)
+            {
+                return Err(format!(
+                    "this key takes {t} boxes of 1 to {n}, in rising order"
+                ));
             }
             let s = set.iter().fold(0 as Parties, |s, i| s | 1 << (i - 1));
             let mut salts = vec![[0; 32]; t];
@@ -118,7 +141,11 @@ fn run(args: &[&str]) -> Result<bool, String> {
             let g = key.group()?;
             println!("{}\n{}", key.description[2], key.description[3]);
             println!("{}\n{}", hex(g.gid()), text(g.description_id()));
-            println!("{}\n{}", hex(g.public_key()), String::from_utf8_lossy(key.name()));
+            println!(
+                "{}\n{}",
+                hex(g.public_key()),
+                String::from_utf8_lossy(key.name())
+            );
         }
         _ => return Err("use it through tools/python/mofn-ca.py".into()),
     }
@@ -127,12 +154,14 @@ fn run(args: &[&str]) -> Result<bool, String> {
 
 fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();
-    std::process::exit(match run(&args.iter().map(String::as_str).collect::<Vec<_>>()) {
-        Ok(true) => 0,
-        Ok(false) => 3,
-        Err(e) => {
-            eprintln!("{e}");
-            1
-        }
-    });
+    std::process::exit(
+        match run(&args.iter().map(String::as_str).collect::<Vec<_>>()) {
+            Ok(true) => 0,
+            Ok(false) => 3,
+            Err(e) => {
+                eprintln!("{e}");
+                1
+            }
+        },
+    );
 }

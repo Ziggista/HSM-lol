@@ -49,5 +49,8 @@ pub fn sum(x: u32) -> u32 {
 /// The sum of the squares of the four bytes, for bytes below 128.
 #[inline(always)]
 pub fn squares(x: u32) -> u32 {
-    x.to_le_bytes().iter().map(|&b| u32::from(b) * u32::from(b)).sum()
+    x.to_le_bytes()
+        .iter()
+        .map(|&b| u32::from(b) * u32::from(b))
+        .sum()
 }

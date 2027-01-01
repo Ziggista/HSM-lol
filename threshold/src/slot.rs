@@ -25,6 +25,7 @@ pub enum Status {
 }
 
 /// What a session needs of the box while a command runs.
+#[allow(clippy::large_enum_variant)] // Made once in a session, and there is no heap.
 pub enum Ask {
     /// Whether a person approves what this says.
     Approve(Show),
@@ -86,7 +87,9 @@ impl Slot {
     /// Ends the session, if there is one, and overwrites all that it held.
     #[inline(never)]
     pub fn end(&self) {
-        let Some(session) = self.session.take() else { return };
+        let Some(session) = self.session.take() else {
+            return;
+        };
         // SAFETY: `start` wrote it, and it is dropped once. Then nobody uses the state and the space.
         unsafe {
             session.drop_in_place();

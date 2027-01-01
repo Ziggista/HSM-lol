@@ -29,14 +29,23 @@ fn pattern(variance: u64, out: &mut Vec<u8>) {
     let entry = gauss::alias_table(variance, 1);
     for b in 0..104 {
         for eight in entry.chunks(8) {
-            out.push(eight.iter().enumerate().map(|(i, e)| ((e >> b) as u8 & 1) << i).sum());
+            out.push(
+                eight
+                    .iter()
+                    .enumerate()
+                    .map(|(i, e)| ((e >> b) as u8 & 1) << i)
+                    .sum(),
+            );
         }
     }
 }
 /// The bytes of `tables/TofN.bin`.
 pub fn of(row: &Row) -> Vec<u8> {
     let (v, d) = (u64::from(row.v), u64::from(row.d()));
-    let mut out: Vec<u8> = trials(64 * d * d * v).iter().flat_map(|x| x.to_le_bytes()).collect();
+    let mut out: Vec<u8> = trials(64 * d * d * v)
+        .iter()
+        .flat_map(|x| x.to_le_bytes())
+        .collect();
     pattern(32 * v, &mut out);
     pattern(v, &mut out);
     out

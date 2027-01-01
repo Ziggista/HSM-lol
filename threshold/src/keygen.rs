@@ -21,7 +21,9 @@
 use crate::hash::{h, hk, pair_number, Framed, F, ID};
 use crate::keccak::Xof;
 use crate::link::{Link, Want};
-use crate::params::{Row, IDENTITY, IMAGE, K, KEM, L, MOST_HELD, MOST_PARTIES, MOST_PIECES, Q, SIGNATURE, SUITE};
+use crate::params::{
+    Row, IDENTITY, IMAGE, K, KEM, L, MOST_HELD, MOST_PARTIES, MOST_PIECES, Q, SIGNATURE, SUITE,
+};
 use crate::ring::{freeze, image_row, ntt, pack, unpack, Poly};
 use crate::sets::{dealer, has, held, pieces, sets, Parties, Party};
 use crate::share::{add_piece, Share, Short};
@@ -37,9 +39,21 @@ fn identity_seed(seed: &Key) -> Zeroizing<Key> {
 }
 /// A signature under the identity key of a seed, in one of the contexts of key generation.
 #[inline(never)]
-fn identity_sign(seed: &Key, context: &[u8], msg: &Digest, rnd: &Key, out: &mut [u8]) -> Result<(), Abort> {
-    mldsa::sign(DSA, &identity_seed(seed), mldsa::Message::Pure { msg, ctx: context }, rnd, out)
-        .map_err(|_| Abort::Nobody)
+fn identity_sign(
+    seed: &Key,
+    context: &[u8],
+    msg: &Digest,
+    rnd: &Key,
+    out: &mut [u8],
+) -> Result<(), Abort> {
+    mldsa::sign(
+        DSA,
+        &identity_seed(seed),
+        mldsa::Message::Pure { msg, ctx: context },
+        rnd,
+        out,
+    )
+    .map_err(|_| Abort::Nobody)
 }
 #[inline(never)]
 fn identity_verify(pk: &[u8], context: &[u8], msg: &Digest, sig: &[u8]) -> bool {
@@ -57,7 +71,8 @@ fn filled(pk: &[u8]) -> bool {
 }
 /// The checks on an encapsulation key: those of FIPS 203, and that no block of 32 coefficients is zero.
 fn kem_valid(ek: &[u8]) -> bool {
-    ek[..KEM - 32].chunks(48).all(|b| b.iter().any(|&x| x != 0)) && mlkem::check_public_key(MLKEM, ek).is_ok()
+    ek[..KEM - 32].chunks(48).all(|b| b.iter().any(|&x| x != 0))
+        && mlkem::check_public_key(MLKEM, ek).is_ok()
 }
 
 /// What the description of a group says, and digests of the identity keys in it.
@@ -73,7 +88,12 @@ fn entry_digest(entry: &[u8]) -> Digest {
 }
 /// The view after a round: the hash of the view before and of all entries.
 fn view(before: &Digest, round: u16, entries: &[Digest]) -> Digest {
-    hk(b"view").part(before).word(round).part(entries.as_flattened()).part(&[]).public()
+    hk(b"view")
+        .part(before)
+        .word(round)
+        .part(entries.as_flattened())
+        .part(&[])
+        .public()
 }
 
 /// What a box holds through a run.
@@ -111,7 +131,12 @@ impl Run<'_> {
         (out, n)
     }
     fn deal_digest(&self, i: Party, j: Party, deal: &[u8]) -> Digest {
-        h(b"dkg/deal").part(&self.g.pid).word(i).word(j).part(deal).public()
+        h(b"dkg/deal")
+            .part(&self.g.pid)
+            .word(i)
+            .word(j)
+            .part(deal)
+            .public()
     }
     fn coin(&self) -> Zeroizing<Key> {
         self.deal(b"coin", &[0, 0]).secret()
@@ -134,7 +159,13 @@ impl Run<'_> {
 
 /// What two parties share after round 3: the secret of the pair, from which the key of F and the gates come.
 fn pair_secret(key: &Key, view: &Digest, i: Party, j: Party, ct: &[u8]) -> Zeroizing<Digest> {
-    hk(b"pair").part(key).part(view).word(i).word(j).part(ct).secret()
+    hk(b"pair")
+        .part(key)
+        .part(view)
+        .word(i)
+        .word(j)
+        .part(ct)
+        .secret()
 }
 fn pair_key(ps: &Digest) -> Zeroizing<Key> {
     let given: Zeroizing<Digest> = hk(b"give").part(ps).secret();
@@ -197,21 +228,40 @@ pub async fn keygen(
     let row = g.row;
     let (n, me) = (row.n, g.i);
     let count = usize::from(n);
-    let show = Show { t: row.t, n, party: me, signers: None, code };
+    let show = Show {
+        t: row.t,
+        n,
+        party: me,
+        signers: None,
+        code,
+    };
     if !link.ask(Want::Approval(show)).await {
         return Err(Abort::Refused);
     }
     let mut fresh = Zeroizing::new([0; 32]);
     random(&mut fresh[..]);
-    let root = hk(b"run").part(&seed[..]).part(&g.pid).part(&fresh[..]).secret();
-    let mut run = Run { g: &g, seed: &seed, root, role: Zeroizing::new([0; 64]) };
+    let root = hk(b"run")
+        .part(&seed[..])
+        .part(&g.pid)
+        .part(&fresh[..])
+        .secret();
+    let mut run = Run {
+        g: &g,
+        seed: &seed,
+        root,
+        role: Zeroizing::new([0; 64]),
+    };
     run.role = run.draw(&g.pid, b"role").secret();
     let mut entry = Entry::new(link, 96 + 64 * usize::from(n - me));
-    entry.write(&run.draw(&g.pid, b"nonce").public::<32>()).await;
+    entry
+        .write(&run.draw(&g.pid, b"nonce").public::<32>())
+        .await;
     entry.write(&run.coin_digest(me, &run.coin()[..])).await;
     for j in run.higher() {
         let (deal, m) = run.deal_to(j);
-        entry.write(&run.deal_digest(me, j, deal[..m].as_flattened())).await;
+        entry
+            .write(&run.deal_digest(me, j, deal[..m].as_flattened()))
+            .await;
     }
     let mine: Digest = entry.hash.public();
 
@@ -263,7 +313,9 @@ pub async fn keygen(
     (share.seed, share.rho, share.sid) = (*seed, rho, sid);
     let mut secrets = Zeroizing::new([[0; 64]; MOST_PARTIES]);
     let root = run.deal(b"root", &[0, 0]).secret::<32>();
-    share.own.copy_from_slice(&h(b"root/key").part(&root[..]).secret::<64>()[..32]);
+    share
+        .own
+        .copy_from_slice(&h(b"root/key").part(&root[..]).secret::<64>()[..32]);
     let mine = third(link, &run, &seconds, eks, &mut share, &mut secrets, rest).await?;
 
     // Step 5: what all list, then what is for this party alone. The public data of the key begin with rho, sid and the
@@ -275,7 +327,19 @@ pub async fn keygen(
     let hidden = thirds(link, &run, &mut entries, &mut public).await;
     own(&entries, me, &mine)?;
     for m in 0..usize::from(me) - 1 {
-        private(link, &run, &seconds, &dz, m, &hidden, &deals[m], &mut share, &mut secrets, rest).await?;
+        private(
+            link,
+            &run,
+            &seconds,
+            &dz,
+            m,
+            &hidden,
+            &deals[m],
+            &mut share,
+            &mut secrets,
+            rest,
+        )
+        .await?;
     }
     drop(dz);
     let third = view(&seconds, 3, &entries[..count]);
@@ -286,8 +350,15 @@ pub async fn keygen(
     own(&entries, me, &mine)?;
     let fourth = view(&third, 4, &entries[..count]);
     own_seeds(&run, &mut share);
-    let public = images(link, &run, &seconds, &openings, &hidden, public, &mut share, space).await?;
-    share.gid = hk(b"group").part(&g.pid).part(&fourth).part(&public).public();
+    let public = images(
+        link, &run, &seconds, &openings, &hidden, public, &mut share, space,
+    )
+    .await?;
+    share.gid = hk(b"group")
+        .part(&g.pid)
+        .part(&fourth)
+        .part(&public)
+        .public();
     for s in sets(n, row.t).filter(|&s| has(s, me)) {
         link.breathe().await;
         let (x, _) = take::<Short>(space);
@@ -337,9 +408,15 @@ fn own(entries: &[Digest; MOST_PARTIES], me: Party, mine: &Digest) -> Result<(),
 }
 
 /// Reads the description of a group, and gives its code.
-async fn describe(link: &Link, mine: &Digest, space: &mut [u64]) -> Result<(Group, [u8; CODE]), Abort> {
+async fn describe(
+    link: &Link,
+    mine: &Digest,
+    space: &mut [u64],
+) -> Result<(Group, [u8; CODE]), Abort> {
     let head: [u8; 5] = link.array().await;
-    let [1, SUITE, t, n, len] = head else { return Err(Abort::Malformed) };
+    let [1, SUITE, t, n, len] = head else {
+        return Err(Abort::Malformed);
+    };
     let row = Row::find(t.into(), n.into()).ok_or(Abort::Malformed)?;
     let mut name = [0; 255];
     let name = &mut name[..usize::from(len)];
@@ -348,7 +425,12 @@ async fn describe(link: &Link, mine: &Digest, space: &mut [u64]) -> Result<(Grou
     pid.open(5 + name.len() + IDENTITY * usize::from(n));
     pid.more(&head);
     pid.more(name);
-    let mut g = Group { row, i: 0, pid: [0; 64], keys: [[0; 64]; MOST_PARTIES] };
+    let mut g = Group {
+        row,
+        i: 0,
+        pid: [0; 64],
+        keys: [[0; 64]; MOST_PARTIES],
+    };
     for j in 0..usize::from(n) {
         let (pk, _) = take::<[u8; IDENTITY]>(space);
         link.read(pk).await;
@@ -384,8 +466,19 @@ async fn second(
     mlkem::public_key(MLKEM, &dz, &mut entry[..KEM]).map_err(|_| Abort::Nobody)?;
     entry[KEM..].copy_from_slice(&run.coin()[..]);
     let digest = entry_digest(entry);
-    let msg = hk(b"round").part(view).word(2).word(run.g.i).part(&digest).public();
-    identity_sign(run.seed, b"rime/keygen/round", &msg, &run.draw(view, b"sig").secret(), sig)?;
+    let msg = hk(b"round")
+        .part(view)
+        .word(2)
+        .word(run.g.i)
+        .part(&digest)
+        .public();
+    identity_sign(
+        run.seed,
+        b"rime/keygen/round",
+        &msg,
+        &run.draw(view, b"sig").secret(),
+        sig,
+    )?;
     link.write(entry).await;
     link.write(sig).await;
     Ok((digest, dz))
@@ -409,8 +502,15 @@ async fn signed(
     if j == g.i && !same(&digest, mine) {
         return Err(Abort::Coordinator);
     }
-    let msg = hk(b"round").part(view).word(2).word(j).part(&digest).public();
-    if shake256(pk) == g.keys[usize::from(j) - 1] && identity_verify(pk, b"rime/keygen/round", &msg, sig) {
+    let msg = hk(b"round")
+        .part(view)
+        .word(2)
+        .word(j)
+        .part(&digest)
+        .public();
+    if shake256(pk) == g.keys[usize::from(j) - 1]
+        && identity_verify(pk, b"rime/keygen/round", &msg, sig)
+    {
         Ok(digest)
     } else {
         Err(Abort::Nobody)
@@ -526,7 +626,9 @@ fn wipe_piece(space: &mut [u64]) {
 fn image_of(share: &Share, r: usize, hat: &[Poly; L], e: &Short, out: &mut [u8; IMAGE / K]) {
     let (mut two, mut w) = (Zeroizing::new([0; 256]), [0; 256]);
     // A piece in the form of a share has its second part times 4.
-    two.iter_mut().zip(&e[L + r]).for_each(|(o, x)| *o = i32::from(*x) >> 2);
+    two.iter_mut()
+        .zip(&e[L + r])
+        .for_each(|(o, x)| *o = i32::from(*x) >> 2);
     image_row(&share.rho, r, hat, &two, &mut w);
     pack(&w, 23, out);
 }
@@ -573,7 +675,10 @@ async fn thirds(
         if dealt > 0 {
             x.zeros[at] = entry.read().await;
         }
-        for (m, _) in pieces(run.g.row.t, run.g.row.n).enumerate().filter(|(_, c)| dealer(*c) == j) {
+        for (m, _) in pieces(run.g.row.t, run.g.row.n)
+            .enumerate()
+            .filter(|(_, c)| dealer(*c) == j)
+        {
             let mut hash = Xof::shake256();
             for _ in 0..IMAGE / 184 {
                 hash.absorb(&entry.read::<184>().await);
@@ -609,7 +714,10 @@ async fn private(
     let ps = pair_secret(&key, view, j, me, ct);
     let good = same(&hidden.tags[m], &tag(&ps, x));
     let mut pad = Zeroizing::new([0; 32 * MOST_HELD]);
-    hk(b"pad").part(&ps[..]).stream().squeeze(&mut pad[..x.len()]);
+    hk(b"pad")
+        .part(&ps[..])
+        .stream()
+        .squeeze(&mut pad[..x.len()]);
     xor(x, &pad[..]);
     share.pairs[m] = *pair_key(&ps);
     secrets[m] = *ps;
@@ -624,7 +732,9 @@ async fn private(
 }
 /// Where a share keeps the seed of a piece that it holds.
 fn place_of(share: &mut Share, c: Parties) -> &mut Key {
-    let at = held(share.t, share.n, share.i).take_while(|&x| x != c).count();
+    let at = held(share.t, share.n, share.i)
+        .take_while(|&x| x != c)
+        .count();
     &mut share.pieces[at]
 }
 fn own_seeds(run: &Run<'_>, share: &mut Share) {
@@ -647,7 +757,10 @@ async fn fourth(
     if deals > 0 {
         let mut opening = run.opening(seconds);
         for j in run.higher() {
-            xor(&mut opening[..], &pair_gate(&secrets[usize::from(j) - 1], view)[..]);
+            xor(
+                &mut opening[..],
+                &pair_gate(&secrets[usize::from(j) - 1], view)[..],
+            );
         }
         entry.write(&opening[..]).await;
     }
@@ -794,18 +907,40 @@ async fn certify(
     let len = 32 * (n + held(g.row.t, g.row.n, g.i).count());
     let (keys, seeds) = boxed[..len].split_at_mut(32 * n);
     keys[..32].copy_from_slice(root);
-    for (out, j) in keys[32..].chunks_exact_mut(32).zip((1..=g.row.n).filter(|&j| j != g.i)) {
+    for (out, j) in keys[32..]
+        .chunks_exact_mut(32)
+        .zip((1..=g.row.n).filter(|&j| j != g.i))
+    {
         out.copy_from_slice(share.pair(j));
     }
     seeds.copy_from_slice(&share.pieces.as_flattened()[..seeds.len()]);
-    let mac = hk(b"mac").part(run.seed).part(&share.gid).word(g.i).part(&boxed[..len]).public::<64>();
+    let mac = hk(b"mac")
+        .part(run.seed)
+        .part(&share.gid)
+        .word(g.i)
+        .part(&boxed[..len])
+        .public::<64>();
     let mut pad = Zeroizing::new([0; MOST]);
-    hk(b"box").part(run.seed).part(&mac).stream().squeeze(&mut pad[..len]);
+    hk(b"box")
+        .part(run.seed)
+        .part(&mac)
+        .stream()
+        .squeeze(&mut pad[..len]);
     xor(&mut boxed[..len], &pad[..]);
     boxed[len..len + 64].copy_from_slice(&mac);
-    let msg = hk(b"certify").part(&share.gid).word(g.i).part(&boxed[..len + 64]).public();
+    let msg = hk(b"certify")
+        .part(&share.gid)
+        .word(g.i)
+        .part(&boxed[..len + 64])
+        .public();
     let (sig, _) = take::<[u8; SIGNATURE]>(space);
-    identity_sign(run.seed, b"rime/keygen/certify", &msg, &run.draw(view, b"sig").secret(), sig)?;
+    identity_sign(
+        run.seed,
+        b"rime/keygen/certify",
+        &msg,
+        &run.draw(view, b"sig").secret(),
+        sig,
+    )?;
     link.write(&boxed[..len + 64]).await;
     link.write(sig).await;
     Ok(())

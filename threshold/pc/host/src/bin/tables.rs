@@ -3,6 +3,10 @@
 fn main() {
     let dir = std::env::args().nth(1).expect("the folder for the tables");
     for row in &pico2hsm_threshold::ROWS {
-        std::fs::write(format!("{dir}/{}of{}.bin", row.t, row.n), threshold_host::tables::of(row)).unwrap();
+        std::fs::write(
+            format!("{dir}/{}of{}.bin", row.t, row.n),
+            threshold_host::tables::of(row),
+        )
+        .unwrap();
     }
 }

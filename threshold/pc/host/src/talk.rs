@@ -27,11 +27,24 @@ pub trait Talk {
 }
 
 /// Asks all boxes at once, each its own request. Several may wait for their buttons together.
-pub fn ask_all(boxes: &mut [Box<dyn Talk + Send>], requests: &[Vec<u8>]) -> Result<Vec<Vec<u8>>, String> {
+pub fn ask_all(
+    boxes: &mut [Box<dyn Talk + Send>],
+    requests: &[Vec<u8>],
+) -> Result<Vec<Vec<u8>>, String> {
     std::thread::scope(|scope| {
-        let running: Vec<_> =
-            boxes.iter_mut().zip(requests).map(|(b, r)| scope.spawn(move || b.ask(r))).collect();
-        let replies: Vec<_> = running.into_iter().map(|t| t.join().expect("no panic")).collect();
-        replies.into_iter().enumerate().map(|(m, r)| r.map_err(|e| format!("box {} of the list: {e}", m + 1))).collect()
+        let running: Vec<_> = boxes
+            .iter_mut()
+            .zip(requests)
+            .map(|(b, r)| scope.spawn(move || b.ask(r)))
+            .collect();
+        let replies: Vec<_> = running
+            .into_iter()
+            .map(|t| t.join().expect("no panic"))
+            .collect();
+        replies
+            .into_iter()
+            .enumerate()
+            .map(|(m, r)| r.map_err(|e| format!("box {} of the list: {e}", m + 1)))
+            .collect()
     })
 }

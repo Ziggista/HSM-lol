@@ -98,7 +98,17 @@ impl<'a> Steer<'a> {
         let (w, space) = take(space);
         let (w1, space) = take(space);
         let (off, _) = take(space);
-        let x = Self { first, second, coarse, low, bases, floors, w, w1, off };
+        let x = Self {
+            first,
+            second,
+            coarse,
+            low,
+            bases,
+            floors,
+            w,
+            w1,
+            off,
+        };
         let mut p = [0; 256];
         for l in 0..K {
             for (s, column) in [&mut *x.first, &mut *x.second].into_iter().enumerate() {
@@ -109,7 +119,8 @@ impl<'a> Steer<'a> {
             }
             for (i, &v) in x.first[l].iter().enumerate() {
                 let minus = co(v.wrapping_neg());
-                (x.coarse[l][i], x.coarse[l][256 + i], x.coarse[l][512 + i]) = (minus, co(v), minus);
+                (x.coarse[l][i], x.coarse[l][256 + i], x.coarse[l][512 + i]) =
+                    (minus, co(v), minus);
             }
         }
         x
@@ -132,20 +143,30 @@ impl<'a> Steer<'a> {
         for (e, base) in self.bases.iter_mut().enumerate() {
             for l in 0..K {
                 for (i, (o, &w)) in base[l].iter_mut().zip(&self.w[l]).enumerate() {
-                    *o = (co(w.wrapping_add(turned(&self.second[l], e, i))) ^ 128).wrapping_add(cut);
+                    *o =
+                        (co(w.wrapping_add(turned(&self.second[l], e, i))) ^ 128).wrapping_add(cut);
                 }
             }
         }
     }
     /// For two bases and one turn of the column: at most the sums of the tents over all rows.
     #[inline(never)]
-    fn tents(a: &[Bytes; K], b: &[Bytes; K], column: &[Turned<u8>; K], at: usize, top: u32) -> (u32, u32) {
+    fn tents(
+        a: &[Bytes; K],
+        b: &[Bytes; K],
+        column: &[Turned<u8>; K],
+        at: usize,
+        top: u32,
+    ) -> (u32, u32) {
         let (mut x, mut y) = (0, 0);
         for lane in 0..8 {
             let (mut sa, mut sb) = (0, 0);
             for l in 0..K {
                 let turned = &column[l][at..at + 256];
-                let rows = a[l].chunks_exact(32).zip(b[l].chunks_exact(32)).zip(turned.chunks_exact(32));
+                let rows = a[l]
+                    .chunks_exact(32)
+                    .zip(b[l].chunks_exact(32))
+                    .zip(turned.chunks_exact(32));
                 for ((a, b), c) in rows {
                     let c = load(&c[4 * lane..]);
                     sa = add_sat(sa, tent(add(load(&a[4 * lane..]), c), top));
@@ -165,7 +186,10 @@ impl<'a> Steer<'a> {
             let mut s = 0;
             for l in 0..K {
                 let turned = &self.coarse[l][at..at + 256];
-                for (a, c) in self.bases[e][l].chunks_exact(64).zip(turned.chunks_exact(64)) {
+                for (a, c) in self.bases[e][l]
+                    .chunks_exact(64)
+                    .zip(turned.chunks_exact(64))
+                {
                     let u = add(add(load(&a[4 * lane..]), load(&c[4 * lane..])), lift);
                     let x = tent(u, 2 * cut);
                     s = add_sat(add_sat(s, x), sub_sat(x, four(2 * h)));
@@ -273,7 +297,10 @@ impl<'a> Steer<'a> {
     /// Moves a place to the next bucket.
     fn flip(&mut self, p: usize) {
         let (l, i) = (p / 256, p % 256);
-        let (off, s) = (i32::from(self.off[l][i]), if self.off[l][i] >= 0 { 1 } else { -1 });
+        let (off, s) = (
+            i32::from(self.off[l][i]),
+            if self.off[l][i] >= 0 { 1 } else { -1 },
+        );
         self.w1[l][i] = ((i32::from(self.w1[l][i]) + s) & 15) as u8;
         self.off[l][i] = (off - 32768 * s) as i16;
     }
@@ -302,18 +329,31 @@ impl<'a> Steer<'a> {
                 // The slice from this place in (-a, a, -a): the end of one copy, then the start of the next.
                 let (copy, at) = (from / 256, usize::from(from % 256));
                 let (head, tail) = x.split_at_mut(256 - at);
-                let (plus, minus) = if copy == 1 { (head, tail) } else { (tail, head) };
+                let (plus, minus) = if copy == 1 {
+                    (head, tail)
+                } else {
+                    (tail, head)
+                };
                 let (a, b) = self.low[l].split_at(at);
                 let (a, b) = if copy == 1 { (b, a) } else { (a, b) };
-                plus.iter_mut().zip(a).for_each(|(x, t)| *x = x.wrapping_add(*t));
-                minus.iter_mut().zip(b).for_each(|(x, t)| *x = x.wrapping_sub(*t));
+                plus.iter_mut()
+                    .zip(a)
+                    .for_each(|(x, t)| *x = x.wrapping_add(*t));
+                minus
+                    .iter_mut()
+                    .zip(b)
+                    .for_each(|(x, t)| *x = x.wrapping_sub(*t));
             }
             let quarter = i64::from(reach / 4);
             for x in x {
                 let m = x.unsigned_abs();
                 let over = m.saturating_sub(16384);
                 let g = i64::from(reach.saturating_sub(over | 16384u16.saturating_sub(m)) >> 2);
-                s += if over == 0 { g * g } else { 2 * quarter * quarter - g * g };
+                s += if over == 0 {
+                    g * g
+                } else {
+                    2 * quarter * quarter - g * g
+                };
             }
         }
         s
@@ -369,23 +409,33 @@ mod tests {
     fn the_fast_bounds_equal_the_plain_ones() {
         let mut x = 1u64;
         let mut next = || {
-            x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            x = x
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
             (x >> 56) as u8
         };
         let (mut a, mut b, mut column) = ([[0u8; 256]; K], [[0u8; 256]; K], [[0u8; 768]; K]);
-        a.iter_mut().chain(&mut b).flatten().chain(column.iter_mut().flatten()).for_each(|x| *x = next());
+        a.iter_mut()
+            .chain(&mut b)
+            .flatten()
+            .chain(column.iter_mut().flatten())
+            .for_each(|x| *x = next());
         for (at, cut) in [(0, 20u8), (77, 1), (512, 60)] {
             let plain = |rows: &[Bytes; K]| {
                 let mut sums = [0u8; 32];
                 for l in 0..K {
                     for i in 0..256 {
                         let u = rows[l][i].wrapping_add(column[l][at + i]);
-                        sums[i % 32] = sums[i % 32].saturating_add(u.min((2 * cut).saturating_sub(u)));
+                        sums[i % 32] =
+                            sums[i % 32].saturating_add(u.min((2 * cut).saturating_sub(u)));
                     }
                 }
                 sums.iter().map(|&x| u32::from(x)).sum::<u32>()
             };
-            assert_eq!(Steer::tents(&a, &b, &column, at, four(2 * cut)), (plain(&a), plain(&b)));
+            assert_eq!(
+                Steer::tents(&a, &b, &column, at, four(2 * cut)),
+                (plain(&a), plain(&b))
+            );
         }
     }
 }

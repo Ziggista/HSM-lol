@@ -46,7 +46,18 @@ const LAYOUT: u8 = 1;
 impl Share {
     /// Gives f each field after the first five bytes, in order.
     fn fields(&mut self, mut f: impl FnMut(&mut [u8])) {
-        let Self { seed, gid, sid, rho, tr, public, own, pairs, pieces, .. } = self;
+        let Self {
+            seed,
+            gid,
+            sid,
+            rho,
+            tr,
+            public,
+            own,
+            pairs,
+            pieces,
+            ..
+        } = self;
         f(seed);
         f(gid);
         f(sid);
@@ -76,7 +87,13 @@ impl Share {
     /// The share as the box stores it. All of it but the numbers and names is secret.
     pub fn encode(&self) -> Zeroizing<[u8; SHARE]> {
         let mut out = Zeroizing::new([0; SHARE]);
-        out[..5].copy_from_slice(&[LAYOUT, self.t as u8, self.n as u8, self.i as u8, self.confirmed.into()]);
+        out[..5].copy_from_slice(&[
+            LAYOUT,
+            self.t as u8,
+            self.n as u8,
+            self.i as u8,
+            self.confirmed.into(),
+        ]);
         let mut at = 5;
         self.clone().fields(|x| {
             out[at..at + x.len()].copy_from_slice(x);
@@ -100,7 +117,9 @@ impl Share {
         Ok(s)
     }
     pub(crate) fn row(&self) -> Result<&'static Row, Abort> {
-        Row::find(self.t, self.n).filter(|_| self.i >= 1 && self.i <= self.n).ok_or(Abort::Malformed)
+        Row::find(self.t, self.n)
+            .filter(|_| self.i >= 1 && self.i <= self.n)
+            .ok_or(Abort::Malformed)
     }
     pub(crate) fn pair(&self, j: Party) -> &Key {
         &self.pairs[usize::from(j) - 1]
@@ -128,7 +147,13 @@ impl Share {
 
 /// Adds a weight times the scaled piece of c, whose law is that of a secret key of FIPS 204. It gives false if a draw
 /// fails, which has a negligible chance.
-pub(crate) fn add_piece(weight: i32, seed: &Key, sid: &Digest, c: Parties, out: &mut Short) -> bool {
+pub(crate) fn add_piece(
+    weight: i32,
+    seed: &Key,
+    sid: &Digest,
+    c: Parties,
+    out: &mut Short,
+) -> bool {
     let key: Zeroizing<Key> = h(b"piece/key").part(seed).part(sid).word(c).secret();
     let label = h(b"piece").part(sid).word(c).part(&[0]).public();
     let mut f = F::new(&key, PIECE, &label);

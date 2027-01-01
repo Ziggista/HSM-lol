@@ -35,7 +35,11 @@ struct Pipe {
 }
 impl Pipe {
     const fn new() -> Self {
-        Self { bytes: [0; CHUNK], from: 0, to: 0 }
+        Self {
+            bytes: [0; CHUNK],
+            from: 0,
+            to: 0,
+        }
     }
     fn put(&mut self, x: &[u8]) -> usize {
         if self.from == self.to {
@@ -95,7 +99,9 @@ impl Link {
         out
     }
     pub(crate) fn record(&self, share: &Share) {
-        self.record.borrow_mut().copy_from_slice(&share.encode()[..]);
+        self.record
+            .borrow_mut()
+            .copy_from_slice(&share.encode()[..]);
     }
     /// What the session waits for, after a poll.
     pub fn want(&self) -> Want {
@@ -152,7 +158,8 @@ impl Link {
     /// Lets the box do its other duties.
     pub(crate) async fn breathe(&self) {
         let mut first = true;
-        self.until(Want::Time, || !core::mem::replace(&mut first, false)).await;
+        self.until(Want::Time, || !core::mem::replace(&mut first, false))
+            .await;
     }
     pub(crate) async fn ask(&self, want: Want) -> bool {
         self.answer.set(0);

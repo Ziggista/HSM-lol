@@ -23,8 +23,12 @@ pub struct Local {
 }
 impl Talk for Local {
     fn exchange(&mut self, piece: &[u8]) -> Reply {
-        self.to.send(piece.to_vec()).map_err(|_| "the session is over".to_string())?;
-        self.from.recv().map_err(|_| "the session is over".to_string())?
+        self.to
+            .send(piece.to_vec())
+            .map_err(|_| "the session is over".to_string())?;
+        self.from
+            .recv()
+            .map_err(|_| "the session is over".to_string())?
     }
 }
 

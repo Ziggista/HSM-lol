@@ -103,7 +103,12 @@ impl Drop for Stream {
 
 impl Xof {
     fn new(rate: usize, suffix: u8) -> Self {
-        Self { state: [0; 25], rate, suffix, pos: 0 }
+        Self {
+            state: [0; 25],
+            rate,
+            suffix,
+            pos: 0,
+        }
     }
     pub fn shake128() -> Self {
         Self::new(168, 0x1f)
@@ -148,7 +153,7 @@ impl Xof {
     }
     pub fn absorb(&mut self, mut data: &[u8]) {
         while !data.is_empty() {
-            if self.pos % 8 == 0 && data.len() >= 8 {
+            if self.pos.is_multiple_of(8) && data.len() >= 8 {
                 let mut lane = [0; 8];
                 lane.copy_from_slice(&data[..8]);
                 self.state[self.pos / 8] ^= u64::from_le_bytes(lane);
@@ -169,7 +174,11 @@ impl Xof {
         self.xor(self.pos, self.suffix);
         self.xor(self.rate - 1, 0x80);
         permute(&mut self.state);
-        Stream { state: self.state, rate: self.rate, pos: 0 }
+        Stream {
+            state: self.state,
+            rate: self.rate,
+            pos: 0,
+        }
     }
     /// The first N bytes of the output.
     pub fn digest<const N: usize>(self) -> [u8; N] {
@@ -188,7 +197,7 @@ impl Stream {
                 permute(&mut self.state);
                 self.pos = 0;
             }
-            if self.pos % 8 == 0 && out.len() - at >= 8 {
+            if self.pos.is_multiple_of(8) && out.len() - at >= 8 {
                 out[at..at + 8].copy_from_slice(&self.state[self.pos / 8].to_le_bytes());
                 at += 8;
                 self.pos += 8;

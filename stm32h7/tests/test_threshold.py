@@ -7,6 +7,7 @@ import importlib.util
 import os
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -39,13 +40,16 @@ def boxes():
     img, made = make(3), []
     for n in range(1, 6):
         made.append(Board(img, number=n))
-    for d in made:
+
+    def set_up(d):
         d.select()
         d.initialize()
         assert d.login(so=True) == 0x9000
         d.button(HOLD)
         d.ok(0x80, 0x54, 0x51, 0, bytes([0]) + (60).to_bytes(4, "big") + bytes(3))
         ready(d)
+    with ThreadPoolExecutor(3) as pool:
+        list(pool.map(set_up, made))
     yield made
     for d in made:
         d.close()

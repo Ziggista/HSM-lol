@@ -65,7 +65,10 @@ impl F {
     pub fn new(key: &Key, purpose: u8, label: &Digest) -> Self {
         let mut input = [purpose; 69];
         input[5..].copy_from_slice(label);
-        Self { keyed: Xof::kmac256(key, b"rime"), input }
+        Self {
+            keyed: Xof::kmac256(key, b"rime"),
+            input,
+        }
     }
     pub fn block(&mut self, counter: u32, out: &mut [u8]) {
         self.input[1..5].copy_from_slice(&counter.to_le_bytes());

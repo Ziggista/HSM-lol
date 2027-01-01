@@ -8,7 +8,11 @@ use threshold_host::local::Person;
 
 /// Fixed bytes for a named place. Test keys alone may come from it.
 pub fn fixed<const N: usize>(name: &str, i: usize, n: usize) -> [u8; N] {
-    hk(b"fixed").part(name.as_bytes()).word(i as u16).word(n as u16).public()
+    hk(b"fixed")
+        .part(name.as_bytes())
+        .word(i as u16)
+        .word(n as u16)
+        .public()
 }
 
 pub struct Group {
@@ -23,8 +27,15 @@ pub struct Group {
 }
 
 pub fn description(t: usize, seeds: &[Key]) -> Vec<u8> {
-    let keys: Vec<_> = seeds.iter().map(|s| rime::identity_key(s).unwrap()).collect();
-    let options = Options { bound: true, wanted: false, attempts: 0 };
+    let keys: Vec<_> = seeds
+        .iter()
+        .map(|s| rime::identity_key(s).unwrap())
+        .collect();
+    let options = Options {
+        bound: true,
+        wanted: false,
+        attempts: 0,
+    };
     rime::describe_with(Suite::Masked87, options, t as u8, b"test", &keys)
 }
 
@@ -33,15 +44,31 @@ pub fn group(t: usize, n: usize) -> Group {
     let seeds: Vec<Key> = (0..n).map(|i| fixed("seed", i, 0)).collect();
     let d = description(t, &seeds);
     let data = (0..).find_map(|run| keygen(&seeds, &d, run)).unwrap();
-    let signers = seeds.iter().map(|s| Signer::recover(s, &d, &data).unwrap()).collect();
-    let shares = (1..=n).map(|i| share(t, n, i, &seeds[i - 1], &d, &data)).collect();
+    let signers = seeds
+        .iter()
+        .map(|s| Signer::recover(s, &d, &data).unwrap())
+        .collect();
+    let shares = (1..=n)
+        .map(|i| share(t, n, i, &seeds[i - 1], &d, &data))
+        .collect();
     let public = public(t, n, &d, &data);
-    Group { g: rime::group(&d, &data).unwrap(), description: d, data, seeds, signers, shares, public }
+    Group {
+        g: rime::group(&d, &data).unwrap(),
+        description: d,
+        data,
+        seeds,
+        signers,
+        shares,
+        public,
+    }
 }
 fn keygen(seeds: &[Key], d: &[u8], run: usize) -> Option<Vec<u8>> {
     let mut relay = Relay::new(d).unwrap();
-    let (mut runs, mut messages): (Vec<_>, Vec<_>) =
-        seeds.iter().enumerate().map(|(i, s)| KeyGen::start(s, d, &fixed("run", i, run)).unwrap()).unzip();
+    let (mut runs, mut messages): (Vec<_>, Vec<_>) = seeds
+        .iter()
+        .enumerate()
+        .map(|(i, s)| KeyGen::start(s, d, &fixed("run", i, run)).unwrap())
+        .unzip();
     for _ in 0..4 {
         let replies = relay.round(&messages).unwrap();
         messages.clear();
@@ -77,16 +104,26 @@ pub fn share(t: usize, n: usize, i: usize, seed: &Key, d: &[u8], data: &[u8]) ->
     let (view, at, boxes) = parts(t, n, d);
     let pid = *rime::group(d, data).unwrap().description_id();
     let hashed: [u8; 64] = hk(b"public").part(&data[at..boxes]).public();
-    let gid = hk(b"group").part(&pid).part(&data[view..view + 64]).part(&hashed).public();
+    let gid = hk(b"group")
+        .part(&pid)
+        .part(&data[view..view + 64])
+        .part(&hashed)
+        .public();
     assert_eq!(&gid, rime::group(d, data).unwrap().gid());
     let held = sets::held(t as u16, n as u16, i as u16).count();
     let len = 32 * (n + held);
     let b = &data[boxes + (i - 1) * (len + 64 + SIGNATURE)..][..len + 64];
     let mut secret = vec![0; len];
-    hk(b"box").part(seed).part(&b[len..]).stream().squeeze(&mut secret);
+    hk(b"box")
+        .part(seed)
+        .part(&b[len..])
+        .stream()
+        .squeeze(&mut secret);
     secret.iter_mut().zip(b).for_each(|(s, b)| *s ^= b);
     let key = |m: usize| <Key>::try_from(&secret[32 * m..32 * m + 32]).unwrap();
-    let own: [u8; 64] = pico2hsm_threshold::hash::h(b"root/key").part(&key(0)).public();
+    let own: [u8; 64] = pico2hsm_threshold::hash::h(b"root/key")
+        .part(&key(0))
+        .public();
     let mut pairs = [[0; 32]; 5];
     (1..n).for_each(|a| pairs[if a < i { a } else { a + 1 } - 1] = key(a));
     let mut pieces = [[0; 32]; 6];
