@@ -1,7 +1,8 @@
 """The health records that a family 6 ball board keeps on its three memory
 chips: reading them, and what they mean.  `hsm-flash.py` is the command line.
 
-Format: docs/STORAGE_HEALTH.md (firmware/src/storage/health_log.rs writes it).
+Format: https://github.com/Ziggista/HSM-lol/blob/main/product/storage-tracking.md
+(firmware/src/storage/health_log.rs writes it).
 Only the standard library, and nothing here can write to a box.
 
     log = Log.read(copies)             copies: for each chip a function
@@ -39,7 +40,7 @@ ERASE_FAILED, WRITE_FAILED, WRONG, ONE_BIT, TWO_BITS, THREE_BITS = range(6)
 ANSWERS, STORE_OK, FIRMWARE_OK = 1, 2, 4
 LOW_SPARE, UNRELIABLE, READ_ONLY = 1, 4, 8
 
-# When to say something (docs/STORAGE_HEALTH.md says why).
+# When to say something (that page says why).
 USED_PLAN, USED_NOW = 80, 100
 SPARE_PLAN, SPARE_NOW = 50, 10
 SLOWER = 1.5                 # times the first erase times of this chip
