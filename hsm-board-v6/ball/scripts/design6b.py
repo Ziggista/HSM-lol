@@ -31,13 +31,13 @@ kept={n for k,n in s6.MCU.items() if n and n[:2]!='M_'}; assert kept<=set(MCU.va
 for k in'C1 C2 C3 C4 C5 C7 C8 C11 C12 C13 C16 C17 C18 C19 C32 C33 C34 C35 C36 C37 C38 C39 C40 C41 R66 R67 R68 U13'.split(): del P[k]
 part('U1','MCU_ST_STM32H7:STM32H7S3L8HxH','STM32H7S3L8H6H','Package_BGA:ST_TFBGA-225_13x13mm_Layout15x15_P0.8mm','STM32H7S3L8H6H','C26441962',MX,MY,0,MCU)
 # 32 MB memory, 16 lines, 1.8 V. It has no reset ball: the loader must send the reset command first
-PX,PY=63.0,20.1
+PX,PY=63.0,19.0
 part('U13','HSM6B:APS256XXN-OB9-BG','APS256XXN-OB9-BG','Package_BGA:BGA-24_6x8mm_Layout5x5_P1.0mm','APS256XXN-OB9-BG','',PX,PY,180,
  {**{b:f'M_D{i}' for i,b in enumerate('D3 D2 C4 D4 D5 E3 E2 E1 C2 B1 A2 A4 A5 B4 B5 C5'.split())},'C3':'M_DQS0','B3':'M_DQS1','B2':'M_CLK','A3':'M_CS','D1':V18,'E4':V18,'C1':G,'E5':G})
-c('C39','1uF',68.0,21.6,0,V18); c('C40','100nF',68.0,20.5,0,V18); c('C41','100nF',57.9,21.6,180,V18); r('R66','10k',57.9,17.6,180,'M_CS',V18)
+c('C39','1uF',68.0,20.1,0,V18); c('C40','100nF',68.0,19.0,0,V18); c('C41','100nF',57.6,20.1,180,V18); r('R66','10k',68.3,16.8,0,'M_CS',V18)
 # 1.8 V for the memory and its port on the main chip
 part('U14','HSM6B:TLV70218DBV','TLV70218DBVR','Package_TO_SOT_SMD:SOT-23-5','TLV70218DBVR','C44435',54.6,20.6,0,{1:V,2:G,3:V,5:V18})
-c('C50','1uF',50.9,21.5,180,V); c('C51','4.7uF',54.6,23.3,180,V18); c('C16','1uF',58.0,26.05,90,V18); c('C17','100nF',59.0,26.05,90,V18); c('C18','100nF',67.4,26.05,90,V18); c('C19','100nF',68.4,26.05,90,V18)
+c('C50','1uF',50.9,21.5,180,V); c('C51','4.7uF',54.6,23.3,180,V18); c('C16','1uF',57.3,26.05,90,V18); c('C17','100nF',57.3,23.1,90,V18); c('C18','100nF',68.6,26.05,90,V18); c('C19','100nF',68.6,23.1,90,V18)
 # the chip's switching regulator: coil, 220 pF at the switch ball, 4.7 uF in, 2 x 10 uF out (data sheet figure 26, table 29)
 part('L2','Device:L','2.2uH','Inductor_SMD:L_Sunlord_SWPA3015S','SWPA3015S2R2MT','C43389',50.3,36.2,180,{1:'SW12',2:'VCORE'})
 part('C52','Device:C','220pF','Capacitor_SMD:C_0402_1005Metric','0402B221K500NT','C1530',53.0,38.2,90,{1:'SW12',2:G})
