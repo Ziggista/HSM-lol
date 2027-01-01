@@ -1,0 +1,474 @@
+//! The same for a chip whose firmware is outside: three memories hold it
+//! (the flash, backup A, backup B), and it runs from RAM.
+//!
+//! **The loader** ([`start`]) takes them in that order.  It copies an image
+//! into RAM and checks the copy, never the memory: what has been checked is
+//! then what runs, whatever a chip answers the second time.  It writes
+//! nothing but the version log.
+//!
+//! **The firmware** installs a new image ([`install`]), because it runs from
+//! RAM and can replace every copy of itself: backup A, backup B, the flash.
+//! So at every moment one memory holds a whole image.  The waiting image
+//! stays until all is done, and an install that a power cut stopped goes on
+//! at the next start.
+//!
+//! The lowest accepted version goes up when the new image has **started from
+//! the flash**, the last place to get it, so it never shuts out the only
+//! copies there are.
+
+use crate::flash::{PageFlash, PAGE, QUAD};
+use crate::image::{content_matches, signer, Header, Key, CHIP_H7, HEADER};
+use crate::install::Refused;
+use crate::version::single;
+
+/// Internal flash: 8 pages of 8 KiB.
+pub const LOADER_PAGES: u32 = 6;
+pub const VERSION: u32 = 6;
+/// The firmware's: a wipe that isn't finished.
+pub const WIPE: u32 = 7;
+pub const PAGES: u32 = 8;
+
+/// Where each memory has the image, and the most it may take.
+pub const IMAGE_AT: u32 = 1 << 20;
+pub const IMAGE_MAX: u32 = 1 << 20;
+/// Where a new one waits, on the flash only, in [`PAGE`]s of the flash.
+pub const STAGING: u32 = (4 << 20) / PAGE;
+pub const STAGING_PAGES: u32 = IMAGE_MAX / PAGE;
+pub const SECTOR: usize = 4096;
+
+/// One memory's image area; offsets from its start.
+pub trait Slot {
+    fn read(&mut self, at: u32, buf: &mut [u8]) -> bool;
+    /// Erase a sector of [`SECTOR`] bytes and write it.
+    fn replace(&mut self, sector: u32, data: &[u8; SECTOR]) -> bool;
+}
+
+/// An image in RAM, for the checks.
+pub struct InRam<'a>(pub &'a [u8]);
+
+impl PageFlash for InRam<'_> {
+    fn read(&self, at: u32, buf: &mut [u8]) -> bool {
+        let from = self.0.get(at as usize..).and_then(|s| s.get(..buf.len()));
+        from.map(|s| buf.copy_from_slice(s)).is_some()
+    }
+    fn program(&self, _: u32, _: &[u8; QUAD]) -> bool {
+        false
+    }
+    fn erase(&self, _: u32) -> bool {
+        false
+    }
+}
+
+pub fn parse(raw: &[u8; HEADER]) -> Option<Header> {
+    Header::parse_for(CHIP_H7, raw, IMAGE_MAX)
+}
+
+fn checked(flash: &dyn PageFlash, page: u32, keys: &[Key]) -> Option<Header> {
+    let mut raw = [0u8; HEADER];
+    if !flash.read(page * PAGE, &mut raw) {
+        return None;
+    }
+    parse(&raw)
+        .filter(|h| signer(flash, page, h).is_some_and(|k| keys.contains(&k)))
+        .filter(|h| content_matches(flash, page, h))
+}
+
+/// Twice, with a random delay in between, against a well-timed glitch.
+fn good(
+    flash: &dyn PageFlash,
+    page: u32,
+    keys: &[Key],
+    pause: &mut dyn FnMut(),
+) -> Option<Header> {
+    let first = checked(flash, page, keys)?;
+    pause();
+    let second = core::hint::black_box(checked(flash, page, keys))?;
+    (first == second).then_some(second)
+}
+
+fn load(slot: &mut dyn Slot, ram: &mut [u8], tick: &mut dyn FnMut()) -> bool {
+    let Some(head) = ram.first_chunk_mut::<HEADER>() else {
+        return false;
+    };
+    if !slot.read(0, head) {
+        return false;
+    }
+    let Some(len) = parse(head).map(|h| h.len() as usize) else {
+        return false;
+    };
+    let Some(rest) = ram.get_mut(HEADER..len) else {
+        return false;
+    };
+    rest.chunks_mut(16 << 10).enumerate().all(|(i, c)| {
+        tick();
+        slot.read((HEADER + i * (16 << 10)) as u32, c)
+    })
+}
+
+/// Find an image that may run and leave it in `ram`.  Also says from which
+/// of `slots` it came: 0 is the flash.
+pub fn start(
+    slots: &mut [&mut dyn Slot],
+    ram: &mut [u8],
+    internal: &dyn PageFlash,
+    keys: &[Key],
+    pause: &mut dyn FnMut(),
+    tick: &mut dyn FnMut(),
+) -> Result<(Header, usize), Refused> {
+    let floor = single::floor(internal, VERSION);
+    let mut why = Refused::NoImage;
+    for (i, slot) in slots.iter_mut().enumerate() {
+        tick();
+        if !load(*slot, ram, tick) {
+            continue;
+        }
+        tick();
+        let Some(h) = good(&InRam(ram), 0, keys, pause) else {
+            continue;
+        };
+        // Read again, also against glitches.
+        let again = single::floor(internal, VERSION);
+        if h.security_version() < floor || h.security_version() < again {
+            why = Refused::TooOld;
+            continue;
+        }
+        if i == 0 && !single::raise(internal, VERSION, h.security_version()) {
+            return Err(Refused::Flash);
+        }
+        return Ok((h, i));
+    }
+    Err(why)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    /// No image was waiting.
+    Nothing,
+    /// It is in place: restart.  Which of the three took it.
+    Done([bool; 3]),
+    /// The backups are locked, so it waits on.
+    Locked,
+    /// It may not run here; it is gone.
+    Refused,
+    /// No backup took it, so the flash was left alone; it is gone.
+    Failed,
+}
+
+fn sector_of(flash: &dyn PageFlash, len: u32, s: u32) -> Option<[u8; SECTOR]> {
+    let mut b = [0xFF; SECTOR];
+    let at = s * SECTOR as u32;
+    let n = (len - at).min(SECTOR as u32) as usize;
+    flash
+        .read(STAGING * PAGE + at, &mut b[..n])
+        .then_some(b)
+}
+
+fn same(slot: &mut dyn Slot, s: u32, want: &[u8; SECTOR]) -> bool {
+    let mut b = [0u8; SECTOR];
+    slot.read(s * SECTOR as u32, &mut b) && b == *want
+}
+
+/// Put the waiting image into one memory, its header last.
+fn put(slot: &mut dyn Slot, waiting: &dyn PageFlash, len: u32, tick: &mut dyn FnMut()) -> bool {
+    let sectors = len.div_ceil(SECTOR as u32);
+    let mut get = |s| {
+        tick();
+        sector_of(waiting, len, s)
+    };
+    if (0..sectors).all(|s| get(s).is_some_and(|b| same(slot, s, &b))) {
+        return true;
+    }
+    slot.replace(0, &[0xFF; SECTOR])
+        && (0..sectors)
+            .rev()
+            .all(|s| get(s).is_some_and(|b| slot.replace(s, &b) && same(slot, s, &b)))
+}
+
+/// Install what is waiting on the flash.  For the start of the firmware,
+/// before anything else uses the memories.  `slots`: the flash, A, B.
+/// `running`: the security version of this very firmware.
+pub fn install(
+    waiting: &dyn PageFlash,
+    slots: &mut [&mut dyn Slot; 3],
+    keys: &[Key],
+    running: u32,
+    locked: bool,
+    pause: &mut dyn FnMut(),
+    tick: &mut dyn FnMut(),
+) -> Outcome {
+    let mut raw = [0u8; HEADER];
+    if !waiting.read(STAGING * PAGE, &mut raw) || parse(&raw).is_none() {
+        return Outcome::Nothing;
+    }
+    if locked {
+        return Outcome::Locked;
+    }
+    tick();
+    let forget = |o| {
+        waiting.erase(STAGING);
+        o
+    };
+    let Some(h) = good(waiting, STAGING, keys, pause).filter(|h| h.security_version() >= running)
+    else {
+        return forget(Outcome::Refused);
+    };
+    let mut took = [false; 3];
+    for i in [1, 2] {
+        took[i] = put(slots[i], waiting, h.len(), tick);
+    }
+    // While the flash is being written a backup has to be whole.
+    if !took[1] && !took[2] {
+        return forget(Outcome::Failed);
+    }
+    took[0] = put(slots[0], waiting, h.len(), tick);
+    forget(Outcome::Done(took))
+}
+
+/// Put sector `s` of a memory's image right if it differs from the running
+/// one.  `None`: that was past the end.  `Some(true)`: it was wrong and is
+/// right now.
+pub fn restore(slot: &mut dyn Slot, running: &[u8], s: u32) -> Option<bool> {
+    let from = running.get(s as usize * SECTOR..).filter(|r| !r.is_empty())?;
+    let mut want = [0xFF; SECTOR];
+    let n = from.len().min(SECTOR);
+    want[..n].copy_from_slice(&from[..n]);
+    Some(!same(slot, s, &want) && slot.replace(s, &want) && same(slot, s, &want))
+}
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+    use super::*;
+    use crate::install::tests::{image_for, signer as make_signer, Signer};
+    use crate::model::Model;
+    use std::{vec, vec::Vec};
+
+    /// Writes until the power goes, over all memories.
+    struct Fuel(std::cell::Cell<Option<u32>>);
+
+    struct Mem<'a> {
+        bytes: Vec<u8>,
+        dead: bool,
+        fuel: &'a Fuel,
+    }
+
+    impl Slot for Mem<'_> {
+        fn read(&mut self, at: u32, buf: &mut [u8]) -> bool {
+            buf.copy_from_slice(&self.bytes[at as usize..][..buf.len()]);
+            !self.dead
+        }
+        fn replace(&mut self, s: u32, data: &[u8; SECTOR]) -> bool {
+            let to = &mut self.bytes[s as usize * SECTOR..][..SECTOR];
+            let left = self.fuel.0.get();
+            if self.dead || left == Some(0) {
+                return false;
+            }
+            self.fuel.0.set(left.map(|n| n - 1));
+            to.fill(0xFF);
+            if left == Some(1) {
+                to[..1000].copy_from_slice(&data[..1000]);
+                return false;
+            }
+            to.copy_from_slice(data);
+            true
+        }
+    }
+
+    const LEN: usize = 20_000;
+    const AREA: usize = 40_960;
+
+    struct Rig<'a> {
+        mem: [Mem<'a>; 3],
+        inside: &'static Model,
+        waiting: &'static Model,
+        ram: Vec<u8>,
+        key: Key,
+    }
+
+    impl<'a> Rig<'a> {
+        fn new(fuel: &'a Fuel, key: Key, img: &[u8]) -> Self {
+            let mem = || {
+                let mut bytes = vec![0xFF; AREA];
+                bytes[..img.len()].copy_from_slice(img);
+                Mem {
+                    bytes,
+                    dead: false,
+                    fuel,
+                }
+            };
+            Rig {
+                mem: [mem(), mem(), mem()],
+                inside: Model::leak(PAGES),
+                waiting: Model::leak(STAGING + 5),
+                ram: vec![0; AREA],
+                key,
+            }
+        }
+        fn start(&mut self) -> Result<(u32, usize), Refused> {
+            let [f, a, b] = &mut self.mem;
+            let r = start(
+                &mut [f, a, b],
+                &mut self.ram,
+                self.inside,
+                &[self.key],
+                &mut || {},
+                &mut || {},
+            );
+            r.map(|(h, i)| {
+                assert_eq!(self.ram[..HEADER], h.raw);
+                (h.security_version(), i)
+            })
+        }
+        fn wait(&mut self, img: &[u8]) {
+            self.waiting.cut_after(None);
+            for p in 0..5 {
+                self.waiting.erase(STAGING + p);
+            }
+            for (i, q) in img.chunks(QUAD).enumerate() {
+                let at = STAGING * PAGE + (i * QUAD) as u32;
+                assert!(self.waiting.program(at, q.try_into().unwrap()));
+            }
+        }
+        fn install(&mut self, running: u32, locked: bool) -> Outcome {
+            let [f, a, b] = &mut self.mem;
+            install(
+                self.waiting,
+                &mut [f, a, b],
+                &[self.key],
+                running,
+                locked,
+                &mut || {},
+                &mut || {},
+            )
+        }
+        fn holds(&self, img: &[u8]) -> [bool; 3] {
+            [0, 1, 2].map(|i| self.mem[i].bytes[..img.len()] == *img)
+        }
+    }
+
+    fn img(sk: &Signer, version: u32) -> Vec<u8> {
+        image_for(CHIP_H7, sk, version, version as u8, LEN)
+    }
+
+    #[test]
+    fn any_one_memory_starts_the_device() {
+        let (sk, key) = make_signer(1);
+        let good = img(&sk, 3);
+        let fuel = Fuel(None.into());
+        for have in 0..8usize {
+            for how in 0..3 {
+                let mut r = Rig::new(&fuel, key, &good);
+                for c in (0..3).filter(|c| have & 1 << c == 0) {
+                    match how {
+                        0 => r.mem[c].dead = true,
+                        1 => r.mem[c].bytes[9_000] ^= 1,
+                        _ => r.mem[c].bytes.fill(0xFF),
+                    }
+                }
+                let first = (0..3).find(|c| have & 1 << c != 0);
+                let want = first.map(|c| (3, c)).ok_or(Refused::NoImage);
+                assert_eq!(r.start(), want);
+                // The version only goes up when the flash is good.
+                let floor = single::floor(r.inside, VERSION);
+                assert_eq!(floor, if have & 1 != 0 { 3 } else { 0 });
+            }
+        }
+    }
+
+    #[test]
+    fn foreign_old_and_other_chips_images_are_passed_over() {
+        let ((sk, key), (other, _)) = (make_signer(1), make_signer(2));
+        let fuel = Fuel(None.into());
+        let mut r = Rig::new(&fuel, key, &img(&sk, 5));
+        assert_eq!(r.start(), Ok((5, 0)));
+        for bad in [
+            img(&other, 9),
+            img(&sk, 4),
+            image_for(crate::image::CHIP, &sk, 9, 9, LEN),
+        ] {
+            r.mem[0].bytes[..LEN].copy_from_slice(&bad);
+            assert_eq!(r.start(), Ok((5, 1)));
+        }
+        for m in &mut r.mem {
+            m.bytes[..LEN].copy_from_slice(&img(&sk, 4));
+        }
+        assert_eq!(r.start(), Err(Refused::TooOld));
+    }
+
+    #[test]
+    fn an_install_survives_a_power_cut_anywhere() {
+        let (sk, key) = make_signer(1);
+        let (old, new) = (img(&sk, 3), img(&sk, 4));
+        // Three memories, five sectors each and the header twice: at 19 only
+        // the last step is missing.
+        for cut in 0..=19 {
+            let fuel = Fuel(None.into());
+            let mut r = Rig::new(&fuel, key, &old);
+            assert_eq!(r.start(), Ok((3, 0)));
+            r.wait(&new);
+            fuel.0.set(Some(cut));
+            // No power for the last step, forgetting the image, either.
+            r.waiting.cut_after(Some(0));
+            r.install(3, false);
+            fuel.0.set(None);
+            r.waiting.cut_after(None);
+            // Whatever happened, it starts, and the install goes on.
+            let (running, _) = r.start().unwrap();
+            let o = r.install(running, false);
+            assert_eq!(o, Outcome::Done([true; 3]), "{cut}");
+            assert_eq!(r.holds(&new), [true; 3], "{cut}");
+            assert_eq!(r.start(), Ok((4, 0)));
+            assert_eq!(r.install(4, false), Outcome::Nothing);
+        }
+    }
+
+    #[test]
+    fn the_flash_is_not_touched_without_a_good_backup() {
+        let (sk, key) = make_signer(1);
+        let (old, new) = (img(&sk, 3), img(&sk, 4));
+        let fuel = Fuel(None.into());
+        let mut r = Rig::new(&fuel, key, &old);
+        r.mem[1].dead = true;
+        r.wait(&new);
+        assert_eq!(r.install(3, true), Outcome::Locked);
+        assert_eq!(r.holds(&old), [true; 3]);
+        assert_eq!(r.install(3, false), Outcome::Done([true, false, true]));
+        let mut r = Rig::new(&fuel, key, &old);
+        (r.mem[1].dead, r.mem[2].dead) = (true, true);
+        r.wait(&new);
+        assert_eq!(r.install(3, false), Outcome::Failed);
+        assert_eq!(r.holds(&old), [true; 3]);
+        assert_eq!(r.start(), Ok((3, 0)));
+    }
+
+    #[test]
+    fn what_the_loader_would_refuse_is_not_installed() {
+        let ((sk, key), (other, _)) = (make_signer(1), make_signer(2));
+        let old = img(&sk, 3);
+        let fuel = Fuel(None.into());
+        let mut r = Rig::new(&fuel, key, &old);
+        let mut hurt = img(&sk, 4);
+        hurt[9_000] ^= 1;
+        for bad in [img(&other, 9), img(&sk, 2), hurt] {
+            r.wait(&bad);
+            assert_eq!(r.install(3, false), Outcome::Refused);
+            assert_eq!(r.holds(&old), [true; 3]);
+            assert_eq!(r.install(3, false), Outcome::Nothing);
+        }
+    }
+
+    #[test]
+    fn a_damaged_copy_is_restored_from_the_running_one() {
+        let (sk, key) = make_signer(1);
+        let good = img(&sk, 3);
+        let fuel = Fuel(None.into());
+        let mut r = Rig::new(&fuel, key, &good);
+        r.mem[2].bytes[5_000] ^= 1;
+        r.mem[2].bytes[19_999] ^= 1;
+        let fixed: Vec<_> = (0..9)
+            .map_while(|s| restore(&mut r.mem[2], &good, s))
+            .collect();
+        assert_eq!(fixed, [false, true, false, false, true]);
+        assert_eq!(r.holds(&good), [true; 3]);
+    }
+}

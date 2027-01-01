@@ -109,7 +109,7 @@ pub fn start(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     extern crate std;
     use super::*;
     use crate::image::{CHIP, CONTEXT, END_PART, FORMAT, HEADER, MAGIC, SIGNED, VECTORS};
@@ -118,12 +118,12 @@ mod tests {
     use sha2::{Digest, Sha384};
     use std::vec::Vec;
 
-    struct Signer {
+    pub(crate) struct Signer {
         seed: [u8; 32],
         public: Vec<u8>,
     }
 
-    fn signer(n: u8) -> (Signer, Key) {
+    pub(crate) fn signer(n: u8) -> (Signer, Key) {
         let seed = [n; 32];
         let mut public = std::vec![0; MlDsa87.pk_len()];
         mldsa::public_key(MlDsa87, &seed, &mut public).unwrap();
@@ -133,6 +133,16 @@ mod tests {
 
     /// `len`: with the signature.
     fn image(sk: &Signer, version: u32, fill: u8, len: usize) -> Vec<u8> {
+        image_for(CHIP, sk, version, fill, len)
+    }
+
+    pub(crate) fn image_for(
+        chip: u32,
+        sk: &Signer,
+        version: u32,
+        fill: u8,
+        len: usize,
+    ) -> Vec<u8> {
         let mut v = std::vec![fill; len];
         v[..HEADER].fill(0);
         v[..8].copy_from_slice(&MAGIC);
@@ -142,7 +152,7 @@ mod tests {
             (16, version),
             (20, 0x20300),
             (24, VECTORS),
-            (28, CHIP),
+            (28, chip),
         ] {
             v[at..at + 4].copy_from_slice(&w.to_le_bytes());
         }
