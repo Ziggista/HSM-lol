@@ -5,10 +5,11 @@ The project's front page, published at <https://ziggista.github.io/HSM-lol/>: wh
 | Path | Contents |
 | --- | --- |
 | `index.html` | The front page. Edit it directly. The drawings are SVG inside it |
-| `make-site.sh` | Puts the front page and the picker together, and stops if the front page links to a document that has gone. GitHub runs it before publishing |
+| `design/` | [How the box was designed](https://ziggista.github.io/HSM-lol/design/): the parts, the reasons, and every version so far. Pictures are small copies of the ones in the board folders |
+| `make-site.sh` | Puts the pages and the picker together, and stops if one of our pages links to a document that has gone. GitHub runs it before publishing |
 
 Try a change: `site/make-site.sh /tmp/site && python3 -m http.server -d /tmp/site`, then open <http://localhost:8000>. Merging to `main` publishes it within a few minutes.
 
-**Keep these true when the project moves on:** the yellow notice that no box has been built, "How far along it is", and the small labels in the directory.
+**Keep these true when the project moves on:** the yellow notice that no box has been built, "How far along it is", and the small labels in the directory. On the design page: "The design now", the current row in the table, and "What should come next".
 
 Old links to the picker, such as `/HSM-lol/#v3-bench-rsa`, are sent on to it.

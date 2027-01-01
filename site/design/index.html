@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>How the key box was designed</title>
+<meta name="description" content="What is inside the DIY key box, why each part is there, and how the versions before it led there.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#1b2019);--ink:light-dark(#1c2219,#eef0e6);--soft:light-dark(#5a6353,#aab3a0);--line:light-dark(#cfd4c6,#3f4839);--mask:#3f4a35;--trace:#2c4a3b;--pad:#f5d523;--panel:light-dark(#eef0e4,#262d22)}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 Overpass,"Segoe UI",sans-serif;overflow-x:clip}
+h1{font-size:clamp(34px,4.6vw,52px);line-height:1.05;font-weight:800;margin:0}
+h2{font-size:clamp(26px,3vw,34px);line-height:1.1;font-weight:800;margin:0}
+h3{font-size:20px;line-height:1.2;font-weight:800;margin:0}
+p{margin:0;max-width:62ch}a{color:inherit}ul,ol,dl,dd{margin:0;padding:0;list-style:none}
+svg{display:block;width:100%;height:auto;font-family:Overpass,"Segoe UI",sans-serif}
+:focus-visible{outline:3px solid var(--pad);outline-offset:3px}
+main :focus-visible{outline-color:light-dark(#1c2219,#f5d523)}
+.wide{max-width:1240px;margin:auto;padding-inline:max(20px,3vw)}
+.band{padding-block:clamp(40px,5vw,72px)}
+.dark{background:var(--mask);color:#fff;color-scheme:dark}
+.go{display:flex;flex-wrap:wrap;gap:12px}
+.go a{display:inline-flex;align-items:center;min-height:52px;padding:8px 20px;border-radius:10px;font-weight:800;text-decoration:none;box-shadow:inset 0 0 0 2px #fff}
+.go a:hover{background:#556248}.go a:first-child{background:var(--pad);color:#1c2219;box-shadow:none}.go a:first-child:hover{background:#ffe34d}
+.note{background:var(--pad);color:#1c2219;padding-block:16px;font-weight:600}
+footer{padding-block:32px 40px}footer p{max-width:80ch}
+img{display:block;max-width:100%;height:auto;border-radius:12px}
+.top{display:inline-flex;align-items:center;min-height:44px}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:28px clamp(24px,4vw,64px);align-items:center;padding-block:clamp(20px,3vw,44px) clamp(28px,4vw,56px)}
+.say{display:grid;gap:18px;justify-items:start}.say p{font-size:19px}
+.lead{margin-top:14px}
+.parts{margin-top:28px;border-top:1px solid var(--line)}
+.parts>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr) minmax(0,2fr);gap:6px 32px;padding-block:18px;border-bottom:1px solid var(--line)}
+.parts dt{font-weight:800;font-size:19px;line-height:1.25}.parts dd+dd{color:var(--soft)}
+.rules{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px 48px;margin-top:28px}.rules li{display:grid;gap:6px;align-content:start}
+.story{display:grid;gap:clamp(36px,5vw,64px);margin-top:36px}
+.story li{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:20px clamp(24px,4vw,56px);align-items:center;scroll-margin-top:20px}
+.story li>div{display:grid;gap:10px}.story h3{font-size:26px}.ver{font-weight:600;color:var(--soft)}
+.story img{width:100%;aspect-ratio:4/3;object-fit:contain;background:#2c4a3b}.story #v5a img,.story #v5b img,.story #v5c img,.story #v6 img{object-fit:cover}
+.why{background:var(--panel);border-radius:10px;padding:14px 16px}.why>b:first-child{display:block}
+.more a{display:inline-flex;align-items:center;min-height:44px}
+.scroll{overflow-x:auto;margin-top:24px}table{border-collapse:collapse;width:100%;min-width:620px}th,td{text-align:left;padding:12px 16px 12px 0;border-bottom:1px solid var(--line)}tbody th{font-weight:600}th:first-child,td:first-child{padding-left:12px}
+.cur{background:#f5d523;color:#1c2219}.small{font-size:16px;margin-top:14px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:36px clamp(28px,5vw,80px)}.two>div{display:grid;gap:14px;align-content:start}.two ul,.two ol{display:grid;gap:12px;max-width:62ch}.two ul{list-style:disc;padding-left:20px}.two ol{list-style:decimal;padding-left:22px}
+@media(max-width:600px){table{min-width:0;font-size:14px;line-height:1.35}th,td{padding:10px 8px 10px 0}th:first-child{padding-left:8px}}
+@media(max-width:800px){.parts>div{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:700px){.hero,.story li,.rules,.two{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<header class="dark"><div class="wide"><a class="top" href="../">About the box, and all documents</a><div class="hero">
+<div class="say"><h1>How the key box was designed</h1>
+<p>It began as a tiny USB board. Six versions later it is a small box with its own screen and keys.</p>
+<p>Each version fixed something the last one got wrong. This page shows what is inside now, and how we got here.</p>
+<nav class="go" aria-label="On this page"><a href="#now">The design now</a><a href="#story">How we got here</a></nav></div>
+<img src="img/now.webp" width="1400" height="970" alt="Computer drawing of the current board: a green circuit board with a coin cell, a small screen and two USB sockets">
+</div></div></header>
+<div class="note"><p class="wide" style="max-width:1240px">No version has been ordered or built. Every picture here is a computer drawing, and the firmware has run only on pretend boards.</p></div>
+<main>
+<div class="band wide" id="now"><h2>The design now</h2><p class="lead">This is version 6 with solder balls. What each part does, and why it is there:</p>
+<dl class="parts"><div><dt>Main chip</dt><dd>Does the work: checks who you are, makes keys and signs.</dd><dd>In its family, only this chip has the wider, 16-wire road to a big outside memory. Its maker, ST, also sells a test board very close to ours.</dd></div><div><dt>Working memory, 32 MB</dt><dd>Holds the program while the box runs.</dd><dd>The program is too big for the chip. Each piece is copied in and checked before it runs, so a changed piece is refused. Your keys never go out there unlocked.</dd></div><div><dt>Storage, 64 MB</dt><dd>Keeps your locked keys and the program when the power is off.</dd><dd>Room to grow. Nobody can read the keys from it without the box.</dd></div><div><dt>Two backup chips</dt><dd>Each holds another full copy of the keys and the program.</dd><dd>Any two of the three copies can die and the box should still start with its keys. A switch locks the backups against changes.</dd></div><div><dt>Security chip</dt><dd>Counts wrong PINs, and holds the secret that locks the storage.</dd><dd>It is the one part with a full NIST security certificate. If someone puts an old copy of the storage back, it notices.</dd></div><div><dt>Second signing chip</dt><dd>Nothing yet. It is wired up, and the program doesn’t use it.</dd><dd>It can make post-quantum signatures by itself, so the key would never pass through the main chip.</dd></div><div><dt>Screen, keys and APPROVE</dt><dd>You type the PIN here, and press before each signature.</dd><dd>A virus on your computer can’t see the PIN or press the button.</dd></div></dl>
+<p class="lead"><a href="https://github.com/Ziggista/HSM-lol/blob/main/hsm-board-v6/ball/how-it-runs.md">See how it runs, with a map of every path</a></p></div>
+<div class="dark"><div class="band wide"><h2>Four ideas that stuck</h2><ul class="rules">
+<li><h3>A key you can’t back up is a key you will lose</h3><p>This is why version 4’s signing chip isn’t in charge. Back up your main keys, and any two of three shares bring them back.</p></li>
+<li><h3>Nothing signs without a press</h3><p>The button arrived in version 2 and never left. The PIN moved off the computer in version 5a.</p></li>
+<li><h3>Expect chips to die</h3><p>Three copies, on separate wires, checked and repaired by the box itself.</p></li>
+<li><h3>Be ready for quantum computers</h3><p>New keys use post-quantum maths by default. That maths needs a lot of memory, and memory drove most of our chip changes.</p></li></ul></div></div>
+<div class="band wide" id="story"><h2>How we got here</h2><p class="lead">All of this was drawn between 30 December 2026 and 2 January 2027.</p>
+<ol class="story">
+<li id="v1"><img src="img/v1.webp" width="900" height="522" alt="Drawing of a small green board with two rows of gold pins" loading="lazy"><div><p class="ver">Version 1</p><h3>A plain starting point</h3><p>A small open-source board with a Raspberry Pi chip, and a few fixes. It was the first step to a home-made key box.</p><p class="why"><b>Why we moved on</b>Its light ran outside its limits. And with one copy of your keys, one dead chip would lose them.</p><p class="more"><a href="https://github.com/Ziggista/HSM-lol/blob/main/hsm-board/README.md">Read about version 1</a></p></div></li>
+<li id="v2"><img src="img/v2.webp" width="900" height="327" alt="Drawing of a longer green board with two backup chips" loading="lazy"><div><p class="ver">Version 2</p><h3>Three copies and a button</h3><p>Two backup chips, each on its own wires, so one fault can’t take every copy. An APPROVE button, so a computer can’t sign behind your back.</p><p class="why"><b>Why we moved on</b>No part of it had a security certificate. The USB socket also sat a hair too far in.</p><p class="more"><a href="https://github.com/Ziggista/HSM-lol/blob/main/hsm-board-v2/README.md">Read about version 2</a></p></div></li>
+<li id="v3"><img src="img/v3.webp" width="900" height="480" alt="Drawing of a green board with a security chip and an empty chip position" loading="lazy"><div><p class="ver">Version 3</p><h3>A certified helper</h3><p>A security chip that counts wrong PINs, and the USB fix. Firmware for this board passes its tests in an emulator, which is a program that pretends to be the chip.</p><p class="why"><b>Why we moved on</b>It signs with post-quantum keys in ordinary software, so the key sits in the main chip’s memory for a moment.</p><p class="more"><a href="https://github.com/Ziggista/HSM-lol/blob/main/hsm-board-v3/README.md">Read about version 3</a></p></div></li>
+<li id="v4"><img src="img/v4.webp" width="900" height="569" alt="Drawing of a green board with an extra signing chip and a place for a screen" loading="lazy"><div><p class="ver">Version 4</p><h3>A chip that signs by itself</h3><p>We added a chip from NXP that makes a post-quantum key and never shows it to the rest of the board.</p><p class="why"><b>Why we moved on</b>A key made in there can’t be backed up. If the chip dies, the key is gone. That is wrong for a key you need for years.</p><p class="more"><a href="https://github.com/Ziggista/HSM-lol/blob/main/hsm-board-v4/README.md">Read about version 4</a></p></div></li>
+<li id="v5"><img src="img/v5.webp" width="900" height="536" alt="Drawing of a green board with a larger main chip" loading="lazy"><div><p class="ver">Version 5</p><h3>More room to think</h3><p>A bigger main chip, ST’s STM32U5A5, with five times the memory. We left out the NXP chip, because of the backups.</p><p class="why"><b>Why we moved on</b>It was still a small stick with no keys, and a screen only as an extra. You had to trust the computer with your PIN.</p><p class="more"><a href="https://github.com/Ziggista/HSM-lol/blob/main/hsm-board-v5/README.md">Read about version 5</a></p></div></li>
+<li id="v5a"><img src="img/v5a.webp" width="855" height="720" alt="Drawing of a board with a coin cell, a cable socket and a plug-in card" loading="lazy"><div><p class="ver">Version 5a, “Large”</p><h3>A box with its own keys and screen</h3><p>Now you type the PIN on the box. It got a screen, 20 keys, a clock, far more storage and a text-only port. The NXP chip came back as an extra.</p><p class="why"><b>Why we moved on</b>Two boards, a ribbon cable and plug-in cards. It was big, and about A$199 a box.</p><p class="more"><a href="https://github.com/Ziggista/HSM-lol/blob/main/hsm-board-v5a/README.md">Read about version 5a</a></p></div></li>
+<li id="v5b"><img src="img/v5b.webp" width="813" height="720" alt="Drawing of a square board covered by white keys, with a screen on top" loading="lazy"><div><p class="ver">Version 5b</p><h3>Everything on one board</h3><p>Keys, screen and chips on one square board, and a second USB port in place of the old network-style socket. About A$176 a box.</p><p class="why"><b>Why we moved on</b>A mistake on the board would cost the whole box, keys and all.</p><p class="more"><a href="https://github.com/Ziggista/HSM-lol/blob/main/hsm-board-v5b/README.md">Read about version 5b</a></p></div></li>
+<li id="v5c"><img src="img/v5c.webp" width="720" height="720" alt="Drawing of a keypad with a small screen and a compact board behind it" loading="lazy"><div><p class="ver">Version 5c</p><h3>Small board, separate keys</h3><p>A compact main board plus a bare key board. The cheapest box, at about A$155. It also got a two-step wipe and switches that cut the keys off.</p><p class="why"><b>Why we moved on</b>Its chip is slow and nearly full. We also wanted several boxes to share one key, so that any 3 of 5 people sign together. That would only just squeeze in.</p><p class="more"><a href="https://github.com/Ziggista/HSM-lol/blob/main/hsm-board-v5c/README.md">Read about version 5c</a></p></div></li>
+<li id="v6"><img src="img/v6.webp" width="900" height="623" alt="Drawing of the current board without its screen" loading="lazy"><div><p class="ver">Version 6, two kinds</p><h3>A faster chip, and a nasty surprise</h3><p>A chip more than twice as fast, with extra memory outside it. Then we read that the chip can freeze when it scrambles that memory, and its maker has no fix. So our program never uses that feature, and checks every piece instead.</p><p class="why"><b>Why this is the plan</b>We drew one with legs and one with solder balls. <b>The ball one is the current plan:</b> four times the outside memory, a cooler chip and a test board you can buy.</p><p class="more"><a href="https://github.com/Ziggista/HSM-lol/blob/main/hsm-board-v6/ball/README.md">Read about version 6</a></p></div></li>
+</ol></div>
+<div style="background:var(--panel)"><div class="band wide"><h2>The versions side by side</h2><div class="scroll" tabindex="0" role="region" aria-label="Table of versions"><table><thead><tr><th scope="col">Version</th><th scope="col">Main chip</th><th scope="col">Memory inside</th><th scope="col">Memory outside</th><th scope="col">Price of a box</th></tr></thead><tbody><tr><th scope="row">1 to 4</th><td>RP2354A</td><td>0.5 MB</td><td>None</td><td>Board only</td></tr><tr><th scope="row">5</th><td>STM32U5A5</td><td>2.5 MB</td><td>None</td><td>Board only</td></tr><tr><th scope="row">5a</th><td>STM32U5A5</td><td>2.5 MB</td><td>None</td><td>A$199</td></tr><tr><th scope="row">5b</th><td>STM32U5A5</td><td>2.5 MB</td><td>None</td><td>A$176</td></tr><tr><th scope="row">5c</th><td>STM32U5A5</td><td>2.5 MB</td><td>None</td><td>A$155</td></tr><tr><th scope="row">6, legs</th><td>STM32H7S3</td><td>0.6 MB</td><td>8 MB</td><td>A$161</td></tr><tr class="cur"><th scope="row"><b>6, balls (current)</b></th><td>STM32H7S3</td><td>0.6 MB</td><td>32 MB</td><td>A$174</td></tr><tr><th scope="row">7 (idea)</th><td>STM32H5F5</td><td>1.5 MB</td><td>None</td><td>About A$169</td></tr></tbody></table></div>
+<p class="small soft">Prices are our estimates for one box when you make five at JLCPCB, a board factory, with tax and without a case. 5a and 5b include bought keycaps, and the later ones don’t. Another factory, PCBWay, came out dearer for 5c and version 6. Versions 1 to 5 were bare boards, so their prices don’t compare.</p></div></div>
+<div class="band wide two"><div><h2>What we gave up</h2><ul>
+<li>The program sits outside the main chip. Someone with probes can read it, but it is public anyway and holds no keys.</li>
+<li>Solder balls can’t be fixed with an iron. A factory has to fit the main chip.</li>
+<li>The box as a whole has no security certificate, and no outside expert has checked it.</li>
+<li>The fast memory wires follow the chip maker’s advice, except under the chips, where there isn’t enough room.</li></ul></div>
+<div><h2>What should come next</h2><ol>
+<li>Try the memory on the chip maker’s own test board. This is our advice, not decided yet.</li>
+<li>Ask the factory to confirm the fine wires, then order a few boards.</li>
+<li>Build one, and find out what we got wrong.</li></ol>
+<p>Version 7 is only an idea so far: a chip with all its memory inside, so the program never leaves it. The best match has legs, but was out of stock when we looked on 1 January. <a href="https://github.com/Ziggista/HSM-lol/blob/main/hsm-board-v7/README.md">Read the search</a></p></div></div>
+</main>
+<footer class="dark"><div class="wide"><p>For learning and home labs only. <a href="../">Back to the front page</a>, or <a href="https://github.com/Ziggista/HSM-lol">browse the whole project on GitHub</a>.</p></div></footer>
+</body>
+</html>
