@@ -59,14 +59,40 @@ All five have the same 1.5 MB, 4 MB, speed and 480 Mbit/s USB. Mouser had none o
 
 **Take the 144 legs, with the 176 legs as the fallback.** The 176-leg one should run cooler, because of its switching regulator, but it is bigger and comes three weeks later. element14 Australia takes orders for single chips of the first four, at A$17.51 to A$19.57 for 10 before GST, with a 17-week lead time on three of them. ST's data sheet cover also names a 100-leg package, but no shop or ST page I read sells this chip in it.
 
+## With balls allowed
+
+Ziggista said on 1 January 2027 that a ball package is fine. So the search was run again without asking for legs, and with no preference for ST. **It found a strong chip that the first search missed: Ambiq's Apollo510.**
+
+| | STM32H5F5ZJT6 | Ambiq Apollo510, AP510NFA-CBR | Renesas RA8M2, R7KA8M2AFLCAB#UC1 |
+| --- | --- | --- | --- |
+| Memory / flash inside | 1.5 MB / 4 MB | **3.75 MB / 4 MB** | 2 MB / 1 MB |
+| Speed | 250 MHz, Cortex-M33 | 250 MHz, Cortex-M55, a newer core with vector instructions | **1 GHz**, Cortex-M85 |
+| USB to the PC | 480 Mbit/s | 480 Mbit/s | 480 Mbit/s |
+| Package | 144 legs | 225 balls in 6.6 x 6.6 mm | 224 balls |
+| Mouser, 1 January 2027 | 0, 267 due 8 March | **3,848 in stock** | Not stocked, 18 weeks, at least 176 |
+| Price for 10 | US$12.25 | US$14.76 | US$13.71 each, for 176 |
+| Security | PSA Level 3 certificate, open documents | TrustZone, secure start-up, a key made from the chip itself (PUF), crypto hardware. **No PSA certificate found.** The security guide asks for a name, a company and a licence agreement | TrustZone, secure start-up |
+| Rust drivers | Yes | None found | None found |
+| Test board | US$116.75 | US$249.69 | Not read |
+
+**I would still draw the STM32H5F5 first.** The Apollo510 is the better chip on memory and stock, but:
+
+1. **Its balls are very close together.** 16 in a row on 6.6 mm means about 0.4 mm (my sum; the drawing wasn't read). JLCPCB's [ball rules][jlcbga] ask for pads of 0.25 mm and gaps of 0.10 mm, which leaves no room for a wire between two balls, and its filled holes need 0.35 mm pads. So it likely needs a dearer board with laser-drilled holes. Not priced.
+2. **JLCPCB doesn't list it,** so the chip would have to be bought elsewhere for them.
+3. **Every driver would be new,** USB and secure start-up included.
+4. **Its stock helps less than it seems.** The firmware port comes first either way, and the STM32H5F5 is due in nine weeks.
+
+**Choose the Apollo510 instead** if leaving ST or having 2.5 times the memory matters more than a cheap board. The first step would be its test board and a board quote.
+
+Two faults to know about: its data sheet says that writing the flash during a burst read corrupts the data read, and Ambiq [warned in November 2026][psn3] of a flaw in its sample update code, which we wouldn't use.
+
+**Alif's Ensemble E7** has even more: 13.5 MB of memory and 5.5 MB of flash, with a separate security core and 194 balls 0.5 mm apart. Mouser listed no Alif chips, and a parts search showed the E7 out of stock.
+
+**The STM32H5F5's own ball version gains nothing here:** it is dearer and comes in September.
+
 ## Why ST again?
 
-**Nothing on the board forces it.** The W72 and the SE052F are NXP's and work with any main chip. Two things lead there:
-
-1. **Few chips have everything we ask for:** 1.5 MB of memory and room for the program inside, 480 Mbit/s USB, a hidden key for each chip, legs, and documents without a secrecy agreement. Of the chips below, only ST's and Renesas' have all of it. NXP's, Infineon's and ST's own N6 fall out on flash inside or on balls.
-2. **Our firmware's chip drivers come from a Rust library with strong ST support.** That is a saving in work, not a need, and it tipped this choice.
-
-Without the second point the Renesas RA8M2 is a real rival: 600 MHz against 250 and 2 MB against 1.5. It still loses on flash room (1 MB) and on supply (22 chips due).
+**Nothing on the board forces it.** The W72 and the SE052F are NXP's and work with any main chip. What leads there is the certificate, the open documents, the ordinary board and the Rust drivers. The last is a saving in work, not a need.
 
 ## The chips compared
 
@@ -75,7 +101,8 @@ Prices are for 10 from Mouser, and stock was read there, on 1 January 2027 unles
 | Chip | Memory / flash inside | Speed | Package | Price | Stock | Verdict |
 | --- | --- | --- | --- | --- | --- | --- |
 | **STM32H5F5ZJT6** | 1.5 MB / 4 MB | 250 MHz | 144 legs | US$12.25 | 0, 267 due 8 March | **Front runner** |
-| Renesas RA8M2, R7KA8M2AFECHC#UA1 | 2 MB / 1 MB | 600 MHz | 176 legs and a pad | US$15.63 | 0, 22 due 19 March | **Second, if speed matters most.** Our program nearly fills its 1 MB, and I found no ready Rust drivers |
+| **Ambiq Apollo510, AP510NFA-CBR** | 3.75 MB / 4 MB | 250 MHz | 225 balls | US$14.76 | **3,848** | **Second, and the best that isn't ST's.** See [above](#with-balls-allowed) |
+| Renesas RA8M2, R7KA8M2AFECHC#UA1 | 2 MB / 1 MB | 600 MHz | 176 legs and a pad | US$15.63 | 0, 22 due 19 March | **Third, if speed matters most.** Our program nearly fills its 1 MB, and I found no ready Rust drivers |
 | STM32U5G7VJT6Q | 3 MB / 4 MB | 160 MHz | 100 legs | US$17.54 | 0, 1,080 due 18 March | Most memory with legs, but slower and dearer |
 | STM32U5A5RJT6Q | 2.5 MB / 4 MB | 160 MHz | 64 legs | US$15.45 | 1,247 on 31 December | **Buyable now.** This is family 5a, already drawn |
 | STM32N657I0H3Q | 4.2 MB / none | 800 MHz | 178 balls | US$20.30 | 0 at Mouser, 1,008 due 12 July. DigiKey 773 on 22 December | Balls, and its program starts from an outside chip |
@@ -114,6 +141,8 @@ Prices are for 10 from Mouser, and stock was read there, on 1 January 2027 unles
 
 **Not checked:** that every signal of the box fits this package's pins, heat (this version has no switching regulator), whether the board stays 90 x 50 mm, current use, and any real quote. Nothing was run. ST's errata list two USB faults with workarounds and one power fault that is fixed in chip revision Z.
 
+[jlcbga]: https://jlcpcb.com/help/article/bga-design-guidelines---pcb-layout-recommendations-for-bga-packages
+[psn3]: https://contentportal.ambiq.com/documents/20123/5519281/Ambiq-Security-Advisory-A-SOCAPG-PSNGA03EN-AP-AP2-AP3-AP4-AP5-Family.pdf
 [psa]: https://products.psacertified.org/products/stm32h5fxxx
 [ds]: https://www.st.com/resource/en/datasheet/stm32h5f5vj.pdf
 [page]: https://www.st.com/en/microcontrollers-microprocessors/stm32h5f5zj.html
