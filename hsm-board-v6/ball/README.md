@@ -1,14 +1,16 @@
 # HSM board family 6, ball version, rev A
 
-**Unbuilt, and not ready to order.** The circuit, layout and factory files are complete and pass KiCad's checks. Nobody has built this board, simulated it or written firmware for it.
+**Unbuilt, and not ready to order.** The circuit, layout and factory files are complete and pass KiCad's checks. Nobody has built this board or simulated its signals. Its firmware is written, on the [`firmware` branch](https://github.com/Ziggista/HSM-lol/blob/firmware/docs/STM32H7.md), and has run only on an emulated board.
 
 This is [family 6](../README.md) with the ball-grid version of the same main chip. The ball version is the only one with a 16-line memory port and a second fast port. Everything else on the board stays.
 
 "Rev A" here means the first ball version. The 100-leg board is also a rev A, so this one's files and back label say "6 ball".
 
-![Front of the board, without parts](renders/front.jpg)
+![The board with its parts and screen](renders/with-screen.jpg)
 
-[Back of the board](renders/back.jpg), [circuit](schematic.pdf). The pictures show the bare board.
+**[How the ball board runs](how-it-runs.md)** has more pictures, the data path map, the memory map, and how the program runs from power-on to a signature.
+
+[Bare front](renders/front.jpg), [bare back](renders/back.jpg), [circuit](schematic.pdf).
 
 ## Recommendation
 
@@ -153,11 +155,13 @@ The wires follow ST's routing advice ([AN5935](https://www.st.com/resource/en/ap
 | Memory wire lengths | Measured on the finished board, in the table above |
 | KiCad circuit check | 0 errors |
 | KiCad board check | 0 unconnected, 0 spacing errors, circuit and board match. 19 warnings, all about printed lines or outlines removed on purpose |
-| Real board, firmware, memory speed, heat, case fit | **Not checked** |
+| Firmware on an emulated board | [Runs](how-it-runs.md), from power-on to a signed root certificate |
+| Real board, memory speed, heat, case fit | **Not checked** |
 
 ## Files
 
 - [KiCad project](kicad/) and [circuit as PDF](schematic.pdf)
+- [Pictures](renders/) and [drawings](drawings/), which open and edit in draw.io. Their scripts are in [scripts/render/](scripts/render/)
 - [Factory files](fab/): `HSM6B-gerbers.zip`, a parts list for each factory, and JLCPCB's placement file
 - [Scripts](scripts/): `design6b.py` lists what changes from `../scripts/design6.py`. `run2.sh` draws and checks everything, and `run3.sh` makes the factory files, both in the KiCad 9 container. `mem6b-search.py` finds the balanced memory wiring and `mem6b-routes.json` holds the result. They expect these scripts and the 100-leg board's in `tools/`, KiCad's symbol libraries and `HSM6B.kicad_sym` in `lib/`, `HSM6B.kicad_pro.good` and the compiled `pathfind` beside them, and version 4's KiCad folder as `v4k/`
 - Key board: [rev C's](../../hsm-board-v5c/keys/), unchanged
