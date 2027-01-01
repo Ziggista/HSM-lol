@@ -34,7 +34,7 @@ It answers the open point in the [family 6 architecture](architecture.md#everyth
 | Secrets that the store's keys come from | Main chip's flash | Outside flash, encrypted under the **store key in the SE052F** |
 | Where PINs may come from (keys only, or the PC too) | Log in the main chip | An entry in the key store, so an old copy can't turn PINs over USB back on |
 | Lowest accepted firmware version | Main chip, hidden after start | The same, **and a second check in the SE052F** |
-| Pairing with the SE052F | Main chip | Main chip, sector 7 |
+| Pairing with the SE052F | Main chip | Main chip, sector 7, with [sealed copies outside](storage.md#pairing-with-the-se052f) |
 | OpenPGP's count of signatures, clock of the RSA key stock, repair counts | Main chip's log | Log in outside flash, with a keyed check. **An old copy can turn these back.** They protect nothing, and counting each signature in the SE052F would wear it |
 
 **There is only one count of tries.** The second count in flash goes, because it would sit in the outside flash and could only disagree. The number of tries on the screen is read from the SE052F.
@@ -116,6 +116,8 @@ The loader checks the firmware as today. Then the firmware:
 
 ## When something goes wrong
 
+**"The flash" here means all three outside memories together.** The [storage and recovery rules](storage.md) say how one good copy repairs the others. What follows applies only when none of the three has the newest state.
+
 | What happened | What the box does | Way back |
 | --- | --- | --- |
 | Power cut during a change | Has the old state or the new one, never a mix. If "done" was shown, the change is there | None needed |
@@ -123,7 +125,7 @@ The loader checks the firmware as today. Then the firmware:
 | SE052F silent at start | Opens nothing. Screen: `CHIP NO ANSWER`. Costs no try | Unplug, try again. If it stays silent the chip is dead: restore a backup on another box |
 | SE052F silent during a change | Answers an error, takes no further change, tries again | As above. After the error, look at the key list before repeating |
 | Old copy in the flash | Refuses | Put the right flash back, or `ACCEPT STORE`: SO-PIN, press, and the missing changes are gone |
-| Flash dead or empty | Refuses to act as a new box | `FORMAT STORE`, then restore the backup |
+| All three memories dead or empty | Refuses to act as a new box | `FORMAT STORE`, then restore the outside backup |
 | Slot doesn't fit the counter | Refuses | Should not happen. `FORMAT STORE`, then restore |
 | Another SE052F in its place | Refuses | Restore on a box that is set up afresh |
 | **Main chip dies** | | The SE052F is lost too. Only a working main chip can let go of it |

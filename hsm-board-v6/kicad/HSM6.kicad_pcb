@@ -15818,7 +15818,7 @@
 				)
 			)
 		)
-		(property "Value" "M95P08-IXMNT/E"
+		(property "Value" "M95P32-IXMNT/E"
 			(at 0 3.4 0)
 			(layer "F.Fab")
 			(hide yes)
@@ -15854,7 +15854,7 @@
 				)
 			)
 		)
-		(property "MPN" "M95P08-IXMNT/E"
+		(property "MPN" "M95P32-IXMNT/E"
 			(at 0 0 0)
 			(layer "F.SilkS")
 			(hide yes)
@@ -15866,7 +15866,7 @@
 				)
 			)
 		)
-		(property "LCSC" "C22396240"
+		(property "LCSC" "C5267629"
 			(at 0 0 0)
 			(layer "F.SilkS")
 			(hide yes)
@@ -31497,7 +31497,7 @@
 				)
 			)
 		)
-		(property "Value" "M95P08-IXMNT/E"
+		(property "Value" "M95P32-IXMNT/E"
 			(at 0 3.4 0)
 			(layer "F.Fab")
 			(hide yes)
@@ -31533,7 +31533,7 @@
 				)
 			)
 		)
-		(property "MPN" "M95P08-IXMNT/E"
+		(property "MPN" "M95P32-IXMNT/E"
 			(at 0 0 0)
 			(layer "F.SilkS")
 			(hide yes)
@@ -31545,7 +31545,7 @@
 				)
 			)
 		)
-		(property "LCSC" "C22396240"
+		(property "LCSC" "C5267629"
 			(at 0 0 0)
 			(layer "F.SilkS")
 			(hide yes)
