@@ -162,7 +162,8 @@ class Board(base.Device):
 
     def spoil(self, which, store=True, firmware=False):
         """Garbage over a memory."""
-        for at in range(0, SIZE, SECTOR):
-            mine = IMAGE_AT <= at < 2 * IMAGE_AT
-            if (firmware if mine else store):
-                self.put(which, at, bytes((at // SECTOR * 7 + i * 31) & 0xFF for i in range(256)) * 16)
+        self.freeze()
+        image, end = IMAGE_AT // SECTOR, SIZE // SECTOR
+        for first, last, wanted in ((0, image, store), (image, 2 * image, firmware), (2 * image, end, store)):
+            if wanted:
+                self.ask(b"G", struct.pack("<BHH", which, first, last - first))
