@@ -1,0 +1,101 @@
+# HSM board version 7: the front runner
+
+**A proposal on paper, 1 January 2027.** No circuit, board or firmware exists for it, and nothing was ordered.
+
+The goal, from Ziggista: the same box as [family 6](../hsm-board-v6/ball/README.md), but with its memory on the chip. The firmware doesn't have to stay based on pico-hsm.
+
+## The chip
+
+**ST's STM32H5F5ZJT6.** It has 1.5 MB of memory and 4 MB of flash inside, in a package with 144 legs.
+
+- **The whole program and all its data stay inside the chip.** Family 6 uses about 915 KB for its program and 456 KB of memory for data. So the outside memory chip and its 20 fast wires go away, and with them the chance to read the program there.
+- **It can be inspected and repaired at home,** because it has legs and not balls.
+- **It has a [PSA Level 3 certificate][psa]** of its own (19 May 2026). That is a security test of the chip, not a NIST certificate.
+- **The price is US$12.25 each for 10** at Mouser. Family 6's main chip and memory cost US$17.77 together.
+
+**The catch is stock.** Mouser had none on 1 January 2027. It expects 267 on 8 March and 360 on 9 August, and the factory needs 52 weeks. DigiKey had none of the 176-leg version, and JLCPCB none of either.
+
+## Against family 6
+
+| | Family 6, ball version | Version 7 |
+| --- | --- | --- |
+| Main chip | STM32H7S3L8H6H, 225 balls | STM32H5F5ZJT6, 144 legs |
+| Memory inside | 620 KB | **1,536 KB** |
+| Flash inside | 64 KB | **4 MB**, room for two copies of the firmware |
+| Outside working memory | 32 MB, readable with probes | **None** |
+| How the program runs | In 4 KB pieces, each checked and copied in | Straight from the inside flash |
+| Processor | Cortex-M7, run at 400 of its 600 MHz | Cortex-M33, 250 MHz. **Slower** |
+| Split between trusted and other code | None | TrustZone in the chip. Our firmware would still have to use it |
+| Check at power-on | ST's check needs flash on a fast port; not used | ST's check in ROM covers the inside flash. It is an extra layer under our ML-DSA-87 check |
+| USB | 480 Mbit/s | 480 Mbit/s |
+| Repair | Hot air and X-ray | Soldering iron |
+
+**What stays:** the W72 for post-quantum signing, the SE052F for PINs and the store key, both 4 MB backup chips with the lock on switch 8, the screen, the key board, `APPROVE`, the two-step wipe, both USB-C ports, the clock and the coin cell.
+
+**What could go too:** the 64 MB flash. With 4 MB inside, the chip and the two backups already make three copies. I would keep its place on the board and decide when drawing.
+
+## Price
+
+| A box, with GST, no case or keycaps | JLCPCB | PCBWay |
+| --- | --- | --- |
+| 5 boxes, version 7 | about A$169 | about A$198 |
+| 5 boxes, family 6 | A$174 | A$203 |
+| 10 boxes, version 7 | about A$132 | about A$165 |
+| 10 boxes, family 6 | A$142 | A$175 |
+
+These are sums, not quotes: family 6's estimate, with its main chip, memory and their extra parts (US$1.60) swapped for this chip at Mouser's price, and one spare. Allow 15 percent either way. **JLCPCB's own listing is US$25.99 a chip.** If it can't buy from Mouser for us, its 5-box price becomes about A$186.
+
+## The chips compared
+
+Prices are for 10 from Mouser, and stock was read there, on 1 January 2027 unless a row says otherwise.
+
+| Chip | Memory / flash inside | Speed | Package | Price | Stock | Verdict |
+| --- | --- | --- | --- | --- | --- | --- |
+| **STM32H5F5ZJT6** | 1.5 MB / 4 MB | 250 MHz | 144 legs | US$12.25 | 0, 267 due 8 March | **Front runner** |
+| Renesas RA8M2, R7KA8M2AFECHC#UA1 | 2 MB / 1 MB | 600 MHz | 176 legs and a pad | US$15.63 | 0, 22 due 19 March | **Second, if speed matters most.** Our program nearly fills its 1 MB, and I found no ready Rust drivers |
+| STM32U5G7VJT6Q | 3 MB / 4 MB | 160 MHz | 100 legs | US$17.54 | 0, 1,080 due 18 March | Most memory with legs, but slower and dearer |
+| STM32U5A5RJT6Q | 2.5 MB / 4 MB | 160 MHz | 64 legs | US$15.45 | 1,247 on 31 December | **Buyable now.** This is family 5a, already drawn |
+| STM32N657I0H3Q | 4.2 MB / none | 800 MHz | 178 balls | US$20.30 | 0 at Mouser, 1,008 due 12 July. DigiKey 773 on 22 December | Balls, and its program starts from an outside chip |
+| Infineon PSOC Edge E84 | 5 to 6 MB / 512 KB | 400 MHz | 220 balls | Not read | Not read | The program doesn't fit its inside flash |
+| NXP i.MX RT700 | 7.5 MB / none | 325 MHz | 256 to 361 balls | Not read | Not read | Wafer-level packages; the plain ball version is still being developed |
+| STM32V8 | 1.5 MB / 4 MB | 800 MHz | 68 legs or more | Not out | ST says about Q1 2027 | **Worth another look before ordering.** Much faster, same memory |
+
+**A trap with the RA8M2:** the ball version that is in stock (`R7KA8M2JFLCAB#UC0`) is chip version A. Renesas says [not to use its secure start-up][fsbl] on that version. The number has to end in 1.
+
+## Compromises
+
+1. **It is slower.** M-of-N signing was worked out at 7 seconds or more on family 6. By clock speed alone that becomes 11 seconds or more here, and likely longer, because the processor also does less per tick. Ordinary post-quantum signing in the W72 doesn't depend on it.
+2. **The W72 doesn't replace post-quantum code in the main chip.** Its keys can't be backed up, as far as NXP's documents show, and it can't do M-of-N. The link between it and the main chip isn't built yet. So the main chip keeps its own ML-DSA-87 for keys that need a backup, for M-of-N, and for checking firmware.
+3. **Memory is smaller than family 6's 32 MB, and can't grow.** Today's firmware uses less than a third of it.
+4. **One NIST paper is missing.** Family 6's chip has its own certificate for random numbers (E255). I found one for a smaller relative ([E283][e283], STM32H523/533) but none naming this chip. ST only says it meets the standard.
+5. **Key safety at rest still depends on closing the chip,** and a lab with the right tools may get past any chip of this class.
+6. **It is a new layout and a firmware port.** See below.
+
+## Firmware
+
+- **The chip layer is new, and the rest carries over.** The crypto, key store, backup, PIN and command code is our own Rust and doesn't depend on the chip.
+- **The Rust library we use (Embassy) supports this chip** on its [main branch][embassy], with the 480 Mbit/s USB port. I read its chip list and change notes, and ran nothing.
+- **Family 5a's port is the better starting point.** It has the same kind of processor and also runs from flash inside. The code that cuts the program into pieces can go.
+- **Leaving pico-hsm** means choosing which smart card commands PC software still gets. I would keep that outer interface, so that PKCS#11 tools work, and replace what is behind it over time.
+
+## Next steps
+
+1. **Try it on ST's test board first:** [STM32H5F5J-DK][dk], US$116.75, 15 in stock at Mouser. It has the same chip in a ball package, so the firmware can start before March.
+2. **Put 6 to 11 chips on back order** if you want boards in March. Nothing is reserved now.
+3. Draw the board once signing and USB work on the test board.
+4. Before drawing, look at the STM32V8 again.
+
+## Checked and not checked
+
+**Read on 1 January 2027:** Mouser and JLCPCB live in a browser. ST's [data sheet][ds], [product page][page] and [errata][es], the PSA certificate, and Renesas', NXP's and Infineon's pages, mostly as stored copies.
+
+**Not checked:** that every signal of the box fits this package's pins, heat (this version has no switching regulator), whether the board stays 90 x 50 mm, current use, and any real quote. Nothing was run. ST's errata list two USB faults with workarounds and one power fault that is fixed in chip revision Z.
+
+[psa]: https://products.psacertified.org/products/stm32h5fxxx
+[ds]: https://www.st.com/resource/en/datasheet/stm32h5f5vj.pdf
+[page]: https://www.st.com/en/microcontrollers-microprocessors/stm32h5f5zj.html
+[es]: https://www.st.com/resource/en/errata_sheet/es0639-stm32h5exxx5fxxx-device-errata-stmicroelectronics.pdf
+[e283]: https://csrc.nist.gov/CSRC/media/projects/cryptographic-module-validation-program/documents/entropy/E283_PublicUse.pdf
+[embassy]: https://github.com/embassy-rs/embassy/blob/main/embassy-stm32/CHANGELOG.md
+[dk]: https://www.st.com/resource/en/data_brief/stm32h5f5j-dk.pdf
+[fsbl]: https://www.renesas.cn/zh/document/tcu/notes-running-fsbl?r=25575951
