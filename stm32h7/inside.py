@@ -82,6 +82,10 @@ URGENT = re.compile(r"on_interrupt|time_driver|TIM2|OTG_HS|LPUART1|USART1|21emba
 # the code that wants the bytes would keep replacing each other.
 BUSES = re.compile(r"6hsm_h75board.*(3Bus|SpiPort|10read_image)|13embassy_stm32(3i2c|3spi|4gpio)|5hw_h7(4xspi|5flash|4saes)|"
                    r"12embassy_time|11secure_chip5se05x2t1|7storage6mirror")
+# And each letter on the screen, and the look at the keys while it waits for
+# one; the constants are the font.
+SCREEN = re.compile(r"4port6screen|17embedded_graphics|12CharSearcher|3str4iterNtB2_5Chars|15encode_utf8_raw|rectangle6points|"
+                    r"5panel5Panel(4keys|5armed)|4port5panel(4keys|5armed)|7pin_pad4Desk(4keys|5pause)")
 # Tiny ones that everything calls, whatever piece they would be in.
 HELPERS = re.compile(r"SliceIndex|6subtle|8split_at|13crypto_bigint10primitives|UintRef|7ctutils6choice")
 # The drivers read these for every byte on a bus.  The emulated board has none.
@@ -440,7 +444,7 @@ class Cut:
                 core.add(a)
                 todo += self.callees(a)
         self.must = set(core)
-        wanted = [a for a in self.code if any(URGENT.search(n) or BUSES.search(n) for n in a.names)] if self.c is Chip else []
+        wanted = [a for a in self.code if any(x.search(n) for n in a.names for x in (URGENT, BUSES, SCREEN))] if self.c is Chip else []
         known = collections.defaultdict(list)
         for a in self.code:
             known[tag(a.name())].append(a)
@@ -462,6 +466,11 @@ class Cut:
         # And the tables by which the rest finds them.
         drivers |= {a for a in self.p.atoms if a.kind == "const" and a.size <= 64 and self.c is Chip
                     and any(t.kind == "code" and DRIVERS.search(t.name()) for t in self.callees(a))}
+        todo = [a for a in self.code if SCREEN.search(a.name())] if self.c is Chip else []
+        while todo:
+            new = {t for t in self.callees(todo.pop()) if t.kind == "const" and t.size <= 4096} - drivers
+            drivers |= new
+            todo += new
         for a in self.p.atoms:
             if a.kind == "const" and not RAW.search(a.name()) and (a in pinned or a in drivers or const_tag(a) in self.read_often):
                 self.core_constants.append(a)
@@ -646,27 +655,61 @@ class Cut:
         self.spare = [(b - a) for a, b in left]
         return [(at, n & ~3) for at, n in self.c.ROOM]
 
+    def neighbours(self):
+        """For each piece: others that probably run by turns with it."""
+        near = [collections.Counter() for _ in self.pieces]
+        reach = {}
+
+        def goes_to(a):
+            """The pieces that `a` calls, also by way of a table."""
+            if a not in reach:
+                reach[a] = set()
+                for t in self.callees(a):
+                    if t.kind == "code" and t.piece != -1:
+                        reach[a].add(t.piece)
+                    elif t.kind == "const" and t.size <= 64 or t.kind == "code" and t in self.open:
+                        reach[a] |= goes_to(t)
+            return reach[a]
+
+        for a in self.code:
+            to = goes_to(a)
+            for p in to:
+                if a.piece != -1 and p != a.piece:
+                    near[a.piece][p] += 4
+                    near[p][a.piece] += 4
+                if len(to) <= 12:
+                    for q in to:
+                        if p != q:
+                            near[p][q] += 1
+        return near
+
     def place_pieces(self):
         units = self.work_len // UNIT
         need = [-(-sum(a.size + 3 & ~3 for a in x) // UNIT) for x in self.pieces]
         assert max(need) <= units, "one function is larger than the work area"
-        # How much each unit is wanted already.
-        use = [0] * units
-        self.at = []
-        for n, hint in zip(need, self.hint):
-            if hint is None:
-                continue
-            at = min(hint, units - n)
-            for u in range(at, at + n):
+        # Those with a hint have one from a recording.  The others stay off
+        # the pieces that they call, that call them, or that a function calls
+        # as well as them, as far as there is room.
+        near = self.neighbours()
+        use, first = [0] * units, [None] * len(need)
+
+        def put(i, at):
+            first[i] = at
+            for u in range(at, at + need[i]):
                 use[u] += 1
-        for n, hint in zip(need, self.hint):
+
+        for i, hint in enumerate(self.hint):
             if hint is not None:
-                at = min(hint, units - n)
-            else:
-                at = min(range(units - n + 1), key=lambda u: (max(use[u:u + n]), sum(use[u:u + n])))
-                for u in range(at, at + n):
-                    use[u] += 1
-            self.at.append(self.work + at * UNIT)
+                put(i, min(hint, units - need[i]))
+        for i in sorted((i for i in range(len(need)) if first[i] is None), key=lambda i: -sum(near[i].values())):
+            bad = [0] * units
+            for j, weight in near[i].items():
+                if first[j] is not None:
+                    for u in range(first[j], first[j] + need[j]):
+                        bad[u] += weight
+            n = need[i]
+            put(i, min(range(units - n + 1), key=lambda u: (sum(bad[u:u + n]), max(use[u:u + n]), sum(use[u:u + n]))))
+        self.at = [self.work + at * UNIT for at in first]
         for x, at in zip(self.pieces, self.at):
             for a in x:
                 a.to = at

@@ -70,7 +70,7 @@ The firmware is about 900 KB and the chip has 620 KB inside, most of it taken by
 
 | Memory inside | What for |
 | --- | --- |
-| 192 KB code memory (ITCM): the chip's most | About 105 KB core, 80 KB where pieces take turns, 8 KB checked constants. Read-only except while a piece comes in. The only memory that code can run from |
+| 192 KB code memory (ITCM): the chip's most | About 110 KB core, 75 KB where pieces take turns, 8 KB checked constants. Read-only except while a piece comes in. The only memory that code can run from |
 | 328 KB main memory | 128 KB stack, and variables |
 | 64 KB and 32 KB small memories | Variables |
 
