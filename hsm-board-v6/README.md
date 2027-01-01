@@ -131,6 +131,7 @@ In the factory's preview, before paying:
 | --- | --- |
 | KiCad circuit check | 0 errors |
 | KiCad board check | 0 unconnected, 0 spacing errors, circuit and board match. 16 warnings, the same kinds as rev C: 4 printed lines that touch the board's edge, and outlines I removed on purpose from four pin rows and the eight link places under the DIP switch |
+| [JLCPCB's published limits](https://jlcpcb.com/capabilities/pcb-capabilities), 2 January 2027 | Holes, tracks, gaps, rings, slots and copper to the edge all pass, on this board and on the key board. Before that, [a script](scripts/factory_fixes6.py) moved the ground holes under `U7` and `U6` out of the solder paste, and took copper from 0.15 to 0.2 mm away from unplated holes. Run it again if the board is ever rebuilt from the other scripts. Small printed labels are under JLCPCB's 1 mm height and may be hard to read |
 | After the change of backup chips, 1 January 2027 | Both KiCad checks give the same result. The factory files for the bare board, exported again, match the ones here apart from their dates |
 | Pin functions | All match ST's pin data |
 | Keypad, in a model with rev C's key board | All 20 keys and the wipe switch read as their own place. All 210 pairs read correctly |

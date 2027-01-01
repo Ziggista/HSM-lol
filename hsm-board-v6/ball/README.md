@@ -155,6 +155,7 @@ The wires follow ST's routing advice ([AN5935](https://www.st.com/resource/en/ap
 | Memory wire lengths | Measured on the finished board, in the table above |
 | KiCad circuit check | 0 errors |
 | KiCad board check | 0 unconnected, 0 spacing errors, circuit and board match. 19 warnings, all about printed lines or outlines removed on purpose |
+| [JLCPCB's published limits](https://jlcpcb.com/capabilities/pcb-capabilities), 2 January 2027 | Holes, tracks, gaps, rings, slots and copper to the edge all pass. Before that, [a script](../scripts/factory_fixes6.py) moved the ground holes under `U7` and `U6` out of the solder paste, and moved four other holes slightly. Run it again if the board is ever rebuilt from the other scripts. Small printed labels are under JLCPCB's 1 mm height and may be hard to read |
 | Firmware on an emulated board | [Runs](how-it-runs.md), from power-on to a signed root certificate |
 | Real board, memory speed, heat, case fit | **Not checked** |
 

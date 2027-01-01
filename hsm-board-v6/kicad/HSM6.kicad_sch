@@ -25336,7 +25336,7 @@
 				)
 			)
 		)
-		(property "Footprint" "Package_SON:WSON-8-1EP_8x6mm_P1.27mm_EP3.4x4.3mm"
+		(property "Footprint" "hsm:WSON-8-1EP_8x6mm_P1.27mm_EP3.4x4.3mm"
 			(at 177.80 261.62 0)
 			(effects
 				(font
