@@ -76,7 +76,7 @@ cache.
 | `0x48` | GENERATE SYMMETRIC KEY | Generate AES-128/192/256 key on-device | Implemented |
 | `0x50` | INITIALIZE | Initialize / re-initialize device | Implemented |
 | `0x52` | KEY DOMAIN | DKEK share import and status (CardContact); pico2hsm domain management | Partially implemented |
-| `0x54` | EXTRAS | KDF / MAC primitives, device key, DKEK exchange, domains, store recovery (STORE STATUS / OPEN DEGRADED / ACCEPT STORE / FORMAT STORE), RSA key pool (§3.29) | Implemented |
+| `0x54` | EXTRAS | KDF / MAC primitives, device key, DKEK exchange, domains, store recovery (STORE STATUS / OPEN DEGRADED / ACCEPT STORE / FORMAT STORE), RSA key pool, M-of-N keys (§3.29) | Implemented |
 | `0x58` | LIST KEYS | List key slots (IMPORT KEY uses `0x74`; see §3.25) | Implemented |
 | `0x5C` | PIN PAD | Run a command with its PINs typed on the box ("Large" only, §3.28a) | Implemented |
 | `0x60` | BIP/SLIP HD DERIVE | BIP32 / SLIP-0010 hierarchical key derivation | Implemented |
@@ -1287,6 +1287,7 @@ RESPONSE (`61xx`); no response exceeds 4084 bytes.
 | `0x51` | RSA_POOL_CONFIG | SO-PIN | 8 bytes, see "RSA key pool" | the new status |
 | `0x6C` | SERIAL NUMBER | none | — | version `01`, then the USB serial number as text: the chip's own number, 16 hex digits (`0001` if it can't be read). For systems such as Windows whose reader names don't show it |
 | `0x6B` | MODULES | none | — | version `01`, then a code and flags for each module ([MODULES.md](MODULES.md)) |
+| `0x70`–`0x76` | M-OF-N KEYS | user PIN | see "M-of-N keys" | only with the module `threshold` (ball board) |
 | `0x4E` | FORMAT_STORE | SO-PIN (see below) | `FORMAT-STORE-V2` | — |
 | `0x4F` | OPEN_DEGRADED | SO-PIN | `OPEN-DEGRADED` | — |
 | `0x52` | STORE_STATUS | none | — | 26 bytes, see "Storage V2 store commands" |
@@ -1557,6 +1558,32 @@ the key index was full (a store written by firmware with a larger index).
 Non-zero means keys exist that this firmware cannot reach; they stay on
 flash, and boot also logs the count (CDC and RTT).  INITIALIZE, which wipes
 them, resets it to 0.  Firmware up to 2.1.0 omits the tag.
+
+#### M-of-N keys
+
+Only with the module `threshold`, which only the ball board (`stm32h7s3`) can have. What it does and its limits: [threshold/README.md](../threshold/README.md). The user PIN must have been given.
+
+| Command | Data | Answer |
+|---|---|---|
+| `80 54 70 <slot>` | — | starts making a key into an empty slot, 0 to 7 |
+| `80 54 71 <slot>` | — | starts a signature with the key in the slot |
+| `80 54 72 00` | the next piece for the session, up to 3,840 bytes, or none | status (`00` ready for more, `01` more to fetch, `02` done), then bytes |
+| `80 54 73 <slot>` | — | boxes needed, boxes in all, this box's number, whether the key is in use, and its name (64 bytes); `6A82` if the slot is empty |
+| `80 54 74 <slot>` | — | deletes this box's part of the key, after a press of APPROVE |
+| `80 54 75 <slot>` | — | starts to help a new box in the place of a lost one, with the key in the slot |
+| `80 54 76 <slot>` | — | starts to take the place of a lost box, into an empty slot; refused (`66F4`) if another slot has a part of the same key |
+
+One session runs at a time, in RAM only. A lost PIN, a new session or a restart ends it, and so does any of these:
+
+| SW | Meaning |
+|---|---|
+| `6600` | Nobody pressed APPROVE |
+| `66F1` | Chance, or a wrong value from another box: start again. Happens about once in 40 signatures at 3 of 5 |
+| `66F2` | The computer sent something that no honest one sends |
+| `66F3` | A wrong value from one box, or from the computer in its name |
+| `66F4` | No session, or the piece belongs to another session, key or step |
+| `66F5` | The piece can't be read |
+| `66F6` | The new key is one of the about 1 in 100 that can't be used: start again |
 
 ---
 

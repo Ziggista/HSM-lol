@@ -344,10 +344,13 @@ pub struct Vault {
 const DEVICE_KEY_REF: u8 = 0xFE;
 const DKEK_REF: u8 = 0xFD;
 
-/// SC-HSM's private keys, its device key and the DKEK.  Files, certificates
-/// and records are not: they have to be readable without a PIN.
+/// SC-HSM's private keys, its device key, the DKEK and the parts of M-of-N
+/// keys.  Files, certificates and other records are not: they have to be readable without a PIN.
 fn is_guarded(id: u32) -> bool {
     let (rest, r) = (id & 0x00FF_FF00, id as u8);
+    if id & !0xFF == crate::domain::records::threshold_share(0).0 {
+        return true;
+    }
     rest == 0 && (r < RESERVED_KEY_REF_MIN || r == DEVICE_KEY_REF || r == DKEK_REF)
 }
 

@@ -42,7 +42,7 @@ pub fn require() -> Result<(), u16> {
 }
 
 /// [`require`] with a text of its own on the screen.
-#[cfg(port)]
+#[cfg(any(port, test))]
 pub fn require_saying(text: &crate::port::screen::Lines) -> Result<(), u16> {
     #[cfg(feature = "approve-button")]
     if !pressed(Some(text)) {

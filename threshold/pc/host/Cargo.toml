@@ -1,0 +1,18 @@
+[package]
+name = "threshold-host"
+version.workspace = true
+edition.workspace = true
+license = "MIT"
+publish.workspace = true
+description = "The PC's side of a threshold ML-DSA-87 key that several boxes hold"
+
+[dependencies]
+getrandom = "0.3"
+gauss.workspace = true
+mldsa.workspace = true
+num-bigint.workspace = true
+pico2hsm-threshold = { path = "../.." }
+rime = { path = "../vendor/rime" }
+
+[lints]
+workspace = true

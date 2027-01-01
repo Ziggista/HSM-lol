@@ -8,6 +8,7 @@
 use heapless::Vec;
 use pico2hsm_core::key::{AppletId, KeyId};
 
+use crate::domain::records::{threshold_share, THRESHOLD_SLOTS};
 use crate::protocol::sc_hsm::ScHsmState;
 use crate::security::key_management::AlgorithmId;
 use crate::storage::KeyStore;
@@ -41,6 +42,7 @@ pub const MODULES: &[Module] = modules! {
     0x03 "applet-piv"
     0x04 "applet-openpgp"
     0x05 "applet-openpgp-curve25519"
+    0x06 "threshold"
     0x10 "approved-mode"
     0x11 "deprecated-algorithms"
 };
@@ -75,6 +77,8 @@ fn has_data(feature: &str, state: &ScHsmState, store: &mut dyn KeyStore) -> bool
             KeyType::RsaPrivate3072,
             KeyType::RsaPrivate4096,
         ]),
+        "threshold" => (0..THRESHOLD_SLOTS)
+            .any(|slot| matches!(store.fetch_key(threshold_share(slot)), Ok(Some(_)))),
         "applet-piv" => store.holds_any(AppletId::Piv),
         "applet-openpgp" => store.holds_any(AppletId::OpenPgp),
         // Only OpenPGP has these.
