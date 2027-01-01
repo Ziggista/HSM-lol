@@ -197,6 +197,28 @@ def test_wipe_at_the_panel(new, three):
     up(b)
 
 
+def test_wipe_with_the_backups_locked(new, three):
+    b = up(new(three))
+    b.switch[8] = True
+    reads(b, "Backups locked")
+    store = [bytes(m.mem) for m in (b.a, b.bb)]
+    b.switch[5] = True
+    reads(b, "Hold APPROVE to")
+    b.run(lambda: b.drive("A", 12) == 1)
+    b.ok = True
+    b.run(lambda: b.restarts)
+    b.ok = False
+    b.quick = address("board::Memory as", "SpiPort", "transfer")
+    b.restart()
+    b.run(lambda: "KEYS DESTROYED" in b.screen.text(), limit_s=600, real_s=600)
+    assert b.screen.text()[1:] == ["A B", "Switch 8 off", "to erase copies"] and b.light() == "red"
+    assert stores(b) == [False, True, True]
+    assert [bytes(m.mem) for m in (b.a, b.bb)] == store, "a locked chip never changes"
+    b.switch[8] = False
+    b.run(lambda: "ALL KEYS WIPED" in b.screen.text(), limit_s=600, real_s=600)
+    assert stores(b) == [False] * 3
+
+
 def test_secure_chip_does_not_answer(new, three):
     b = up(new(three))
     b.units[0x40005800].chips.clear()

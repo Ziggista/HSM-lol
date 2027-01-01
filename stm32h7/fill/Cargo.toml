@@ -1,0 +1,12 @@
+[package]
+name = "fill-h7"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+hw-h7 = { path = "../hw" }
+pico2hsm-u5boot = { path = "../../u5boot" }
+cortex-m = { version = "0.7", features = ["critical-section-single-core", "inline-asm"] }
+# ST's loader jumps here with a stack and a vector table of its own.
+cortex-m-rt = { version = "0.7", features = ["set-sp", "set-vtor"] }
