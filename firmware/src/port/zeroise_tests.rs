@@ -121,7 +121,7 @@ fn every_text_fits() {
         [NoAnswer, Failed],
         [Yes, Locked],
     ] {
-        for i in 0..16 {
+        for i in 0..32 {
             let bit = |n: u8| i >> n & 1 == 1;
             let r = Report {
                 internal: bit(0),
@@ -129,6 +129,7 @@ fn every_text_fits() {
                 secure_chip: bit(1),
                 secure_chip_used: bit(2),
                 bulk: Some(bit(3)),
+                unreadable: bit(4),
             };
             for w72 in [false, true] {
                 let t = r.text(w72);
@@ -136,6 +137,8 @@ fn every_text_fits() {
                 assert!(!t[2].is_empty() && !t[3].is_empty());
                 assert!(r.complete() || !t[1].is_empty());
                 assert!(r.complete() || t[2].contains("Switch 8") == backups.contains(&Locked));
+                assert!(t[0] != "KEYS DESTROYED" || r.secure_chip && r.unreadable);
+                assert!(!r.waits_for_lock() || t[0] == "KEYS DESTROYED");
             }
         }
     }
@@ -347,6 +350,63 @@ fn a_copy_left_behind_is_never_called_done() {
     assert_eq!((r.backups[0], r.complete()), (Wiped::NoAnswer, false));
     let mut d = Box_::new();
     assert!(!d.wipe(false).complete());
+}
+
+/// Family 6: a locked backup holds the wipe up only until the lock goes off,
+/// and only if its keys are known to be gone.
+#[test]
+fn locked_copies_wait_only_if_nobody_can_read_them() {
+    use Wiped::*;
+    let good = Report {
+        internal: true,
+        backups: [Locked, Yes],
+        secure_chip: true,
+        secure_chip_used: true,
+        bulk: None,
+        unreadable: true,
+    };
+    assert!(good.waits_for_lock() && !good.complete());
+    assert_eq!(good.text(false)[0], "KEYS DESTROYED");
+    for r in [
+        Report {
+            internal: false,
+            ..good
+        },
+        Report {
+            backups: [Locked, NoAnswer],
+            ..good
+        },
+        Report {
+            backups: [Failed, Yes],
+            ..good
+        },
+        Report {
+            backups: [Yes, Yes],
+            ..good
+        },
+        Report {
+            secure_chip: false,
+            ..good
+        },
+        Report {
+            unreadable: false,
+            ..good
+        },
+    ] {
+        assert!(!r.waits_for_lock(), "{r:?}");
+    }
+    for r in [
+        Report {
+            secure_chip: false,
+            ..good
+        },
+        Report {
+            unreadable: false,
+            ..good
+        },
+    ] {
+        assert_eq!(r.text(false)[0], "WIPE NOT DONE");
+    }
 }
 
 #[test]
