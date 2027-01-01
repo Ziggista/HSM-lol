@@ -19,6 +19,7 @@ What you do, what each part of the box does, and where each certificate goes. As
 | [11. ML-KEM](#11-what-ml-kem-is-for) | What an ML-KEM key is for |
 | [12. Sub CA ceremony](#12-sub-ca-ceremony) | Who does what, with a witness. [Play it](#play-the-ceremony) |
 | [13. Split issuing](#13-split-issuing) | One small CA for each job |
+| [14. M-of-N issuing](#14-m-of-n-issuing) | Two of three people approve each certificate. **Planned, not built** |
 
 **Colours:** blue is something a person does, red is where a secret is used, green is the secure chip or a step that checks you in, orange erases keys or lowers protection, yellow is a file.
 
@@ -243,4 +244,16 @@ mldsa-ca.py intermediate --key 1 --ca root.pem --csr people.csr  --purpose clien
 
 - **Who enforces the limit?** `mldsa-ca.py` refuses a wrong purpose, and programs that check certificates should reject one. **The box itself doesn't look.** Other software with the PIN and a press could still get it signed.
 - **Each CA has its own box, PINs, shares and revocation list.** One box can hold several CA keys, but then one theft loses them all.
-- **Needing two people for each signature** is something else. It is called threshold signing, and it [isn't built yet](../product/large-spec.md#threshold-signing-later). Today, the closest is one person knowing the PIN and another keeping the box.
+- **Needing several people for each signature** is M-of-N, [drawing 14](#14-m-of-n-issuing).
+
+## 14. M-of-N issuing
+
+**Planned. No box can do this yet.** Today it exists only as a [PC prototype](https://github.com/ziggista/hsm-lol/blob/claude/project-thread-up144y/threshold-mldsa/README.md), for throwaway keys. Until it's built, the closest is one person knowing the PIN and another keeping the box.
+
+![M-of-N issuing: two of three holders approve each certificate](14-m-of-n-issuing.drawio.svg)
+
+- **Not the same as backup shares.** In [drawing 9](#9-backup-and-restore), 2 of 3 people can restore a key, and the restored box then signs alone. Here 2 of 3 are needed for every signature, and the key is never whole.
+- **2 of 3 is an example.** The prototype takes any number up to 5 holders, such as 3 of 5. Whether that fits a box is [a separate question](../product/large-spec.md#threshold-signing-later).
+- **Start with a new key.** An existing CA key can't be split. Shares can't be renewed either, so after a theft, make a new key and CA.
+- **Certificates use ML-DSA-65** in the prototype, not ML-DSA-87.
+- **Not ready for real keys.** The method isn't peer reviewed, and [pending patents](https://github.com/ziggista/hsm-lol/blob/claude/project-thread-up144y/threshold-mldsa/README.md#licences-and-patents) may cover it.
