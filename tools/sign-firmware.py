@@ -5,7 +5,7 @@
     sign-firmware.py ELF --check
     sign-firmware.py ELF --flat OUT.bin      (only write the flash image)
 
-Add --board stm32u5 for that board; stm32u5/image.py does it for you.
+Add --board stm32u5 or stm32h7 for those boards; image.py does it for you.
 
 Run it after `cargo build` and before `picotool seal`, which signs the whole
 image for secure boot.  At every start the firmware checks this signature
@@ -31,6 +31,8 @@ import sys
 FLASH, BOOT_BLOCK = 0x10000000, 256
 # STM32U5A5: where the installed image starts, and its header's size (u5boot).
 FLASH_U5, FIRST_U5 = 0x0C014000, 1024
+# STM32H7S3: where the loader copies the image to; and on the emulated board.
+FLASH_H7, FLASH_EMU_H7 = 0x90000000, 0x60000000
 FIRST = 0
 MAGIC, CONTEXT = b"pico2hsm-imgsig2", b"pico2hsm firmware"
 PK, SIG = 2592, 4627
@@ -106,10 +108,12 @@ def main():
     p.add_argument("--signature-from", metavar="ELF", help="use the signature of this release")
     p.add_argument("--check", action="store_true", help="only check the signature that is there")
     p.add_argument("--flat", metavar="OUT", help="only write the flash image as a flat file")
-    p.add_argument("--board", choices=["rp2350", "stm32u5"], default="rp2350")
+    p.add_argument("--board", choices=["rp2350", "stm32u5", "stm32h7", "emu-h7"], default="rp2350")
     a = p.parse_args()
     if a.board == "stm32u5":
         FLASH, FIRST = FLASH_U5, FIRST_U5
+    elif a.board != "rp2350":
+        FLASH, FIRST = {"stm32h7": FLASH_H7, "emu-h7": FLASH_EMU_H7}[a.board], FIRST_U5
     elf = bytearray(open(a.elf, "rb").read())
     if a.flat:
         open(a.flat, "wb").write(flatten(elf))
