@@ -21,6 +21,7 @@
   mldsa-ca.py backup  --key 1 --out key1.wrapped
   mldsa-ca.py import  --key 1 key1.wrapped
   mldsa-ca.py verify  share1.bin share3.bin --backup key1.wrapped
+  mldsa-ca.py text    alice.pub                          (to paste into the box's SERIAL port)
   mldsa-ca.py health  --check
   mldsa-ca.py set-up                                     (a new box, or one to be wiped: its PINs)
   mldsa-ca.py new-user-pin                               (after the SO-PIN: a blocked or forgotten one)
@@ -59,6 +60,10 @@ their share for that key with `reseal`.  What this rests on is that every key
 is the right person's, or the right board's: compare its fingerprint by phone
 or in person, not through the computer or mail that carried the file.
 
+The box's two-letter commands (docs/SERIAL_CLI.md) show the same keys, shares
+and backups as text.  Every command here takes such text, saved from the
+terminal, in place of its file, and `text` makes it from a file.
+
 `split --shares 3` without holders, `restore FILE...` and `verify` use shares
 in clear, for tests: whoever has T of the files can open every backup.  The
 approved-only firmware refuses to give out or take such shares.
@@ -76,6 +81,7 @@ decapsulation, backup and split.
 Needs `cryptography` 47 or later (ML-DSA) and `pyscard`.
 """
 import argparse
+import base64
 import datetime as dt
 import getpass
 import hashlib
@@ -446,6 +452,41 @@ VERSIONS = {v.number: v for v in (
     Version(2, ec.SECP384R1(), 48, ALGORITHMS["ml-kem-1024"], hashes.SHA384, b"pico2hsm share 2"))}
 KEM_SEED = 64
 KEY_FILE = b"P2HK\x01"
+# What these files are called where they are text: on the box's SERIAL port
+# (docs/SERIAL_CLI.md).
+BLOCKS = re.compile(rb"-----BEGIN (HSM SHARE KEY|HSM SHARE|HSM KEY BACKUP)-----(.*?)-----END \1-----", re.S)
+
+
+def read_file(path):
+    """A file, or the one block of ours in it if it is a terminal's text."""
+    data = pathlib.Path(path).read_bytes()
+    found = BLOCKS.findall(data)
+    if len(found) > 1:
+        raise SystemExit(f"{path}: more than one block in it. Keep only the one you mean")
+    if not found:
+        return data
+    try:
+        return base64.b64decode(b"".join(found[0][1].split()), validate=True)
+    except ValueError:
+        raise SystemExit(f"{path}: the block in it is damaged") from None
+
+
+def as_text(data):
+    """A key for shares, an encrypted share or a backup, to paste into the
+    box's serial port."""
+    if len(data) in [v.public for v in VERSIONS.values()]:
+        read_public(data)
+        label = "HSM SHARE KEY"
+    elif data[:4] == b"P2KE":
+        label = "HSM SHARE"
+    elif data[:4] in (b"P2KS", KEY_FILE[:4]):
+        raise SystemExit("this is a secret. It never goes over that port")
+    elif len(data) >= 58 and data[8] in [a.id for a in ALGORITHMS.values()]:
+        label = "HSM KEY BACKUP"
+    else:
+        raise SystemExit("neither a key for shares, an encrypted share, nor a backup of an ML-DSA or ML-KEM key")
+    b = base64.b64encode(data).decode()
+    return "\n".join([f"-----BEGIN {label}-----", *(b[i:i + 64] for i in range(0, len(b), 64)), f"-----END {label}-----"])
 ROUNDS = 600_000
 
 
@@ -1039,6 +1080,7 @@ def main():
     cmd("update-mode", key=False)
     cmd("boot-keys", key=False)
     cmd("retire-boot-key", ("slot", {"type": int, "choices": (0, 1)}), key=False)
+    cmd("text", ("file", {"help": "share key, encrypted share or backup"}), key=False, board=False)
     p = sub.add_parser("health", help="state of the three key store copies")
     p.add_argument("--check", action="store_true", help="check and repair every copy first (user PIN)")
     which(p, default=argparse.SUPPRESS)
@@ -1054,7 +1096,10 @@ def main():
         return
 
     pem = serialization.Encoding.PEM
-    read = lambda path: open(path, "rb").read()
+    read = read_file
+    if a.cmd == "text":
+        print(as_text(read(a.file)))
+        return
     if a.cmd == "verify":
         dkek = combine([read(f) for f in a.files])
         print(f"these {len(a.files)} shares belong together and give their key")
@@ -1250,7 +1295,7 @@ def main():
             raise SystemExit(f"{e}\n(a key made with --in-chip has no backup, and others need "
                              "`split` or `restore` first)") from None
     elif a.cmd == "import":
-        hsm.command(0x80, 0x74, a.key, 0x93, open(a.file, "rb").read())
+        hsm.command(0x80, 0x74, a.key, 0x93, read(a.file))
         print("imported")
     elif a.cmd == "split":
         paths = ([f"{a.out_prefix}-{pathlib.Path(f).stem}.sealed" for f in a.holder]

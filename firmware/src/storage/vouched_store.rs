@@ -505,6 +505,6 @@ impl PoolBackend for VouchedStore {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "secure-chip"))]
 #[path = "vouched_store_tests.rs"]
 mod tests;

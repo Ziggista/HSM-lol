@@ -268,6 +268,17 @@ fn simple(kind: u8, data: &[u8]) {
                 .copy_from_slice(&data[5..]);
             HOST.frame(b'M', &[]);
         }
+        // Garbage over one sector after another: memory, first, number.
+        b'G' => {
+            let word = |i: usize| u16::from_le_bytes([data[i], data[i + 1]]) as usize;
+            for sector in word(1)..word(1) + word(3) {
+                let at = MEMORIES[usize::from(data[0])] + sector * 4096;
+                for (i, b) in emu_hw_h7::bytes(at, 4096).iter_mut().enumerate() {
+                    *b = (sector * 7 + (i & 0xFF) * 31) as u8;
+                }
+            }
+            HOST.frame(b'G', &[]);
+        }
         // Time runs this much faster.
         b'H' => {
             hold().haste = data[0].into();

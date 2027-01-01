@@ -37,6 +37,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   USB, and PINs from the computer are refused unless the SO-PIN allows them.
   OpenSC sees a reader with a PIN pad. Never run on a real board.
 - `mldsa-ca.py set-up`, `new-user-pin`, `change-pin` and `pins-from`.
+- **Two-letter commands on a serial port** (feature `serial-cli`,
+  `docs/SERIAL_CLI.md`): a whole certificate authority from a terminal, with
+  sub CAs, revocation lists, backups, a log and storage repair. PINs, paper
+  shares and approvals stay on the box's own keys and screen. It runs on the
+  emulated board; no real board has its port connected yet.
+- `mldsa-ca.py text`, and every command of the tool takes the serial port's
+  text blocks in place of files.
 - **Debug lights on "Large"** say what is wrong. Two of them show a 2-bit checksum
   of the **build marker**: four bytes in the signed image header, from a private
   file (`HSM_MARKER_FILE`, `docs/STM32U5.md`). An STM32U5 loader built before this
@@ -74,6 +81,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A backup chip that was away when an STM32U5 board started is used again after
+  a check of every copy. Before, it stayed out until the next restart.
 - `mldsa-ca.py` took the first smart-card reader it found, so with several
   boards plugged in, or another card in front, a key, a signature or a setting
   could land on the wrong one. It now takes only a board, and with more than one
