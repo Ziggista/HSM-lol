@@ -38,6 +38,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 HEADER, VECTORS, PAGE = 256, 1024, 8192
 SLOT, FIRST_PAGE, LOADER = 103 * PAGE, 10, 8 * PAGE
 MAGIC, FORMAT, CHIP = b"HSMU5IMG", 3, 0x481
+# For tools/sign-firmware.py.
+BOARD, FLASH = "stm32u5", 0x0C014000
 CONTEXT, PK, SIG = b"pico2hsm STM32U5 image", 2592, 4627
 END_PART = (PK + SIG + 15) // 16 * 16
 PIECE = 1024
@@ -159,10 +161,10 @@ def make(a):
     with tempfile.TemporaryDirectory() as t:
         elf = os.path.join(t, "elf")
         shutil.copy(a.elf, elf)
-        cmd = [sys.executable, os.path.join(HERE, "../tools/sign-firmware.py"), elf, "--board", "stm32u5"]
+        cmd = [sys.executable, os.path.join(HERE, "../tools/sign-firmware.py"), elf, "--board", BOARD]
         subprocess.run(cmd + (["--key", a.self_check_seed] if a.self_check_seed else []), check=True)
         tool = sign_firmware()
-        tool.FLASH, tool.FIRST = tool.FLASH_U5, tool.FIRST_U5
+        tool.FLASH, tool.FIRST = FLASH, VECTORS
         flat = tool.flatten(open(elf, "rb").read())
     key = load_key(a.key)
     image = seal(flat, key, a.security, major << 16 | minor << 8 | patch, our_marker())

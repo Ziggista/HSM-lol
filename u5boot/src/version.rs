@@ -75,6 +75,37 @@ pub fn raise(flash: &dyn PageFlash, first_page: u32, version: u32) -> bool {
     flash.erase(next) && flash.program(next * PAGE, &encode(version, gen + 1))
 }
 
+/// The same log for a chip that has a single page for it: two entries a
+/// version, and never erased, so a cut can't lose it.  It is full after
+/// [`RAISES`] versions; a loader that could start over there could also be
+/// made to forget.
+pub mod single {
+    use super::*;
+
+    pub const RAISES: u32 = PER_PAGE / 2;
+
+    pub fn floor(flash: &dyn PageFlash, page: u32) -> u32 {
+        scan(flash, page).0.map_or(0, |(v, _)| v)
+    }
+
+    /// Record `version` if it is higher.  `false`: it could not be recorded.
+    pub fn raise(flash: &dyn PageFlash, page: u32, version: u32) -> bool {
+        if version <= floor(flash, page) {
+            return true;
+        }
+        let mut left = 2;
+        for slot in scan(flash, page).1..PER_PAGE {
+            if flash.program(page * PAGE + slot * QUAD as u32, &encode(version, 1)) {
+                left -= 1;
+                if left == 0 {
+                    break;
+                }
+            }
+        }
+        left < 2
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -114,5 +145,29 @@ mod tests {
                 assert_eq!(m.refused(), 0);
             }
         }
+    }
+
+    #[test]
+    fn a_single_page_keeps_the_highest_through_cuts_and_lost_entries() {
+        for before in [0, 1, 7, single::RAISES - 1] {
+            for cut in 0..=3 {
+                let m = Model::leak(2);
+                for v in 1..=before {
+                    assert!(single::raise(m, 1, v));
+                }
+                m.cut_after(Some(cut));
+                let done = single::raise(m, 1, before + 1);
+                m.cut_after(None);
+                let f = single::floor(m, 1);
+                assert!(f == before + 1 || !done && f == before);
+                assert!(single::raise(m, 1, before + 1) || before > 200);
+                assert_eq!(m.refused(), 0);
+            }
+        }
+        // One entry goes bad: the other still counts.
+        let m = Model::leak(2);
+        assert!(single::raise(m, 1, 5));
+        m.tear(PAGE);
+        assert_eq!(single::floor(m, 1), 5);
     }
 }

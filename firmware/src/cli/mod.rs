@@ -29,7 +29,7 @@ mod status;
 mod term;
 #[cfg(test)]
 mod tests;
-mod time;
+pub mod time;
 mod x509;
 
 use crate::apdu::dispatcher::Dispatcher;

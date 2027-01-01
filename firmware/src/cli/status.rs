@@ -4,6 +4,7 @@ use super::records::Event;
 use super::term::{approve, say, Hex, Out};
 use super::time::{Date, LIMIT};
 use super::{explain, line16, question, Cli, Env, Needs, No, Yes, COMMANDS};
+use crate::port::panel::switches;
 use crate::secure_chip::vault;
 use crate::security::pq;
 use crate::storage::{StoreReport, StoreState};
@@ -16,6 +17,8 @@ pub(super) fn serial(buf: &mut [u8; 16]) -> &str {
 
 /// 2026-01-01: no box is older.
 const EARLIEST: u64 = 1_767_225_600;
+
+const FULL: &str = "holds a full copy";
 
 fn chip() -> &'static str {
     // An answer tells `vault` whether the chip is there.
@@ -293,13 +296,34 @@ impl Cli {
             say!(env, "This box keeps one copy of its keys.");
             return Ok(());
         };
-        for (i, name) in ["A", "B"].iter().enumerate() {
-            let state = if h.chip_ok[i] {
-                "holds a full copy"
+        // Family 6 keeps its keys on the 64 MB flash, the other boards inside
+        // the chip.
+        #[cfg(feature = "stm32h7s3")]
+        say!(
+            env,
+            "64 MB flash    {}",
+            if h.main_lost {
+                "FAULT, or behind"
             } else {
-                "FAULT, or behind (is the backup lock on?)"
+                FULL
+            }
+        );
+        let lock = switches().map(|s| s.backup_lock);
+        for (i, name) in ["A", "B"].iter().enumerate() {
+            let state = match (h.chip_ok[i], lock) {
+                (true, _) => FULL,
+                (_, Some(true)) => "behind, or FAULT (the backup lock is on)",
+                (_, Some(false)) => "FAULT",
+                (_, None) => "FAULT, or behind (is the backup lock on?)",
             };
             say!(env, "Backup {name}       {state}");
+        }
+        if let Some(on) = lock {
+            say!(
+                env,
+                "Backup lock    {} (switch 8)",
+                if on { "on" } else { "off" }
+            );
         }
         say!(env, "Since power-up {} places mended", h.repairs());
         if h.unrepaired > 0 {

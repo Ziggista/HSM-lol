@@ -26,8 +26,10 @@ pub const KEY_STORE: u8 = 2;
 /// The backup is missing, broken or behind.
 pub const BACKUP_A: u8 = 4;
 pub const BACKUP_B: u8 = 8;
+/// The same for the flash, where it holds the key store (family 6).
+pub const FLASH: u8 = 16;
 /// All of the above; the rest are dark, but see `port::marker`.
-pub const ERRORS: u8 = SELF_TEST | KEY_STORE | BACKUP_A | BACKUP_B;
+pub const ERRORS: u8 = SELF_TEST | KEY_STORE | BACKUP_A | BACKUP_B | FLASH;
 
 pub trait Panel {
     /// The ZEROISE ARM switch is on.  Must not depend on anything that is
