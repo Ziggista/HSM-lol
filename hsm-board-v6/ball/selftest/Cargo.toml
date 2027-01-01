@@ -1,0 +1,14 @@
+# The self-test for the ball board, HSM6B.  Build: ./build.sh
+[workspace]
+members = ["core", "fw"]
+resolver = "2"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+debug = false
+
+[profile.test]
+opt-level = 2

@@ -141,6 +141,7 @@ The wires follow ST's routing advice ([AN5935](https://www.st.com/resource/en/ap
 2. Ask the factory to confirm 0.10 mm tracks and gaps, and [the layers](#layers-to-order).
 3. Check `U1`, `U13` and `U10` in the factory's placement preview. I had no JLCPCB footprint to compare them with. `U14` is turned like `U2`, also unseen.
 4. Read the [100-leg board's warnings](../README.md#before-anyone-orders). All but the memory stock apply here. Its first power-up steps apply too. Also check for 1.8 V on `U14` pin 5.
+5. Run the [factory test](factory-test.md) on the first board at home before a factory uses it.
 
 ## Checks
 
