@@ -86,6 +86,22 @@ Ziggista said on 1 January 2027 that a ball package is fine. So the search was r
 
 Two faults to know about: its data sheet says that writing the flash during a burst read corrupts the data read, and Ambiq [warned in November 2026][psn3] of a flaw in its sample update code, which we wouldn't use.
 
+### The Apollo510 in other packages
+
+Sizes are from Ambiq's data sheets, stock from Findchips on 2 January 2027. Ball gaps marked "about" are sums from the package size.
+
+| Order code | Package | Ball gap | Memory / flash | In stock | Price for 10 |
+| --- | --- | --- | --- | --- | --- |
+| **AP510NFA-CBR** | 225 balls, 6.6 x 6.6 mm | About 0.4 mm | 3.75 / 4 MB | 3,848 | US$14.76 |
+| AP510NFA-CCR | 182 balls, wafer-level, 4.9 x 4.7 mm | Not read | 3.75 / 4 MB | 0, reel of 5,000 | US$10.88, for 5,000 |
+| AP510BFA-CBR (Apollo510B) | 153 balls, 5.6 x 5.6 mm | About 0.4 mm | 3.75 / 4 MB | 4,997 | US$16.69. **Has a Bluetooth radio** |
+| AP510NLA-CBR (Apollo510 Lite) | 169 balls, 5.3 x 5.3 mm | About 0.4 mm | 2 / 2 MB | 0, reel of 5,000 | US$9.98, for 5,000 |
+| AP510NLA-CCR (Apollo510 Lite) | 110 balls, wafer-level, 4.0 x 3.9 mm | 0.35 mm | 2 / 2 MB | 0, reel of 5,000 | US$9.22, for 5,000 |
+
+**None has legs or wider gaps,** and no ready-made module with the chip was found. So another package doesn't make the board cheaper. The 225-ball one stays the pick: it has the most pins and no radio.
+
+### Other chips
+
 **Alif's Ensemble E7** has even more: 13.5 MB of memory and 5.5 MB of flash, with a separate security core and 194 balls 0.5 mm apart. Mouser listed no Alif chips, and a parts search showed the E7 out of stock.
 
 **The STM32H5F5's own ball version gains nothing here:** it is dearer and comes in September.
