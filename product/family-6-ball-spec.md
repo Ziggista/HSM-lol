@@ -1,8 +1,8 @@
 # Family 6, ball version: specification
 
-Version 0.5, 1 January 2027, for board family 6, ball version, rev A. **No box has been built or ordered. The firmware exists, and has run only on an emulated chip and on our own model of the board.** Its [guide][fw] has the details.
+Version 0.6, 1 January 2027, for board family 6, ball version, rev A. **No box has been built or ordered. The firmware exists, and has run only on an emulated chip and on our own model of the board.** Its [guide][fw] has the details.
 
-This is what the finished box must do. It starts from the ["Large" specification](large-spec.md), which still holds wherever this page says nothing. How the board is drawn and priced is in its [README](../hsm-board-v6/ball/README.md).
+This is what the finished box must do. It starts from the ["Large" specification](large-spec.md), which still holds wherever this page says nothing. How the board is drawn and priced is in its [README](../hsm-board-v6/ball/README.md). What NIST asks, and how far the box meets it, is in the [NIST annexure](family-6-ball-nist.md).
 
 ## How to read the tables
 
@@ -58,7 +58,7 @@ Our tools must refuse the wrong ones. Two can destroy or lock a chip for good.
 | --- | --- | --- | --- |
 | E1 | The low-voltage speed option (HSLV) may be on **for memory port 1 only.** On port 2 or the general pins it can destroy the chip | [Ball README][ball] | Designed. Not needed yet, because the firmware runs both memories at 50 MHz |
 | E2 | Automatic pin tuning is switched off once the chip has started, and fixed values are written. Otherwise the fast port can fail when warm | [Ball README][ball] | Designed. Not needed yet, as for E1 |
-| E3 | The random number source runs with exactly ST's certified values, read back after writing: `RNG_CR` `0x08F01E00`, `HTCR` `0x6A92`, `NSCR` `0x2F83F`, at 48 MHz ([AN4230][an4230]). NIST's [certificate E255][e255] covers this chip with them, for chip revision B | This page | Built |
+| E3 | The random number source runs with exactly ST's certified values, read back after writing: `RNG_CR` `0x08F01E00`, `HTCR` `0x6A92`, `NSCR` `0x2F83F`, at 48 MHz ([AN4230][an4230]). NIST's [certificate E255][e255] covers this chip with them, for chip revision B | This page | Built. Reading them back is in [PR 56][pr56]: if the chip reads back something else, it gives no random numbers and the box won't start |
 | E4 | No permanent fuse is ever burned. Real boxes use the "Closed" state, which a password can undo | Asked | Designed |
 | E5 | The tools refuse to close a chip until its unlock password has been tried. **A Closed chip with a wrong or missing password is locked for good** | [Architecture][arch] | Designed. Closing has never been tried |
 | E6 | Order for a real box: test, close the main chip, set up the SE052F, then make or restore keys. Before unlocking: wipe, and let go of the SE052F | [SE052F design][se] | Designed |
@@ -70,13 +70,13 @@ ST's block encryption of outside memory freezes this chip, and ST had published 
 | # | Requirement | From | State |
 | --- | --- | --- | --- |
 | M1 | Block and fast block encryption are never switched on. The build fails if the code tries | [Freeze rules][freeze] | The code doesn't use it. A build that fails on it isn't made yet |
-| M2 | Program code uses stream encryption with a new random key at every start, and each place is written once | [Freeze rules][freeze] | **Not built.** The program runs from the outside memory without encryption |
-| M3 | If stream encryption fails too, the program runs without it. That loses little | [Freeze rules][freeze] | This is how it runs today |
-| M4 | The firmware checks that the chip accepted the encryption key. If not, data passes through in clear without an error | [Freeze rules][freeze] | **Not built.** The program runs from the outside memory without encryption |
+| M2 | Program code uses stream encryption with a new random key at every start, and each place is written once | [Freeze rules][freeze] | **Not built, and no longer recommended.** It would hide public code and stop no change ([paper check][inside]) |
+| M3 | The program can run without encryption of the outside memory. That loses little | [Freeze rules][freeze] | This is how it runs today |
+| M4 | The firmware checks that the chip accepted the encryption key. If not, data passes through in clear without an error | [Freeze rules][freeze] | Only needed with M2 |
 | M5 | Keys, PINs and everyday signing data never go to outside memory. The link step fails if one would | [Architecture][arch] | Built: variables and the stack are inside the chip |
-| M6 | Code that decides about PINs, approvals and keys runs inside the chip | [Architecture][arch] | **Not built.** All firmware code runs from the outside memory |
+| M6 | The crypto, and the code that decides about PINs, approvals and keys, run inside the chip, in 192 KB of code memory or more | Asked | **Being built.** Checked [on paper][inside] only. Today all code runs from the outside memory |
 | M7 | If threshold-signing data ever has to go outside, it goes only in sealed 4 KB pages (AES-256-GCM), under a key made for that session | [Sealed pages][pages] | **Not needed for 3 of 5,** which fits inside the chip (C10). Kept as a design, with a prototype that passes on a PC |
-| M8 | Program pieces in outside memory are checked again inside the chip before they run | [Freeze rules][freeze] | Proposed. It would close the gap under M2, at a cost in speed |
+| M8 | Crypto that doesn't fit at once is copied inside one piece at a time, and checked there before it runs | [Paper check][inside] | Being built, with M6 |
 
 ## Keys, firmware and the backup memory
 
@@ -94,6 +94,7 @@ Full rules: [storage and recovery][store]. "Three copies" means the 64 MB flash,
 | K8 | Lights 2, 3 and 4 show trouble with backup A, backup B and the 64 MB flash | [Storage rules][store] | Built |
 | K9 | An update writes backup A, backup B, then the flash. Only then does it raise the lowest accepted version | [Storage rules][store] | Built. The version goes up once the new firmware has started from the flash |
 | K10 | Data that lives only on the 64 MB flash, such as W72 keys, gets the self-repairing block scheme (any 4 of 16 blocks rebuild the data) | Asked | Designed on paper only. It doesn't help if the whole chip dies |
+| K14 | The box records wear, faults and erase times of every sector on all three memories, with a map and its history. Each memory holds the records about all three. A PC tool warns and plans from them, following an open specification for SSDs | Asked | Built in [PR 55][pr55]. It only advises: nothing in the firmware decides by these records, and a wipe takes them too |
 
 **What the backup chips can't do:** if the main chip or the SE052F dies, that box's keys are gone. Only an outside backup restored on a second box brings them back.
 
@@ -145,7 +146,7 @@ Full rules: [storage and recovery][store]. "Three copies" means the 64 MB flash,
 | C4 | The screen shows the names and dates in a certificate before it is signed | [Command audit][audit] | Built for the serial commands ([PR 41][pr41]): the first 16 characters of the name, the CA's key, the last day and the start of the new key's code. Signing from a PC still shows only the operation, key number and algorithm |
 | C5 | The most important CA key can live in the SE052F, as P-384 or RSA. It can't do ML-DSA | Asked, and [FIPS re-check][fips] | Designed on paper only |
 | C6 | Signing with the W72, under rules W1 to W6 of the ["Large" specification](large-spec.md#keys-in-the-w72). Never a root key | Asked | Separate W72 firmware built, for ML-DSA-65. The link to the main chip is not |
-| C7 | Self-tests at every start, and an error state that refuses everything | [FIPS re-check][fips] | Built |
+| C7 | Self-tests at every start, and an error state that refuses everything | [FIPS re-check][fips] | Built. [PR 56][pr56] adds tests of the hardware AES, and a check of the loader itself |
 | C8 | Self-tests are repeated while the box runs | [FIPS re-check][fips] | Proposed |
 | C9 | Backups use AES-256 key wrap. Shares leave the box encrypted for each holder with ML-KEM-1024 | [FIPS re-check][fips] | Built |
 | C10 | Threshold signing (M of N): several boxes hold one ML-DSA-87 key, and for example any 3 of 5 sign together | Asked, for the ball board only | Built for this board in [PR 46][pr46], and run on five emulated boxes. 2 to 5 boxes, and room for parts of 8 keys in each |
@@ -204,17 +205,16 @@ Except where a row says it is accepted, these are open: either the firmware chan
 
 | This page asks for | The firmware today |
 | --- | --- |
-| Program code in outside memory is encrypted (M2, M4) | It isn't. [Accepted](#compromises) |
-| Code that decides about PINs, approvals and keys runs inside the chip (M6) | It runs from the outside memory, like the rest. [Accepted](#compromises) |
+| Crypto, and the code that decides about PINs, approvals and keys, run inside the chip (M6) | They run from the outside memory, like the rest. Being built, and [accepted](#compromises) until then |
 | The SE052F counts the tries of all six PINs (P3) | It counts two. The others are in the key store |
 | 600 MHz main chip and fast memories | 400 MHz, and 50 MHz for both memories, to be safe until a real chip has been measured |
 
 ## Compromises
 
-- **Accepted risk: someone with probes on a running box could read or change its program.** It runs unencrypted from the outside memory, whose wires are on the outer layers. Ziggista accepted this on 1 January 2027, because what we want doesn't exist. I read that as: no chip we can buy has this much memory inside, or protects an outside one against changes. Keys in use stay inside the chip. M2 and M6 would still lower the risk, but the board doesn't wait for them. Family 5a has no such wires.
+- **Accepted risk: someone with probes on a running box could read or change its program.** It runs unencrypted from the outside memory, whose wires are on the outer layers. Ziggista accepted this on 1 January 2027, because what we want doesn't exist. I read that as: no chip we can buy has this much memory inside, or protects an outside one against changes. Keys in use stay inside the chip. M6 would lower the risk by moving the crypto inside. The board doesn't wait for it. Family 5a has no such wires.
 - **On an open chip, stored keys aren't secret** from someone holding the box. Use throwaway keys until the chip is closed.
 - **No hand repair of the main chip.** It needs hot air, and X-ray to check.
-- **The first boards may need a redesign,** because the memory, its speed and the encryption have never run on our board.
+- **The first boards may need a redesign,** because the memory and its speed have never run on our board.
 - **The assessment claim stays at FIPS 140-3 Level 1, self-assessed.** An opaque, sealed case would bring most of Level 2.
 
 ### Potting: to be decided
@@ -229,7 +229,7 @@ Potting would cover the memory wires. It would also end repairs and debugging, t
 - [ ] Both factories confirm the finest tracks and gaps, and [the layers](../hsm-board-v6/ball/README.md#layers-to-order)
 - [ ] The placement preview shows `U1`, `U10`, `U13` and `U14` the right way round
 - [x] The loader, with both drivers and three sources, is built and measured under 48 KB
-- [ ] Recommended: the memory runs at speed with stream encryption on ST's [test board](../hsm-board-v6/ball/README.md#recommendation). Ziggista chose on 31 December 2026 to draw first without one
+- [ ] Recommended: the memory runs at speed on ST's [test board](../hsm-board-v6/ball/README.md#recommendation). Ziggista chose on 31 December 2026 to draw first without one
 - [ ] Ziggista says to order
 
 **Estimated price for 5,** with GST, without case or keycaps: about A$174 a box at JLCPCB and A$203 at PCBWay. [Details](../hsm-board-v6/ball/README.md#price). For 10 boxes JLCPCB has to pre-order the backup chips.
@@ -248,17 +248,16 @@ On a PC or emulator first, then on a real board:
 
 On a real board only:
 
-- [ ] The program runs from stream-encrypted memory for 24 hours while signing, also when warm
+- [ ] The program runs from the outside memory for 24 hours while signing, also when warm
 - [ ] One spare chip goes to Closed and back to Open twice with its password
 - [ ] One backup is restored on a second box
 
 ## Suggested order
 
-1. A tool that writes the first firmware to a new board's 64 MB flash. None exists yet.
-2. The code of M6 inside the chip, then stream encryption.
-3. On the first real board: the bench list in the firmware's [guide][fw].
-4. The W72 link.
-5. Threshold signing on real boxes, with its time and stack measured.
+1. The crypto inside the chip (M6), in the [steps of the paper check][inside].
+2. On the first real board: load its firmware with `first_load.py` ([PR 53][pr53]), then the bench list in the firmware's [guide][fw].
+3. The W72 link.
+4. Threshold signing on real boxes, with its time and stack measured.
 
 ## Sources
 
@@ -278,6 +277,10 @@ Read on 1 January 2027: the project pages linked above, the board file in [PR 36
 [audit]: large-commands.md
 [fw]: https://github.com/Ziggista/HSM-lol/blob/firmware/docs/STM32H7.md
 [cli]: https://github.com/Ziggista/HSM-lol/blob/firmware/docs/SERIAL_CLI.md
+[inside]: ../hsm-board-v6/ball/crypto-inside-chip.md
+[pr53]: https://github.com/ziggista/hsm-lol/pull/53
+[pr55]: https://github.com/ziggista/hsm-lol/pull/55
+[pr56]: https://github.com/ziggista/hsm-lol/pull/56
 [pr52]: https://github.com/ziggista/hsm-lol/pull/52
 [pr46]: https://github.com/ziggista/hsm-lol/pull/46
 [pr41]: https://github.com/ziggista/hsm-lol/pull/41
