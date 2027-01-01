@@ -11,7 +11,7 @@
 | On paper | Built |
 | --- | --- |
 | Only the crypto and the decisions inside (options A to C) | **The whole program,** cut after the linker into about 300 pieces of up to 4 KB. Carving out one algorithm wasn't easier than cutting everything |
-| ITCM at 192 KB, and further if the numbers allow | 192 KB is the chip's most. Pieces make its size matter less: about 105 KB is a core that stays, 80 KB is where pieces take turns, and 8 KB holds checked constants |
+| ITCM at 192 KB, and further if the numbers allow | 192 KB is the chip's most. Pieces make its size matter less: about 110 KB is a core that stays, 75 KB is where pieces take turns, and 8 KB holds checked constants |
 | Trusted core, other code without rights | Not built. It was meant against changed code outside, and that can't run any more. It would still help against mistakes in our own code |
 | Nothing about constants | They are closed to the processor too, and served from checked copies |
 | The program uses all 456 KB of main memory | The chip comes with 72 KB of it taken by error correction. That setting has to be changed as well, which nobody had noticed |
