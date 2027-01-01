@@ -13,7 +13,7 @@ A home-built hardware security module on the RP2350/RP2354A, with ML-DSA-65 cert
 | [diagrams/](diagrams/) | For board versions 3 to 5. Block schematics, and a diagram with commands for each process: root CA, intermediate CA, PKCS#11, backup, updates |
 | [yubikeys-and-lab-hsm.md](yubikeys-and-lab-hsm.md) | Choosing YubiKeys and an HSM for the lab |
 | [diy-pqc-hsm.md](diy-pqc-hsm.md) | Overview of building your own |
-| [product/](product/) | Specification, security policy, provisioning and recovery |
+| [product/](product/) | Specification, security policy, provisioning, recovery and [storage tracking](product/storage-tracking.md) |
 | [review/](review/) | Independent design review |
 | [hsm-board-build-plan.md](hsm-board-build-plan.md) | Ordering, assembly and testing |
 | [hsm-board-v3/](hsm-board-v3/) | Board version 3. Factory files finished, not ordered |
