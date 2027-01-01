@@ -4,6 +4,8 @@ Version 0.1, 1 January 2027. **A design, not built.** The order of steps was che
 
 Family 6 has no room for keys or firmware inside the main chip. This page says how three outside memories replace it, so that **any two of them can die and the box still starts with its keys**. It answers the gaps found in the [storage review](../review/storage-redundancy-2027-01-01.md).
 
+How the chips' wear and history are kept is in [Storage tracking](../product/storage-tracking.md).
+
 ## Summary
 
 - **Keys and firmware are both kept three times:** on the 64 MB flash and on two 4 MB backup chips.
