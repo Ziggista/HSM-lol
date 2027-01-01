@@ -1,6 +1,6 @@
 # Family 6, ball version: specification
 
-Version 0.3, 1 January 2027, for board family 6, ball version, rev A. **No box has been built or ordered, and its firmware is still being ported: it has run on an emulated chip only.**
+Version 0.4, 1 January 2027, for board family 6, ball version, rev A. **No box has been built or ordered, and its firmware is still being ported: it has run on an emulated chip only.**
 
 This is what the finished box must do. It starts from the ["Large" specification](large-spec.md), which still holds wherever this page says nothing. How the board is drawn and priced is in its [README](../hsm-board-v6/ball/README.md).
 
@@ -152,7 +152,10 @@ Full rules: [storage and recovery][store]. "Three copies" means the 64 MB flash,
 
 **C10 is for throwaway keys only, for now.** The method is new and nobody independent has reviewed it, and pending patents on a related one may cover it. Also:
 
-- **A box's part of the key has no backup.** With 3 of 5, two boxes may be lost. If a third one goes, so does the key.
+- **A box's part of the key has no backup, but a lost box can be replaced.** At 3 of 5, any 3 of the others give a new box the missing part, with `APPROVE` on all 4. With fewer than 3 left, the key is gone. A key that needs all its boxes can't replace any.
+- **Compare the code on the new box's own screen before you press.** Otherwise a hacked computer could slip in its own box and get a real part of the key.
+- **Replacing a box doesn't cancel the old one.** If it was stolen, and not only broken, make a new key.
+- **Nobody has proved this way of replacing a box.** It departs from the published method ([why](https://github.com/Ziggista/HSM-lol/pull/46)).
 - **It fits inside the chip,** with 79 KB of fixed memory and 101 KB of the 128 KB stack while signing. Later features have to leave that room.
 - A signature should take about 5 seconds at 600 MHz. That is worked out from an emulator's count, not measured.
 
