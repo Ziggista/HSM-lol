@@ -14,6 +14,12 @@
 //!
 //! Keys on a memory chip can only be read by this very processor, but it
 //! would still read them, so a copy left behind is a wipe that has failed.
+//!
+//! On family 6 the backup lock doesn't stop a wipe.  Every key there is
+//! encrypted under a random store key that only the secure chip holds, so
+//! once that is overwritten a locked copy opens for nobody, this board
+//! included.  The box says so, keeps the mark, and erases the copies too as
+//! soon as the lock goes off.
 
 use super::flash::{PageFlash, PAGE, QUAD};
 use super::screen::{lines, Line, Lines};
@@ -264,6 +270,10 @@ pub struct Report {
     pub secure_chip_used: bool,
     /// The big flash is blank; `None`: this board has none.
     pub bulk: Option<bool>,
+    /// The secure chip has held this board's store key and holds it no
+    /// more, so whatever is left on the memories can't be decrypted.
+    /// Always `false` where the secure chip has no part in the encryption.
+    pub unreadable: bool,
 }
 
 impl Report {
@@ -272,6 +282,19 @@ impl Report {
         self.internal
             && self.backups == [Wiped::Yes; 2]
             && (self.secure_chip || !self.secure_chip_used)
+    }
+
+    /// Nothing is left but copies that nobody can read, and the backup lock
+    /// is all that keeps them from being erased.
+    pub fn waits_for_lock(&self) -> bool {
+        self.internal
+            && self.secure_chip
+            && self.unreadable
+            && !self.complete()
+            && self
+                .backups
+                .iter()
+                .all(|b| matches!(b, Wiped::Yes | Wiped::Locked))
     }
 
     /// `w72_on`: that chip has power, so it may hold keys of its own, which
@@ -301,6 +324,22 @@ impl Report {
             }
         }
         l[1] = left;
+        if self.secure_chip && self.unreadable {
+            return lines([
+                "KEYS DESTROYED",
+                &l[1],
+                if locked {
+                    "Switch 8 off"
+                } else {
+                    "not erased yet"
+                },
+                match (locked, self.waits_for_lock()) {
+                    (_, true) => "to erase copies",
+                    (true, _) => "Then APPROVE",
+                    _ => "APPROVE: retry",
+                },
+            ]);
+        }
         let _ = l[2].push_str(if locked {
             "Switch 8 off."
         } else {
@@ -335,6 +374,7 @@ pub fn wipe<A: SpiPort, B: SpiPort>(
         secure_chip,
         secure_chip_used: job.secure_chip,
         bulk: None,
+        unreadable: false,
     };
     // Last, as it can take long and never held a key of this firmware.
     if r.complete() {
@@ -352,16 +392,18 @@ pub trait Outside {
 /// The same for a board that keeps its keys on three memories outside the
 /// main chip (the flash, backup A, backup B).  The secure chip comes first:
 /// its part of the store key is in no memory, so without it none of them can
-/// be read any more.
+/// be read any more.  `store_key_gone` asks it whether that is so now.
 pub fn wipe_outside(
     job: Job,
     memories: [&mut dyn Outside; 3],
     secure_chip: &mut dyn FnMut() -> bool,
+    store_key_gone: &mut dyn FnMut() -> bool,
     each: &mut dyn FnMut(&Lines),
 ) -> Report {
     let now = text(Step::Go);
     each(&now);
     let secure_chip = secure_chip();
+    let unreadable = secure_chip && store_key_gone();
     let [flash, a, b] = memories.map(|m| m.wipe(&mut || each(&now)));
     Report {
         internal: flash == Wiped::Yes,
@@ -369,6 +411,7 @@ pub fn wipe_outside(
         secure_chip,
         secure_chip_used: job.secure_chip,
         bulk: None,
+        unreadable,
     }
 }
 
