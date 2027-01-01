@@ -40,10 +40,10 @@ The goal, from Ziggista: the same box as [family 6](../hsm-board-v6/ball/README.
 | --- | --- | --- |
 | 5 boxes, version 7 | about A$169 | about A$198 |
 | 5 boxes, family 6 | A$174 | A$203 |
-| 10 boxes, version 7 | about A$132 | about A$165 |
+| 10 boxes, version 7 | about A$131 | about A$164 |
 | 10 boxes, family 6 | A$142 | A$175 |
 
-These are sums, not quotes: family 6's estimate, with its main chip, memory and their extra parts (US$1.60) swapped for this chip at Mouser's price, and one spare. Allow 15 percent either way. **JLCPCB's own listing is US$25.99 a chip.** If it can't buy from Mouser for us, its 5-box price becomes about A$186.
+These are sums, not quotes: family 6's estimate, with its main chip, memory and their extra parts (US$1.60) swapped for this chip at Mouser's price, and one spare. Allow 15 percent either way. **JLCPCB's own listing is US$25.99 a chip.** If it can't buy from Mouser for us, its 5-box price becomes about A$190.
 
 ## The chips compared
 
