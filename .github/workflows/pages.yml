@@ -1,9 +1,9 @@
-name: Firmware picker on GitHub Pages
+name: Website on GitHub Pages
 # Needs Settings > Pages > Source set to "GitHub Actions" once.
 on:
   push:
     branches: [main]
-    paths: [firmware-picker/**, licenses/**, LICENSE, .github/workflows/pages.yml]
+    paths: [site/**, firmware-picker/**, licenses/**, LICENSE, .github/workflows/pages.yml]
   workflow_dispatch:
 
 permissions:
@@ -26,7 +26,7 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: firmware-picker/make-site.sh "$RUNNER_TEMP/site"
+      - run: site/make-site.sh "$RUNNER_TEMP/site"
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: ${{ runner.temp }}/site
