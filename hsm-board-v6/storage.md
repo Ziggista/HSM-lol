@@ -52,7 +52,8 @@ Family 6 has no room for keys or firmware inside the main chip. This page says h
 The loader tries the flash, then A, then B. For each it copies the firmware into working memory and checks that copy's signature and version, as the [architecture](architecture.md#order-of-events) describes. The first good one starts. If none is good, the red light blinks once, as on family 5a.
 
 - **A backup chip needs no trust for this.** Firmware that isn't signed, or is too old, doesn't start from anywhere.
-- All three chips answer the same read command with the same address length, so the loader needs two more sets of pins, not a second driver. **It should fit, but that is a guess.** The loader has about 10 KB left for all its new work. If it doesn't fit, try the flash and A only.
+- All three chips answer the same read command with the same address length. On the 100-leg board all three are on plain SPI, so the loader needs two more sets of pins, not a second driver. **On the ball version the flash is on the chip's second fast port,** so its loader needs two drivers: one for that port and one for plain SPI.
+- **Either should fit, but that is a guess,** and the ball version's is the tighter one. The loader has about 10 KB left for all its new work. If it doesn't fit, try the flash and A only.
 
 **Installing an update** goes A, B, flash, and only then is the lowest accepted version raised. So at every moment at least one whole copy may start, also if the power goes. Updates are refused while the backup lock is on. Once all copies are new, there is still no way back to the version before.
 
