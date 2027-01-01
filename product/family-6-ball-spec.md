@@ -172,6 +172,7 @@ Full rules: [storage and recovery][store]. "Three copies" means the 64 MB flash,
 | S5 | A log of what the box did, never with a PIN or a share in it | [Audit][audit] | Built. It keeps the newest 240 to 360 entries and isn't signed |
 | S6 | **Storage and recovery commands, which the audit doesn't have.** See below | This page | Built |
 | S7 | The box's serial number is shown by `ST`, and PC tools choose a box by it | Asked | Built in `ST` and `mldsa-ca.py`. Not yet in the PKCS#11 driver |
+| S8 | The box records how its three memory chips wear, with history on each of them, and the PC tool says when to replace one | Asked | Built, see [storage tracking](storage-tracking.md). Never on a real chip |
 
 The commands of S6:
 
