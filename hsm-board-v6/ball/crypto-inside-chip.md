@@ -80,6 +80,21 @@ Moving code inside is not enough alone. Changed code outside could still read th
 - The wires show which code and fixed data the chip fetches. Code that looks up tables by a secret value would leak. Ours is meant to be constant-time; not checked here.
 - Variables outside the core, such as the APDU buffers, stay readable by outside code. They hold no keys.
 
+## Work breakdown
+
+Asked for on 2027-01-01: build it, test it on V100, aim for a 192 KB code memory and more if the measurements allow. All of it runs on the emulated board and the model of the whole board first; no real chip exists yet.
+
+| | Piece of work | Result | Needs |
+| --- | --- | --- | --- |
+| 1 | **Measure and map.** Peak stack and heap use for each kind of operation on the emulated board. Then a memory map with ITCM at 192 KB (option byte `ITCM_AXI_SHARE`), variables moved to DTCM and AHB memory, and whatever the measurements free beyond that. The model learns ITCM, DTCM and the option byte | Numbers, the map, and the answer to "how far past 192 KB" | Nothing |
+| 2 | **Privilege split.** The core runs privileged, everything else unprivileged. Memory protection closes the key memory and the SE052F link to the rest. One gate for calls into the core | Changed code outside can't read keys; a test proves it | 1 |
+| 3 | **Core inside.** The loader copies the core from flash into ITCM and checks it there, before the working memory is set up. Core: ML-DSA, ML-KEM, hashing, key handling, PIN and APPROVE decisions (specification row M6) | Start-up with the core inside, on the model | 1, 2 |
+| 4 | **Carve one piece.** RSA built as a piece of its own for the work area's address, calling only the core. Hashes of pieces in the signed image (`image.py`) | Shows whether the merged build can be carved at all. The main risk, so start early | 1 |
+| 5 | **Switcher.** Copies a piece inside, hashes it, runs it only if it matches. Then the other pieces: curves, M-of-N (in two parts if it must) | Every crypto operation runs inside; a changed outside copy is refused | 2, 3, 4 |
+| 6 | **Tests and papers.** Tamper tests on the model, the whole test set in parallel on V100, guide and specification brought up to date, compromises listed | Ready for a real board | 3, 5 |
+
+1 comes first. 2 and 4 can run side by side after it.
+
 ## Proven and inferred
 
 | Claim | Standing |
