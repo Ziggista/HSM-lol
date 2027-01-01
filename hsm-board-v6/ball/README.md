@@ -1,0 +1,142 @@
+# HSM board family 6, ball version, rev A
+
+**Unbuilt, and not ready to order.** The circuit, layout and factory files are complete and pass KiCad's checks. Nobody has built this board, simulated it or written firmware for it.
+
+This is [family 6](../README.md) with the ball-grid version of the same main chip. The ball version is the only one with a 16-line memory port and a second fast port. Everything else on the board stays.
+
+"Rev A" here means the first ball version. The 100-leg board is also a rev A, so this one's files and back label say "6 ball".
+
+![Front of the board, without parts](renders/front.jpg)
+
+[Back of the board](renders/back.jpg), [circuit](schematic.pdf). The pictures show the bare board.
+
+## Recommendation
+
+**Build family 6 as the ball version, and keep the 100-leg board as the fallback.** It adds about A$8 to A$14 a box. The best reasons are not speed:
+
+1. **ST sells a test board very close to it.** The [STM32H7S78-DK](https://www.st.com/en/evaluation-tools/stm32h7s78-dk.html) (US$157.31) has the same package and the same kind of 16-line memory. Most memory code could be proven there first. The 100-leg board has no such match.
+2. **The main chip should run cooler.** Its built-in switching regulator roughly halves the current.
+3. **Outside memory grows from 8 MB to 32 MB.**
+4. **The 64 MB flash gets its own fast port.** That opens ST's own start-up check as an extra layer.
+
+**It does not fix** the [memory encryption freeze](../memory-encryption-freeze.md), and it gives no extra memory inside the chip.
+
+## What differs
+
+| | 100-leg board | Ball version |
+| --- | --- | --- |
+| Main chip | STM32H7S3V8T6, 14 x 14 mm body | **STM32H7S3L8H6H**, 225 balls at 0.8 mm, 13 x 13 mm |
+| Speed and inside memory | 600 MHz, 620 KB RAM, 64 KB flash | The same |
+| Usable pins | 67, with 5 free | 150, with 79 free |
+| Outside working memory | 8 MB, 8 lines, 133 MHz, 3.3 V | **32 MB, 16 lines, up to 200 MHz, 1.8 V** |
+| Top speed on paper | 266 MB/s | 800 MB/s |
+| 64 MB flash | Plain one-line port | Second fast port, 4 lines |
+| Two backup chips | 1 MB each as first drawn, 4 MB planned | 4 MB each, M95P32-IXMNT/E |
+| Main chip current, typical, units off / on | 125 / 130 mA | 66 / 70 mA |
+| Board | 90 x 50 mm, 4 layers | The same size and layers |
+| Finest track and gap | 0.12 and 0.11 mm | 0.10 and 0.10 mm |
+| Price for 5, a box | A$161 / A$195 | **About A$174 / A$203** |
+
+- The prices are JLCPCB / PCBWay, with GST.
+- The current figures are for the chip alone at 25 °C. ST gives no upper limits with the switching regulator on.
+- **The final "H" in the part number matters.** STM32H7S3L8H6 without it has two 8-line ports and no 16-line one. All the smaller ball packages have only one 8-line port.
+- Every port pin the 100-leg board uses is also on this chip. Only the flash moves, so most firmware pin settings carry over.
+
+## How much faster is it?
+
+**Less than "800 against 266" suggests.** ST measured a 16-line memory against an 8-line one on this chip family, both at 190 MHz ([AN6062](https://www.st.com/resource/en/application_note/an6062-introduction-to-stm32h7rx7sx-system-architecture-and-performance-stmicroelectronics.pdf)):
+
+| ST's test | 8 lines | 16 lines | Gain |
+| --- | --- | --- | --- |
+| Long runs of data | 351 MB/s | 578 MB/s | 65% |
+| Scattered data | 138 MB/s | 162 MB/s | 18% |
+
+- Each access has a fixed wait, and scattered reads are mostly waiting.
+- Our drawn board's memory is also slower, at 133 MHz. So this board gains on both counts, but I have no measurement for the two boards.
+- In ST's test, a maths routine run from 16-line memory took only 9% longer than from the fastest inside memory. **Most program code won't feel the difference,** because the chip's caches hide it.
+- **Threshold signing gains little.** Its sealed pages are limited by the encryption, about 71 MB/s. Its shortage of inside memory stays the same.
+
+## New traps for the firmware
+
+1. **The low-voltage speed option (HSLV) now has one right setting.** The memory port runs at 1.8 V, and ST recommends HSLV there for 200 MHz. Set it for **port 1 only**. Setting it for port 2 or the general pins, which run at 3.3 V, can destroy the chip. Our tools should refuse the other two. The chip comes with all three off.
+2. **Turn off automatic pin tuning once the chip has started.** Two users saw the fast port fail once the chip passed about 55 °C. ST's errata (ES0596, 2.2.15) says to fix the values instead, from a reading at 30 °C, with a correction of 2 steps. ST's note AN6456 ties the fault to 200 MHz at 1.8 V, which is **exactly this board's setting**. The 100-leg board, at 133 MHz and 3.3 V, is less exposed.
+3. **The memory has no reset pin.** After a restart of the main chip alone it may still be in 16-line mode, so the loader must send its reset command first.
+4. **Block encryption of outside memory still freezes the chip.** Both public reports came from this class of chip with 16-line memory. Stream encryption and no encryption worked there.
+
+### ST's start-up check
+
+With the flash on a fast port, ST's built-in check (STiRoT) can check our own loader before it runs. It knows only P-256 signatures, which aren't post-quantum. So it can only be an extra layer under our ML-DSA-87 check, not a replacement. Nothing on the board depends on it.
+
+## Price
+
+| With GST and a few spare chips, without case or keycaps | JLCPCB, total | JLCPCB, a box | PCBWay, total | PCBWay, a box |
+| --- | --- | --- | --- | --- |
+| **5 boxes** | **A$868** | **174** | **A$1,015** | **203** |
+| 100-leg board, 5 boxes | 803 | 161 | 974 | 195 |
+| **10 boxes, rougher** | **A$1,420** | **142** | **A$1,745** | **175** |
+| 100-leg board, 10 boxes | 1,345 | 135 | 1,672 | 167 |
+
+**These are estimates, not full quotes.** I uploaded no files, ordered nothing and put nothing in a cart. Allow 15 percent either way.
+
+| US$ for 5 | JLCPCB | PCBWay | Where from |
+| --- | --- | --- | --- |
+| Main boards, gold finish | 25.10 | 62.04 | Read live, 1 January 2027. The same as the 100-leg board |
+| Key boards | 2.00 | 5.00 | As for the 100-leg board |
+| Fitting the parts | 68.00 | 139.00 | The 100-leg board's price, raised by my sum for 38 kinds and 153 parts |
+| X-ray | 20.50 | 5.00 | JLCPCB: 25 chips at its published rate. PCBWay: allowance |
+| Main chips, 6 | 68.24 | 64.26 | JLCPCB 11.37, Mouser 10.71, both live |
+| Memory chips, 6 | 42.36 | 42.36 | Mouser 7.06, live |
+| SE052F, W72 and fitting the W72 | 92.18 | 88.58 | As for the 100-leg board |
+| All other fitted parts | 79.35 | 78.20 | The 100-leg board's, plus 1.60 for the coil, 1.8 V regulator and capacitors |
+| **Total, before shipping and GST** | **398** | **484** | |
+
+- The rest is unchanged: A$194 for shipping, screens, switches and hardware, and US$1 as A$1.54.
+- For 10 boxes the bare boards were read live (US$31.60 and US$87.47). The rest is the 100-leg board's total plus the extra parts.
+- JLCPCB charges nothing extra for 0.2 mm holes while their copper ring is at least 0.45 mm wide, as here. Ticking its 0.2 mm option adds fees that we don't need.
+- **Stock on 1 January 2027:** Mouser had 1,469 main chips and 15,131 memory chips. JLCPCB had 5 main chips. I didn't check the memory there, so plan to send it in.
+- **Backup chips:** the 4 MB part costs about the same as the 1 MB one, US$1.30 at Mouser for 10 or more, so the totals above stand. Another check the same day found 65,380 at Mouser but only 11 on JLCPCB's own shelf. 10 boxes need 20, so they need JLCPCB's pre-order.
+
+## Assembly
+
+- **You can't fit or rework the main chip with an iron.** The factory has to place it, and X-ray is the only way to see its joints. Replacing it needs a hot air station, a hot plate under the board, and practice.
+- The factory already X-rays and reflows the other hidden-pad parts, so this adds no new process.
+- The chip has other parts as close as about 1 mm, so hot air would disturb them.
+
+## Compromises
+
+- **The wiring is much tighter.** It uses 0.10 mm tracks and gaps, where the 100-leg board uses 0.12 and 0.11. Both factories list this as standard. PCBWay's 4 mil setting is 0.1016 mm, so ask it to confirm 0.10 mm before ordering.
+- **The memory wires are not simulated.** They run on the top and bottom layers. The data wires are 7 to 16 mm long, the strobes 11 and 13 mm, the clock 12 mm and the select 17 mm. Start slowly and speed up on a real board.
+- **The core supply shares the back layer.** It is a copper area with fixed tracks joining every core ball, broken up by other wires. Its voltage drop hasn't been calculated.
+- The PC USB pair is 31 and 32 mm long. Its impedance hasn't been calculated.
+- Five more kinds or values of part, and a 1.8 V supply to check at first power-up.
+
+## Before anyone orders
+
+1. Prove the memory at speed, with stream encryption, on ST's test board.
+2. Ask the factory to confirm 0.10 mm tracks and gaps.
+3. Check `U1`, `U13` and `U10` in the factory's placement preview. I had no JLCPCB footprint to compare them with. `U14` is turned like `U2`, also unseen.
+4. Read the [100-leg board's warnings](../README.md#before-anyone-orders). All but the memory stock apply here. Its first power-up steps apply too. Also check for 1.8 V on `U14` pin 5.
+
+## Checks
+
+| Check | Result |
+| --- | --- |
+| Main chip's ball map | All 225 balls match: 202 against ST's data sheet, and the other 23 against ST's test board circuit |
+| Memory's ball map | Matches its data sheet and ST's test board circuit |
+| Pins used on the 100-leg board | All present |
+| KiCad circuit check | 0 errors |
+| KiCad board check | 0 unconnected, 0 spacing errors, circuit and board match. 19 warnings, all about printed lines or outlines removed on purpose |
+| Real board, firmware, memory speed, heat, case fit | **Not checked** |
+
+## Files
+
+- [KiCad project](kicad/) and [circuit as PDF](schematic.pdf)
+- [Factory files](fab/): `HSM6B-gerbers.zip`, a parts list for each factory, and JLCPCB's placement file
+- [Scripts](scripts/): `design6b.py` lists what changes from `../scripts/design6.py`. `run2.sh` draws and checks everything, and `run3.sh` makes the factory files, both in the KiCad 9 container. They expect these scripts and the 100-leg board's in `tools/`, KiCad's symbol libraries and `HSM6B.kicad_sym` in `lib/`, `HSM6B.kicad_pro.good` and the compiled `pathfind` beside them, and version 4's KiCad folder as `v4k/`
+- Key board: [rev C's](../../hsm-board-v5c/keys/), unchanged
+
+## Sources
+
+- ST: [data sheet DS14359](https://www.st.com/resource/en/datasheet/stm32h7s3v8.pdf) (packages, current, port speeds), AN6062 (memory speeds), AN5935 (hardware), AN6045 (start-up check)
+- AP Memory: APS256XXN-OB9-BG data sheet
+- The heat fault: ST forum reports [one](https://community.st.com/t5/stm32-mcus-products/stm32h7s7l8h6h-xspi-instability/td-p/749315) and [two](https://community.st.com/stm32-mcus-products-25/stm32h7s7-xspi-thermal-issues-151527), [errata ES0596](https://www.st.com/resource/en/errata_sheet/es0596-stm32h7rxx7sxx-device-errata-stmicroelectronics.pdf) 2.2.15, and [AN6456](https://www.st.com/resource/en/application_note/an6456-guidelines-for-the-io-compensation-cell-on-stm32h7rx7sx-mcus-stmicroelectronics.pdf)
