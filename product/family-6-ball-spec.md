@@ -43,7 +43,7 @@ This is what the finished box must do. It starts from the ["Large" specification
 | --- | --- | --- | --- |
 | T1 | Our loader checks the firmware's ML-DSA-87 signature before it starts, after testing its own checking code | [FIPS re-check][fips] | Built |
 | T2 | The loader fits in 48 KB. It has about 10 KB for everything new below | [Architecture][arch] | Designed. **Not proven to fit** |
-| T3 | It tries the 64 MB flash, then backup A, then backup B, and starts the first copy that is signed and not too old | [Storage rules][store] | Designed |
+| T3 | It tries the 64 MB flash, then backup A, then backup B, and starts the first copy that is signed and not too old. **This takes two drivers:** one for the fast port with the flash, one for the backup chips on plain SPI | [Storage rules][store] | Designed |
 | T4 | It copies the firmware into working memory and checks **that copy**, twice, with a random pause | [Architecture][arch] | Designed |
 | T5 | It sends the working memory its reset command first, because that chip has no reset pin | [Ball README][ball] | Designed |
 | T6 | Older firmware is refused by the loader, and a second time through a counter in the SE052F | [SE052F design][se] | Loader check built. The SE052F check is designed, and its prototype passes |
@@ -183,7 +183,6 @@ Suggested names for S6. The command line's own work may change them:
 | Older page says | For this board |
 | --- | --- |
 | [Architecture][arch]: never turn on HSLV | On for memory port 1 only (E1) |
-| [Storage rules][store]: the loader reads all three memories with one driver | **It needs two.** The flash pins here belong to the second fast port and have no plain SPI function, while the backup chips use plain SPI. That takes more of the loader's 10 KB |
 | [FIPS re-check][fips]: certificate E135 and its register values | Those are for family 5a's chip. Here it is E255 with other values (E3) |
 | ["Large" specification](large-spec.md): the box keeps its own count of PIN tries, and checks PIV and OpenPGP PINs itself | Only the SE052F counts, for all PINs (P3) |
 | ["Large" guide](https://github.com/Ziggista/HSM-lol/blob/firmware/docs/STM32U5.md#zeroise): no wipe while switch 8 is on | Proposed change (L6) |
