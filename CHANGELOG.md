@@ -45,6 +45,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   A wipe works with the backup lock on: it destroys the key that the locked
   chips' contents need, and erases them once the lock goes off.
 - `HL` also says whether the backup lock is on.
+- **Health records on the ball board's three memory chips**
+  (`docs/STORAGE_HEALTH.md`): wear of every sector, faults, and a map of what
+  lies where, with history, all of it on each chip. The names follow the OCP
+  Datacenter NVMe SSD Specification's SMART log. `tools/python/hsm-flash.py`
+  shows health, map and history, plans an install and says when to replace a
+  chip; `HL` shows a summary. EXTRAS `6D` reads the records without a PIN.
+  Advice only, and never run on real chips.
 - `tools/python/first_load.py` puts the loader and the first firmware onto a new
   ball board over its serial port, without a probe.
 - **Two-letter commands on a serial port** (feature `serial-cli`,

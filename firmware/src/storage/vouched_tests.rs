@@ -50,6 +50,11 @@ pub(crate) struct Mem {
     pub dead: bool,
     /// Reads work, writes don't.
     pub worn: bool,
+    /// Sectors that no longer erase.
+    pub stuck: Vec<u32>,
+    /// Every erase and write there ever was, by sector.
+    pub cycles: Vec<u32>,
+    wear: crate::storage::wear::Wear,
     locked: bool,
 }
 
@@ -59,6 +64,9 @@ impl Mem {
             bytes: vec![0xFF; SIZE],
             dead: false,
             worn: false,
+            stuck: Vec::new(),
+            cycles: vec![0; SIZE / SECTOR],
+            wear: crate::storage::wear::Wear::NEW,
             locked: false,
         }
     }
@@ -94,6 +102,7 @@ impl MirrorChip for Mem {
         let whole = op().ok_or(StorageError::WriteError)?;
         let n = if whole { data.len() } else { data.len() / 2 };
         to[..n].copy_from_slice(&data[..n]);
+        self.wear.wrote(data.len().div_ceil(512) as u32);
         whole.then_some(()).ok_or(StorageError::WriteError)
     }
     fn erase_sector(&mut self, s: u32) -> Result<(), StorageError> {
@@ -102,14 +111,23 @@ impl MirrorChip for Mem {
         }
         // The firmware's own place.
         assert!(!(256..512).contains(&s));
+        if self.stuck.contains(&s) {
+            self.wear.note(s, Kind::EraseFailed);
+            return Err(StorageError::EraseError);
+        }
         let whole = op().ok_or(StorageError::EraseError)?;
         let n = if whole { SECTOR } else { SECTOR / 2 };
+        self.wear.erased(s, 50_000);
+        self.cycles[s as usize] += 1;
         self.bytes[s as usize * SECTOR..][..n].fill(0xFF);
         whole.then_some(()).ok_or(StorageError::EraseError)
     }
     fn protect(&mut self, on: bool) -> Result<(), StorageError> {
         self.locked = on;
         Ok(())
+    }
+    fn wear(&mut self, f: &mut dyn FnMut(&mut crate::storage::wear::Wear)) {
+        f(&mut self.wear);
     }
 }
 
@@ -165,7 +183,11 @@ impl Board {
             locked: false,
         }
     }
-    fn start(&mut self) -> Medium<'_> {
+    pub fn start(&mut self) -> Medium<'_> {
+        for m in &mut self.mem {
+            // It was in RAM.
+            m.wear = crate::storage::wear::Wear::NEW;
+        }
         let [f, a, b] = &mut self.mem;
         let key = |n| Zeroizing::new([n; 32]);
         Medium::open([f, a, b], &mut self.chip, key(7), key(9), self.locked)
@@ -188,14 +210,14 @@ fn picture(m: &mut Medium<'_>) -> Picture {
         .collect()
 }
 
-fn set(m: &mut Medium<'_>, s: usize, n: u8) -> Result<(), StorageError> {
+pub(crate) fn set(m: &mut Medium<'_>, s: usize, n: u8) -> Result<(), StorageError> {
     m.erase(s)?;
     m.program(s, 0, &[n; 100])?;
     m.commit()
 }
 
 /// Three states written.
-fn lived() -> Board {
+pub(crate) fn lived() -> Board {
     let mut b = Board::new();
     let mut m = b.start();
     assert_eq!(m.standing(), Standing::Ready);

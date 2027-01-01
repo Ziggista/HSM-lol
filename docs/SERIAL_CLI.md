@@ -78,7 +78,7 @@ The two web addresses go into each certificate that the CA signs: where its revo
 
 | Command | What it does | Login |
 | --- | --- | --- |
-| `HL` | State of the key store's copies, the secure chip and the backup lock | |
+| `HL` | State of the key store's copies, the secure chip and the backup lock. On the ball board also [how worn the memory chips are](STORAGE_HEALTH.md) | |
 | `RP` | Check every copy, and mend what differs | Either |
 | `OD` | Open a refused key store, to read only | Officer |
 | `AS ACCEPT` | Accept an older key store, after `OD`. What changed since is lost | Officer |
