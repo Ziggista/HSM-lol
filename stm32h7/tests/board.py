@@ -36,6 +36,11 @@ FLASH, A, B = range(3)
 MEMORIES = [0x60100000, 0x60600000, 0x60A00000]
 SIZE, IMAGE_AT = 4 << 20, 1 << 20
 SECTOR = 4096
+# As in emu/build.rs and app/build.rs.  Interrupts come on top of whatever a
+# command has on the stack: on a real board that is USB, which no emulated or
+# modelled board has.  So every command has to leave this much free, and
+# test_whole.py checks that USB needs less.
+STACK, FOR_USB = 128 << 10, 12 << 10
 
 
 def _model():

@@ -87,7 +87,7 @@ pub mod image_version;
 // storage/mod.rs via #[cfg(target_arch = "arm")].
 pub mod display;
 pub mod storage;
-#[cfg(target_arch = "arm")]
+#[cfg(any(target_arch = "arm", test))]
 pub mod transport;
 
 // No-op stubs for crate::cdc_log!/cdc_warn!/cdc_error! on non-ARM (host test) builds.

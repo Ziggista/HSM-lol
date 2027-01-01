@@ -341,18 +341,23 @@ impl<'d, D: Driver<'d>> CcidTransport<'d, D> {
     }
 
     pub async fn recv_apdu(&mut self) -> Result<Vec<u8, 4096>, CcidError> {
-        // Single receive buffer for multi-packet CCID messages.
-        // After extracting the APDU payload from an XfrBlock, the 10-byte
-        // CCID header is stripped in-place and the same buffer is returned,
-        // avoiding a second 4096-byte stack allocation.
-        let mut raw: Vec<u8, 4096> = Vec::new();
+        let mut raw = Vec::new();
+        self.recv_apdu_into(&mut raw).await?;
+        Ok(raw)
+    }
 
+    /// [`recv_apdu`](Self::recv_apdu) into the caller's buffer, for boards
+    /// where this runs on the stack that the commands run on: there each
+    /// 4 KB by value would be missing below them.
+    pub async fn recv_apdu_into(&mut self, raw: &mut Vec<u8, 4096>) -> Result<(), CcidError> {
+        // After extracting the APDU payload from an XfrBlock, the 10-byte
+        // CCID header is stripped in-place.
         loop {
             // ── Read CCID message from bulk-OUT endpoint ──────────────────
             raw.clear();
 
             // Read the 10-byte header first (may span multiple 64-byte packets)
-            let header = self.read_ccid_message(&mut raw).await?;
+            let header = self.read_ccid_message(raw).await?;
 
             // ── Dispatch on message type ──────────────────────────────────
             match header.msg_type {
@@ -398,7 +403,7 @@ impl<'d, D: Driver<'d>> CcidTransport<'d, D> {
                             self.pending_secure = true;
                             raw.clear();
                             let _ = raw.extend_from_slice(&apdu);
-                            return Ok(raw);
+                            return Ok(());
                         }
                         None => {
                             // bError: the offset of what we can't use.
@@ -429,7 +434,7 @@ impl<'d, D: Driver<'d>> CcidTransport<'d, D> {
                         let payload_len = header.length as usize;
                         raw.copy_within(CCID_HEADER_LEN.., 0);
                         raw.truncate(payload_len);
-                        return Ok(raw);
+                        return Ok(());
                     }
                 }
                 _ => {
@@ -500,15 +505,30 @@ impl<'d, D: Driver<'d>> CcidTransport<'d, D> {
         // Header and payload must travel in one USB bulk transfer.  Sending the
         // 10-byte header alone creates a short packet that terminates the transfer
         // before the APDU data arrives, leaving libccid with no response data.
-        let mut msg: Vec<u8, 4106> = Vec::new(); // 10 header + up to 4096 payload
-        msg.extend_from_slice(&hdr)
+        // So the first packet is put together here, and the rest goes out from
+        // where it is: no second copy of the response.
+        const FIRST: usize = BULK_MAX_PACKET_SIZE as usize - CCID_HEADER_LEN;
+        let (with_header, rest) = apdu_response.split_at(apdu_response.len().min(FIRST));
+        let mut first: Vec<u8, { BULK_MAX_PACKET_SIZE as usize }> = Vec::new();
+        first
+            .extend_from_slice(&hdr)
             .map_err(|_| CcidError::BufferOverflow)?;
-        msg.extend_from_slice(apdu_response)
+        first
+            .extend_from_slice(with_header)
             .map_err(|_| CcidError::BufferOverflow)?;
-        let total = msg.len();
-        self.write_response(&msg).await?;
-        // Zero-length packet if total is an exact multiple of the bulk packet size.
-        if total % BULK_MAX_PACKET_SIZE as usize == 0 {
+        // As in `write_response`: nothing of it for the next session.
+        let epoch = crate::SESSION_EPOCH.load(core::sync::atomic::Ordering::SeqCst);
+        let sent = self.write_packet(&first).await;
+        zeroize::Zeroize::zeroize(first.as_mut_slice());
+        sent?;
+        if !rest.is_empty() {
+            if crate::SESSION_EPOCH.load(core::sync::atomic::Ordering::SeqCst) != epoch {
+                return Err(CcidError::UsbDisconnected);
+            }
+            self.write_response(rest).await?;
+        }
+        // Zero-length packet if the total is an exact multiple of the bulk packet size.
+        if (CCID_HEADER_LEN + apdu_response.len()) % BULK_MAX_PACKET_SIZE as usize == 0 {
             self.write_response(&[]).await?;
         }
         Ok(())
@@ -812,3 +832,7 @@ impl Default for CcidHandler {
         Self::new()
     }
 }
+
+#[cfg(test)]
+#[path = "ccid_tests.rs"]
+mod tests;

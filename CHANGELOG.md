@@ -117,6 +117,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Making an ML-DSA-87 key from the ball board's serial port restarted the
+  box**, and M-of-N signing would have on a real one: start-up kept 50 KB of the
+  128 KB stack, and USB's interrupt took 25 KB more. Now they take none and 5 KB.
 - A backup chip that was away when an STM32U5 board started is used again after
   a check of every copy. Before, it stayed out until the next restart.
 - `mldsa-ca.py` took the first smart-card reader it found, so with several

@@ -155,6 +155,9 @@ pub struct Device {
 
 /// Everything up to the first command.  Thread mode, with [`super::install`]
 /// done and the time driver running.
+///
+/// Not inlined: in `main` its variables would stay on the stack for good.
+#[inline(never)]
 pub fn boot(parts: Parts) -> Device {
     use super::{chip, Light};
     let report = watchdog::boot_init();
@@ -1031,15 +1034,16 @@ async fn drop_session() {
 async fn serve_host<'d, D: embassy_usb::driver::Driver<'d>>(
     ccid: &mut CcidTransport<'d, D>,
     log: &mut embassy_usb::class::cdc_acm::Sender<'d, D>,
+    apdu: &mut heapless::Vec<u8, 4096>,
 ) {
     use super::{chip, Light};
     loop {
-        match ccid.recv_apdu().await {
-            Ok(mut apdu) => {
+        match ccid.recv_apdu_into(apdu).await {
+            Ok(()) => {
                 let epoch = ccid.apdu_epoch();
                 crate::APDU_EPOCH.store(epoch, SeqCst);
                 chip().light(Light::Green, false);
-                post_apdu(&apdu).await;
+                post_apdu(apdu).await;
                 zeroize::Zeroize::zeroize(apdu.as_mut_slice());
                 let Some(resp) = response_in_time(ccid).await else {
                     watchdog::starve(ResetCause::Core1Stall);
@@ -1106,6 +1110,10 @@ pub async fn usb<D: embassy_usb::driver::Driver<'static>>(driver: D) {
         cdc: CdcAcmState<'static>,
         session: Session,
     }
+    // Not in this function's state, which passes over the stack while it starts.
+    static APDU: static_cell::ConstStaticCell<heapless::Vec<u8, 4096>> =
+        static_cell::ConstStaticCell::new(heapless::Vec::new());
+    let apdu = APDU.take();
     static BUFFERS: StaticCell<Buffers> = StaticCell::new();
     let b = BUFFERS.init_with(|| Buffers {
         config: [0; 512],
@@ -1141,7 +1149,7 @@ pub async fn usb<D: embassy_usb::driver::Driver<'static>>(driver: D) {
     let host = async {
         loop {
             ccid.wait_connected().await;
-            serve_host(&mut ccid, &mut log).await;
+            serve_host(&mut ccid, &mut log, apdu).await;
         }
     };
     embassy_futures::join::join(device.run(), host).await;

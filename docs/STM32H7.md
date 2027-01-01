@@ -82,6 +82,7 @@ Good to know when changing the firmware:
 - **The compiler must not "outline"** (`.cargo/config.toml` turns it off): that makes functions which share code in ways that break between pieces. `inside.py` refuses such a build.
 - `inside-profile.txt` says which functions work together. A wrong or old one is never unsafe, only slow. After large changes, make a new one with `inside_profile.py`.
 - Variables and stack leave about 7 KB free in the default build.
+- **All commands and USB share the 128 KB stack**, and running out of it restarts the chip. The deepest job, M-of-N signing, takes 102 KB, and USB's interrupt about 5 KB on top. The tests keep 12 KB free for USB, because neither emulator has it. In `run.rs`, large values belong in statics or in functions that are not inlined: what `main` holds is gone for good.
 
 ## The three memories
 
