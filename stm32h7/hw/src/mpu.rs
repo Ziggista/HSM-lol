@@ -2,8 +2,9 @@
 //!
 //! The processor reads ahead by itself, and a read from an outside memory
 //! whose port isn't set up stops it for good.  So all of outside memory is
-//! closed, but for the 1 MB that the firmware runs from, and that only once
-//! the port works.
+//! closed, but for the 1 MB with the running firmware, and that only once
+//! the port works.  The firmware closes that too, but for moments, and its
+//! own rules for the chip's memory are in `inside_h7::mpu`.
 
 use cortex_m::peripheral::MPU;
 use pico2hsm_u5boot::outside::IMAGE_MAX;
@@ -15,7 +16,7 @@ pub enum Window {
     Shut,
     /// The loader fills it: every access goes out at once.
     Fill,
-    /// The firmware runs from it, and can't change it.
+    /// The firmware reads it, and can't change it.
     Run,
 }
 
@@ -24,8 +25,6 @@ const NOBODY: u32 = 0;
 const ALL: u32 = 3 << 24;
 const READ: u32 = 6 << 24;
 const PLAIN: u32 = 1 << 19;
-const THROUGH: u32 = 1 << 17;
-const BACK: u32 = (1 << 19) | (1 << 17) | (1 << 16);
 
 const fn size(bytes: u32) -> u32 {
     (bytes.trailing_zeros() - 1) << 1 | 1
@@ -63,18 +62,8 @@ pub fn window(state: Window) {
         let w = match state {
             Window::Shut => 0,
             Window::Fill => ALL | NO_CODE | PLAIN | size(IMAGE_MAX),
-            Window::Run => READ | THROUGH | size(IMAGE_MAX),
+            Window::Run => READ | NO_CODE | PLAIN | size(IMAGE_MAX),
         };
         region(2, WINDOW, w);
-    });
-}
-
-/// The rest, for the firmware: its data can't be run, its own flash is
-/// read past the cache (see `flash`), and nothing is at address zero.
-pub fn firmware() {
-    change(|| {
-        region(3, 0x2400_0000, ALL | NO_CODE | BACK | size(1 << 19));
-        region(4, crate::flash::BASE, ALL | NO_CODE | PLAIN | size(1 << 16));
-        region(5, 0, NOBODY | NO_CODE | size(1 << 18));
     });
 }

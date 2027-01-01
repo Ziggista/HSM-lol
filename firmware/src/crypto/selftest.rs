@@ -420,9 +420,16 @@ pub fn check_image(image: &[u8], sig: &ImageSignature, sig_at: usize) -> Option<
     if len > image.len() || hole.start < BOOT_BLOCK || hole.end > len {
         return Some(false);
     }
+    const CHUNK: usize = if cfg!(port) { 2 } else { 32 } * 1024;
     let mut h = Sha384::new();
     for part in [&image[BOOT_BLOCK..hole.start], &image[hole.end..len]] {
-        for chunk in part.chunks(32 * 1024) {
+        for chunk in part.chunks(CHUNK) {
+            #[cfg(port)]
+            let mut copy = [0; CHUNK];
+            #[cfg(port)]
+            crate::port::read_image(chunk, &mut copy[..chunk.len()]);
+            #[cfg(port)]
+            let chunk = &copy[..chunk.len()];
             h.update(chunk);
             crate::WATCHDOG_HEARTBEAT.fetch_add(1, Ordering::Relaxed);
         }

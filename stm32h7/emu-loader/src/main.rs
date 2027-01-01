@@ -5,7 +5,7 @@
 
 use cortex_m_rt::{entry, exception};
 use emu_hw_h7::{bytes, hold, Inside, ReadOnly, CODE, HOST, RUN};
-use pico2hsm_u5boot::image::{self_test, VECTORS};
+use pico2hsm_u5boot::image::{self_test, HEADER, VECTORS};
 use pico2hsm_u5boot::install::Refused;
 use pico2hsm_u5boot::outside::{start, CORE_MAX, IMAGE_MAX};
 
@@ -30,7 +30,7 @@ fn main() -> ! {
         stop("the signature check doesn't work");
     }
     let ram = bytes(RUN, IMAGE_MAX as usize);
-    let core = bytes(CODE, CORE_MAX);
+    let core = bytes(CODE + HEADER, CORE_MAX);
     let (f, a, b) = (&mut ReadOnly(0), &mut ReadOnly(1), &mut ReadOnly(2));
     match start(
         &mut [f, a, b],

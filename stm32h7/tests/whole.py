@@ -6,7 +6,13 @@ as the two programs use it.  The SE052F is the firmware's own model.
 It can't show anything about timing, signal quality, analogue values or USB,
 nor where the data sheet and this file agree on a mistake.  The idea and many
 of the parts are from the board's self-test (hsm-board-v6/ball/selftest/emu).
+
+The memory protection is enforced as the programs set it, in blocks of 4 KB,
+and a read that it stops goes to the fault handler as on the chip.  Unicorn
+has no notion of a running interrupt, so `mrs r0, ipsr` in `inside_isr` is
+answered here.
 """
+import collections
 import datetime
 import os
 import pathlib
@@ -15,13 +21,15 @@ import struct
 import time
 
 from unicorn import (UC_ARCH_ARM, UC_HOOK_CODE, UC_HOOK_MEM_UNMAPPED, UC_HOOK_MEM_WRITE, UC_MODE_MCLASS, UC_MODE_THUMB,
-                     UC_PROT_ALL, UC_PROT_EXEC, UC_PROT_READ, Uc, UcError, arm_const as R)
-from unicorn.unicorn_const import UC_HOOK_MEM_PROT
+                     UC_PROT_ALL, UC_PROT_EXEC, UC_PROT_READ, UC_PROT_WRITE, Uc, UcError, arm_const as R)
+from unicorn.unicorn_const import (UC_ERR_FETCH_PROT, UC_ERR_READ_PROT, UC_ERR_WRITE_PROT, UC_HOOK_MEM_PROT, UC_MEM_FETCH_PROT,
+                                   UC_MEM_READ_PROT)
 
 from board import BUILD, IMAGE_AT, SecureChip
 
 TRAMPOLINE = 0x1FF10000
 WINDOW = 0x90000000
+CODE, SMALL, MAIN, SLOW = 0, 0x20000000, 0x24000000, 0x30000000  # ITCM, DTCM, AXI, AHB memory
 GPIO = {0x58020000 + 0x400 * i: p for i, p in enumerate("ABCDEFGHIJKLMNOP")}
 MHZ = 400
 
@@ -337,6 +345,8 @@ class Rcc(Unit):
     def write(self, off, size, v):
         if off == 0x130 and v >> 16 & 1:
             v = 0
+        if off == 0x13C and v >> 29 & 3 == 3:
+            self.b.slow_on = True
         self.v[off] = v
 
 
@@ -356,8 +366,9 @@ class Flash(Unit):
 
     def __init__(self, *a):
         super().__init__(*a)
-        self.v[0x10], self.keys = 1, []
+        self.v[0x10], self.v[0x104], self.keys = 1, 1, []
         self.v.update(self.b.options)
+        self.v[0x26C] = self.v[0x268]
 
     def write(self, off, size, v):
         if off == 4:
@@ -371,10 +382,28 @@ class Flash(Unit):
             if v >> 5 & 1:
                 assert v & 4
                 n = v >> 6 & 7
-                assert n >= 6, "erases the loader"
+                assert n < 6 if self.b.filling else n >= 6, "erases the loader"
                 self.b.uc.mem_write(0x08000000 + n * 0x2000, b"\xff" * 0x2000)
                 v &= ~0x20
+        if self.b.filling and off in (0x100, 0x104, 0x26C):
+            return self.option(off, v)
         assert off < 0x18 or off in (0x28,), f"writes an option or lock register, {off:X}"
+        self.v[off] = v
+
+
+    def option(self, off, v):
+        """The one option word that a program here may change."""
+        if off == 0x100:
+            self.keys.append(v)
+            if self.keys[-2:] == [0x08192A3B, 0x4C5D6E7F]:
+                self.v[0x104] = 0
+            return
+        assert not self.v[0x104] & 1, "the option bytes are locked"
+        if off == 0x26C:
+            assert self.v[0x104] & 2, "nothing says that options change"
+            assert not v & ~0x3FF and not v & 0x44, "reserved bits"
+            # How the memory is shared out changes at the next start.
+            self.b.options[0x268] = self.v[0x268] = v
         self.v[off] = v
 
 
@@ -696,6 +725,7 @@ class Usart(Unit):
     def write(self, off, size, v):
         if off == 0 and v & 1:
             assert abs(100_000_000 / 115_200 / self.v[0xC] - 1) < 0.01 and not v >> 15 & 1, "the wrong speed"
+            assert self.b.units[0x58024400].v.get(0x54, 0) & 7 == 0, "counts from another clock"
             self.b.wired(7, "A9", "A10")
         if off == 0x20:
             self.lost = self.lost and not v & 8
@@ -750,9 +780,15 @@ class Rtc(Unit):
 class Core(Unit):
     """The processor's own registers, as far as they matter here."""
 
+    def __init__(self, *a):
+        super().__init__(*a)
+        self.v[0xD94] = 0
+
     def read(self, off, size):
         if off == 0xD90:
             return 0x1000
+        if off in (0xD9C, 0xDA0):
+            return self.b.regions.get(self.v.get(0xD98, 0), (0, 0))[off == 0xDA0]
         return self.v.get(off, 0)
 
     def write(self, off, size, v):
@@ -770,9 +806,23 @@ class Core(Unit):
             raise Restart("itself")
         if off == 0xD08:
             assert v % 1024 == 0, "a vector table must be aligned to its size"
-        if off == 0xDA0:
-            region = self.v.get(0xD98, 0)
-            b.regions[region] = (self.v.get(0xD9C, 0), v)
+        if off in (0xD28, 0xD2C):  # what is written is taken back
+            self.v[off] = self.v.get(off, 0) & ~v
+            return
+        if off in (0xD94, 0xD9C, 0xDA0):
+            # The last two are those of the region that 0xD98 names.
+            n = self.v.get(0xD98, 0)
+            base, is_ = b.regions.get(n, (0, 0))
+            if off == 0xD94:
+                b.may_change |= self.v[off] != v
+                self.v[off] = v
+                return
+            assert not (off == 0xD9C and v & 16), "the region's number is set another way"
+            new = (v, is_) if off == 0xD9C else (base, v)
+            assert not (new[1] & 1 and new[0] & (2 << (new[1] >> 1 & 31)) - 1), "a region starts at a multiple of its size"
+            b.may_change |= b.regions.get(n) != new
+            b.regions[n] = new
+            return
         if size < 4:  # priorities are bytes
             low, mask = 8 * (off & 3), (1 << 8 * size) - 1
             off &= ~3
@@ -783,11 +833,123 @@ class Core(Unit):
         return self.v.get(0x100 + n // 32 * 4, 0) >> n % 32 & 1
 
 
+# ─── Loading a new board ─────────────────────────────────────────────────────
+
+
+class St:
+    """ST's own loader in the chip's ROM, on USART1, as AN3155 and AN2606
+    (table 149) tell it.  It doesn't run on the emulated processor."""
+    OWN = range(0x24020000, 0x24024000)
+
+    def __init__(self, board):
+        self.b, self.speed, self.at = board, False, self.question()
+        next(self.at)
+
+    def take(self, byte):
+        if not self.speed:
+            # It measures the speed by the first byte, whatever that is.
+            assert byte == 0x7F, "puts ST's loader off"
+            self.speed = True
+            self.b.st_said += b"\x79"
+        else:
+            self.at.send(byte)
+
+    def address(self):
+        a = bytes([(yield), (yield), (yield), (yield)])
+        good = (yield) == a[0] ^ a[1] ^ a[2] ^ a[3]
+        a = int.from_bytes(a, "big")
+        good = good and a % 4 == 0 and any(m >= MAIN and m <= a < m + n for m, n in self.b.blocks.items()) and a not in self.OWN
+        self.b.st_said += b"\x79" if good else b"\x1f"
+        return a if good else None
+
+    def question(self):
+        while True:
+            op = yield
+            if (yield) != op ^ 0xFF or op not in (2, 0x11, 0x21, 0x31):
+                self.b.st_said += b"\x1f"
+                continue
+            self.b.st_said += b"\x79"
+            if op == 2:
+                self.b.st_said += b"\x01\x04\x85\x79"
+                continue
+            a = yield from self.address()
+            if a is None:
+                continue
+            if op == 0x21:
+                yield from self.go(a)
+            n = yield
+            if op == 0x11:
+                assert (yield) == n ^ 0xFF
+                self.b.st_said += b"\x79" + bytes(self.b.uc.mem_read(a, n + 1))
+                continue
+            d = bytearray()
+            while len(d) <= n:
+                d.append((yield))
+            x = n
+            for i in d:
+                x ^= i
+            assert (yield) == x and len(d) % 4 == 0
+            self.b.uc.mem_write(a, bytes(d))
+            self.b.st_said += b"\x79"
+
+    def go(self, a):
+        """It leaves its own clocks behind, to be on the safe side."""
+        b = self.b
+        b.rom, b.filling = None, True
+        rcc = b.units[0x58024400].v
+        rcc[0], rcc[0x10], rcc[0x54] = 1 | 1 << 24, 3, 3
+        sp, b.pc = struct.unpack("<2I", b.uc.mem_read(a, 8))
+        b.uc.reg_write(R.UC_ARM_REG_SP, sp)
+        yield
+
+
+class Line:
+    """The PC's end of SERIAL USB, with what first_load.py uses of pyserial.
+    `hook(line)` is called before each read, to do things to the board."""
+
+    def __init__(self, board):
+        self.b, self.parity, self.timeout, self.at, self.hook = board, "N", 1, 0, None
+
+    def heard(self):
+        return self.b.st_said if self.b.rom or self.b.st_said else self.b.said[self.at:]
+
+    def take(self, n):
+        d = self.heard()[:n]
+        if self.b.rom or self.b.st_said:
+            self.b.st_said = self.b.st_said[n:]
+        else:
+            self.at += len(d)
+        return d
+
+    def reset_input_buffer(self):
+        self.b.st_said, self.at = b"", len(self.b.said)
+
+    def write(self, d):
+        if not self.b.rom:
+            self.b.typed += d
+            return
+        for x in d:
+            assert self.parity == "E", "ST's loader wants a parity bit"
+            self.b.rom.take(x)
+
+    def read(self, n):
+        b = self.b
+        if self.hook:
+            self.hook(self)
+        if b.pc is not None and len(self.heard()) < n:
+            end = b.us + self.timeout * 1e6
+            b.run(lambda: len(self.heard()) >= n or b.us > end, real_s=600)
+        return self.take(n)
+
+
 # ─── The board ───────────────────────────────────────────────────────────────
 
 # Option bytes of a chip set up as docs/STM32H7.md says: closed, our loader
 # first, its sectors write-protected and hidden.
-CLOSED = {0x200: 0x51, 0x208: 0x6A << 24, 0x218: 0xC0, 0x230: 223 << 16}
+# `MEMORY`: 192 KB of code memory and no check bits in main memory, which every
+# board needs; `NEW`: as the chip comes.
+MEMORY, NEW = {0x268: 2}, {0x268: 0x100}
+CLOSED = {**MEMORY, 0x200: 0x51, 0x208: 0x6A << 24, 0x218: 0xC0, 0x230: 223 << 16}
 TIM2, TAMP, USART1 = 51, 13, 82
 
 
@@ -798,7 +960,7 @@ class Board:
     def __init__(self, image=None, number=1, options=None, **more):
         self.loader = program(BUILD / "loader-h7")[1]
         assert len(self.loader) <= 48 << 10
-        self.number, self.options = number, options or {}
+        self.number, self.options = number, dict(MEMORY if options is None else {**MEMORY, **options})
         self.us, self.written = 0, set()
         self.no_hse, self.no_rng, self.case, self.ok = True, False, False, False
         self.switch = {i: i <= 4 for i in range(1, 9)}
@@ -806,8 +968,10 @@ class Board:
         self.typed, self.said, self.calendar, self.held = bytearray(), b"", None, ""
         self.w25, self.a, self.bb, self.aps = W25(self), M95(self, "A"), M95(self, "B"), Aps(self)
         self.flash = bytearray(self.loader.ljust(0x10000, b"\xff"))
-        self.quick = 0  # see `on_transfer`
+        self.quick = None  # see `on_transfer`
+        self.faults = collections.Counter()  # reads that went to the fault handler, and everything else that did
         self.backup, self.restarts, self.nxp, self.reds = {}, [], None, []
+        self.boot, self.rom, self.st_said, self.filling = False, None, b"", False  # the BOOT button; ST's loader; fill-h7
         if image:
             for m in (self.w25, self.a, self.bb):
                 m.mem[IMAGE_AT:IMAGE_AT + len(image)] = image
@@ -834,9 +998,18 @@ class Board:
         uc.mem_write(0x08000000, bytes(self.flash))
         uc.mem_map(0x08FFF000, 0x1000)
         uc.mem_write(0x08FFF800, struct.pack("<3I", self.number, 2, 3))
-        # Without the tightly coupled memories, which neither program uses.
-        for base, size in ((0x24000000, 0x72000), (TRAMPOLINE, 0x1000)):
+        uc.mem_map(TRAMPOLINE, 0x1000)
+        # What the option word shares out.  The slow memory has no clock yet.
+        word = self.options[0x268]
+        code = {1: 64 << 10, 2: 128 << 10}.get(word & 3, 0)
+        assert not word & 0x70
+        self.blocks = {CODE: 0x10000 + code, SMALL: 0x10000, MAIN + code: (0x60000 if word >> 8 & 1 else 0x72000) - code}
+        for base, size in self.blocks.items():
             uc.mem_map(base, size)
+            # It holds anything at all, and not zeros.
+            uc.mem_write(base, b"\xA5" * size)
+        self.allowed = dict.fromkeys(self.blocks, UC_PROT_ALL)
+        self.slow_on = self.may_change = False
         u = self.units = {base: Gpio(self, base) for base in GPIO}
 
         def add(base, c, *x):
@@ -860,13 +1033,18 @@ class Board:
                            (0xE000E000, 0x1000), (0xE0040000, 0x1000)):
             uc.mmio_map(base, size, self.on_read, base, self.on_write, base)
         uc.hook_add(UC_HOOK_MEM_WRITE, self.on_flash, begin=0x08000000, end=0x0800FFFF)
-        self.fault = self.error = None
+        self.fault = self.error = self.at_fault = None
         uc.hook_add(UC_HOOK_MEM_UNMAPPED | UC_HOOK_MEM_PROT, self.on_nothing)
         uc.reg_write(R.UC_ARM_REG_C1_C0_2, 0xF << 20)
         uc.reg_write(R.UC_ARM_REG_FPEXC, 0x40000000)
         sp, self.pc = struct.unpack_from("<2I", self.flash)
         uc.reg_write(R.UC_ARM_REG_SP, sp)
         self.look, self.red = 0, None
+        self.rom, self.st_said, self.filling = None, b"", False
+        if self.boot:
+            self.rom, self.pc = St(self), None
+        elif sp == 0xFFFFFFFF:
+            self.pc = None  # nothing to start
 
     def tick(self, us):
         self.us += us
@@ -917,6 +1095,8 @@ class Board:
             self.same = None
             if base == 0xE000E000:
                 self.core.write(off, size, v)
+                if self.may_change:
+                    self.stop()
                 if self.pending:
                     # At the next read: a write that stops is done twice.
                     self.look = 0
@@ -926,7 +1106,7 @@ class Board:
                 u.write(at & 0x3FF, size, v & (1 << 8 * size) - 1)
             else:
                 self.other[at] = v
-            if self.working or self.hide:
+            if self.working or self.hide or self.slow_on and SLOW not in self.blocks:
                 self.stop()
         except (Exception, Restart) as e:  # noqa: BLE001
             self.stop(e)
@@ -934,16 +1114,19 @@ class Board:
     def on_flash(self, uc, _, at, size, v, *__):
         try:
             assert self.units[0x52002000].v[0x10] & 3 == 2, "writes to flash with the lock closed"
-            assert at >= 0x0800C000, "writes over the loader"
+            assert (at < 0x0800C000) == self.filling, "writes over the loader"
             assert bytes(uc.mem_read(at, size)) == b"\xff" * size, "writes flash twice"
         except AssertionError as e:
             self.stop(e)
 
     def on_transfer(self, uc, at, size, _):
-        """`quick`: the address of the firmware's `transfer(self, buf)` for
-        the backup chips.  Does the whole of it at once, for tests that move
-        megabytes; the others go through the port's registers."""
+        """`quick`: where the firmware's `transfer(self, buf)` for the backup
+        chips runs, and its first bytes, since other pieces run there too.
+        Does the whole of it at once, for tests that move megabytes; the
+        others go through the port's registers."""
         try:
+            if uc.mem_read(at, len(self.quick[1])) != self.quick[1]:
+                return
             result, _, buf, n = (uc.reg_read(r) for r in (R.UC_ARM_REG_R0, R.UC_ARM_REG_R1, R.UC_ARM_REG_R2, R.UC_ARM_REG_R3))
             chip = next((c for c in (self.a, self.bb) if c.selected), None)
             if chip:
@@ -956,7 +1139,11 @@ class Board:
 
     def on_nothing(self, uc, kind, at, size, v, _):
         self.fault = f"may not touch {at:08X}"
+        self.at_fault = kind, at
         return False
+
+    def on_isr(self, uc, *_):
+        uc.reg_write(R.UC_ARM_REG_R0, 16 + self.inside[-1][2])
 
     # Wires
 
@@ -1038,8 +1225,11 @@ class Board:
         """Start the most urgent one that may, or go back from one."""
         uc = self.uc
         if self.inside and uc.reg_read(R.UC_ARM_REG_PC) == TRAMPOLINE:
-            _, saved = self.inside.pop()
-            uc.context_restore(saved)
+            _, saved, _ = self.inside.pop()
+            if saved is None:
+                self.after_fault()
+            else:
+                uc.context_restore(saved)
         if uc.reg_read(R.UC_ARM_REG_PRIMASK) & 1 or uc.reg_read(R.UC_ARM_REG_FAULTMASK) & 1:
             return
         waiting = [(self.priority(n), n) for n in self.pending if self.core.enabled(n)]
@@ -1047,34 +1237,110 @@ class Board:
             return
         level, n = min(waiting)
         self.pending.discard(n)
-        self.inside.append((level, uc.context_save()))
+        self.inside.append((level, uc.context_save(), n))
         # As a call between two instructions, below all that is on the stack.
-        table = self.core.v.get(0xD08, 0x08000000)
         uc.reg_write(R.UC_ARM_REG_SP, uc.reg_read(R.UC_ARM_REG_SP) - 128 & ~7)
-        uc.reg_write(R.UC_ARM_REG_LR, TRAMPOLINE | 1)
-        uc.reg_write(R.UC_ARM_REG_PC, struct.unpack("<I", uc.mem_read(table + 4 * (16 + n), 4))[0])
+        self.jump(16 + n)
+
+    def jump(self, n):
+        """To the handler of exception `n`."""
+        table = self.core.v.get(0xD08, 0x08000000)
+        self.uc.reg_write(R.UC_ARM_REG_LR, TRAMPOLINE | 1)
+        self.uc.reg_write(R.UC_ARM_REG_PC, struct.unpack("<I", self.uc.mem_read(table + 4 * n, 4))[0])
+
+    SAVED = [R.UC_ARM_REG_R0, R.UC_ARM_REG_R1, R.UC_ARM_REG_R2, R.UC_ARM_REG_R3, R.UC_ARM_REG_R12, R.UC_ARM_REG_LR,
+             R.UC_ARM_REG_PC, R.UC_ARM_REG_XPSR, *range(R.UC_ARM_REG_S0, R.UC_ARM_REG_S0 + 16), R.UC_ARM_REG_FPSCR]
+
+    def to_fault(self):
+        """The memory protection has stopped something: to the fault handler,
+        with the long frame, which has the floating point registers too."""
+        uc, (kind, at) = self.uc, self.at_fault
+        reads, runs = kind == UC_MEM_READ_PROT, kind == UC_MEM_FETCH_PROT
+        self.faults["window" if reads and WINDOW <= at < WINDOW + (1 << 20) else self.fault] += 1
+        if self.inside and self.inside[-1][0] < 0:
+            raise AssertionError(f"locks up: {self.fault} in the fault handler")
+        self.fault = self.at_fault = None
+        v = self.core.v
+        v[0xD28] = v.get(0xD28, 0) | (1 if runs else 0x82)
+        v[0xD2C] = v.get(0xD2C, 0) | 1 << 30
+        if not runs:
+            v[0xD34] = at
+        regs = uc.reg_read_batch(self.SAVED)
+        sp = uc.reg_read(R.UC_ARM_REG_SP)
+        frame = sp - 104 & ~7
+        regs = [*regs[:7], regs[7] & ~0x3FF | (frame + 104 != sp) << 9, *regs[8:]]
+        uc.mem_write(frame, struct.pack("<26I", *regs, 0))
+        uc.reg_write(R.UC_ARM_REG_SP, frame)
+        self.inside.append((-1, None, None))
+        self.jump(3)
+
+    def after_fault(self):
+        uc = self.uc
+        frame = uc.reg_read(R.UC_ARM_REG_SP)
+        regs = list(struct.unpack("<25I", uc.mem_read(frame, 100)))
+        skipped, regs[7] = regs[7] >> 9 & 1, regs[7] & ~0x3FF | 1 << 24
+        uc.reg_write(R.UC_ARM_REG_SP, frame + 104 + 4 * skipped)
+        uc.reg_write_batch(list(zip(self.SAVED, [*regs[:6], regs[6] | 1, *regs[7:]])))
+
+    def may(self, at):
+        """What the memory protection lets the processor do there."""
+        if not self.core.v[0xD94] & 1:
+            return UC_PROT_ALL
+        for n in range(15, -1, -1):
+            base, is_ = self.regions.get(n, (0, 0))
+            size = 2 << (is_ >> 1 & 31)
+            off = at - (base & ~31)
+            if is_ & 1 and 0 <= off < size and (size < 256 or not is_ >> 8 + off // (size // 8) & 1):
+                do = {0: 0, 3: UC_PROT_READ | UC_PROT_WRITE, 6: UC_PROT_READ}[is_ >> 24 & 7]
+                return do | (UC_PROT_EXEC if do and not is_ >> 28 & 1 else 0)
+        # The processor's own map: nothing runs from the units and above.
+        return UC_PROT_ALL
+
+    def protect(self):
+        self.may_change = False
+        for base, size in self.blocks.items():
+            # Past the first KB, which has its own rule (`guarded`).
+            now = self.may(base + 0x800)
+            assert now == self.may(base + size - 1), "a rule for half a memory"
+            if now != self.allowed[base]:
+                self.uc.mem_protect(base, size, now)
+                self.allowed[base] = now
+
+    def guarded(self):
+        """Nobody gets anything from address zero."""
+        return self.may(CODE) == 0
+
+    def add(self, base, size):
+        self.uc.mem_map(base, size)
+        self.blocks[base], self.allowed[base] = size, UC_PROT_ALL
+        self.protect()
 
     def around(self):
         if self.error:
             raise self.error
         if self.working:
             self.working = False
-            if WINDOW not in [b for b, _, _ in self.uc.mem_regions()]:
+            if WINDOW not in self.blocks:
                 # Only the first megabyte: the rest is shut.
-                self.uc.mem_map(WINDOW, 1 << 20, UC_PROT_ALL)
+                self.add(WINDOW, 1 << 20)
+        if self.slow_on and SLOW not in self.blocks:
+            self.add(SLOW, 0x8000)
+        if self.may_change:
+            self.protect()
         if self.hide:
             self.hide = False
             self.flash[:] = self.uc.mem_read(0x08000000, 0x10000)
             if self.options.get(0x230):
                 self.uc.mem_protect(0x08000000, 7 * 0x2000, 0)
-            self.uc.mem_protect(WINDOW, 1 << 20, UC_PROT_READ | UC_PROT_EXEC)
             self.in_firmware = True
+            core = bytes(self.uc.mem_read(CODE, 96 << 10))
+            isr = struct.unpack_from("<I", core, 0x400 + 4 * 16)[0] & ~1
+            self.uc.hook_add(UC_HOOK_CODE, self.on_isr, begin=(at := core.index(b"\xef\xf3\x05\x80", isr) + 4), end=at)
             if self.quick:
-                self.uc.hook_add(UC_HOOK_CODE, self.on_transfer, begin=self.quick, end=self.quick)
+                self.uc.hook_add(UC_HOOK_CODE, self.on_transfer, begin=self.quick[0], end=self.quick[0])
             _, shut = self.regions[0]
-            base, window = self.regions[2]
             assert shut >> 24 & 7 == 0 and shut & 1, "the other outside memory is shut"
-            assert base & ~31 == WINDOW and window >> 24 & 7 == 6 and not window >> 28 & 1, "read and run only"
+            assert self.allowed[WINDOW] == UC_PROT_READ, "nothing changes the image any more, and nothing runs there"
 
     def run(self, until, limit_s=120, real_s=100):
         """Until `until()` is true: in the board's own seconds, and ours."""
@@ -1089,7 +1355,11 @@ class Board:
                 self.asked = False
                 try:
                     uc.emu_start(self.pc | 1, TRAMPOLINE, timeout=90_000_000)
-                except UcError:
+                except UcError as e:
+                    if self.at_fault and e.errno in (UC_ERR_READ_PROT, UC_ERR_WRITE_PROT, UC_ERR_FETCH_PROT) and not self.error:
+                        self.to_fault()
+                        self.pc = uc.reg_read(R.UC_ARM_REG_PC)
+                        continue
                     # "Wait for event", which Unicorn doesn't know; it has
                     # passed it by.
                     pc = uc.reg_read(R.UC_ARM_REG_PC)

@@ -254,6 +254,12 @@ pub fn erase(gate: Gate) -> Result<(), u16> {
     with(|f| f.chip.erase(gate)).map_err(|_| SW_CHIP)
 }
 
+/// It has held a store key, and holds none now.  A chip that never had one
+/// says nothing about the copies that are left: it may be another chip.
+pub fn store_key_gone() -> bool {
+    matches!(state(), Ok(Some(s)) if *s.key == [0; 32] && s.root == [0; 32])
+}
+
 /// The newest state of a store outside the main chip; `None`: the chip was
 /// never told one.
 pub fn state() -> Result<Option<State>, ChipError> {

@@ -95,6 +95,8 @@ pub(crate) unsafe fn open<T>(write: bool, f: impl FnOnce() -> T) -> T {
     change(WINDOW, NOBODY | WINDOW_IS);
     if write {
         change(CODE, READ | CODE_IS);
+        // Forget where the old code used to branch.
+        (*cortex_m::peripheral::CBP::PTR).bpiall.write(0);
     }
     barrier();
     r

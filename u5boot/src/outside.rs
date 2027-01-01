@@ -33,9 +33,9 @@ pub const PAGES: u32 = 8;
 /// Where each memory has the image, and the most it may take.
 pub const IMAGE_AT: u32 = 1 << 20;
 pub const IMAGE_MAX: u32 = 1 << 20;
-/// The first part of it, which runs from memory inside the chip: as much as
-/// `inside.py` may use.
-pub const CORE_MAX: usize = 96 << 10;
+/// What comes after the header, the core, runs from memory inside the chip:
+/// as much as `inside.py` may use.
+pub const CORE_MAX: usize = (96 << 10) - HEADER;
 /// Where a new one waits, on the flash only, in [`PAGE`]s of the flash.
 pub const STAGING: u32 = (4 << 20) / PAGE;
 pub const STAGING_PAGES: u32 = IMAGE_MAX / PAGE;
@@ -64,16 +64,23 @@ impl PageFlash for InRam<'_> {
     }
 }
 
-/// The same, with the first part in other memory.
-struct InTwo<'a>(&'a [u8], &'a [u8]);
+/// The same, with what comes after the header, the core, in other memory.
+struct InTwo<'a> {
+    core: &'a [u8],
+    ram: &'a [u8],
+}
 
 impl PageFlash for InTwo<'_> {
     fn read(&self, at: u32, buf: &mut [u8]) -> bool {
-        let (at, n) = (at as usize, buf.len());
-        let first = self.0.len().saturating_sub(at).min(n);
-        let (a, b) = buf.split_at_mut(first);
-        (a.is_empty() || InRam(self.0).read(at as u32, a))
-            && InRam(self.1).read((at + first) as u32, b)
+        let at = at as usize;
+        let Some(from) = self.ram.get(at..).and_then(|s| s.get(..buf.len())) else {
+            return false;
+        };
+        for (i, (to, outside)) in buf.iter_mut().zip(from).enumerate() {
+            let inside = (at + i).checked_sub(HEADER).and_then(|i| self.core.get(i));
+            *to = *inside.unwrap_or(outside);
+        }
+        true
     }
     fn program(&self, _: u32, _: &[u8; QUAD]) -> bool {
         false
@@ -124,8 +131,8 @@ fn load(slot: &mut dyn Slot, ram: &mut [u8], tick: &mut dyn FnMut()) -> bool {
     })
 }
 
-/// Find an image that may run and leave it in `ram`, and its first part
-/// also in `core`, which is what was checked.  Also says from which of
+/// Find an image that may run and leave it in `ram`, and the part after its
+/// header also in `core`, which is what was checked.  Also says from which of
 /// `slots` it came: 0 is the flash.
 pub fn start(
     slots: &mut [&mut dyn Slot],
@@ -144,10 +151,10 @@ pub fn start(
             continue;
         }
         tick();
-        for (to, from) in core.iter_mut().zip(ram.iter()) {
+        for (to, from) in core.iter_mut().zip(ram.iter().skip(HEADER)) {
             *to = *from;
         }
-        let Some(h) = good(&InTwo(core, ram), 0, keys, pause) else {
+        let Some(h) = good(&InTwo { core, ram }, 0, keys, pause) else {
             continue;
         };
         // Read again, also against glitches.
@@ -181,11 +188,12 @@ pub enum Outcome {
     Failed,
 }
 
-fn sector_of(flash: &dyn PageFlash, len: u32, s: u32) -> Option<[u8; SECTOR]> {
+/// Sector `s` of the image of `len` bytes that starts at `first`.
+fn sector_of(flash: &dyn PageFlash, first: u32, len: u32, s: u32) -> Option<[u8; SECTOR]> {
     let mut b = [0xFF; SECTOR];
     let at = s * SECTOR as u32;
-    let n = (len - at).min(SECTOR as u32) as usize;
-    flash.read(STAGING * PAGE + at, &mut b[..n]).then_some(b)
+    let n = len.saturating_sub(at).min(SECTOR as u32) as usize;
+    flash.read(first + at, &mut b[..n]).then_some(b)
 }
 
 fn same(slot: &mut dyn Slot, s: u32, want: &[u8; SECTOR]) -> bool {
@@ -198,7 +206,7 @@ fn put(slot: &mut dyn Slot, waiting: &dyn PageFlash, len: u32, tick: &mut dyn Fn
     let sectors = len.div_ceil(SECTOR as u32);
     let mut get = |s| {
         tick();
-        sector_of(waiting, len, s)
+        sector_of(waiting, STAGING * PAGE, len, s)
     };
     if (0..sectors).all(|s| get(s).is_some_and(|b| same(slot, s, &b))) {
         return true;
@@ -254,23 +262,14 @@ pub fn install(
     })
 }
 
-fn sector_in(image: &[u8], s: u32) -> [u8; SECTOR] {
-    let from = image.get(s as usize * SECTOR..).unwrap_or_default();
-    let mut want = [0xFF; SECTOR];
-    let n = from.len().min(SECTOR);
-    want[..n].copy_from_slice(&from[..n]);
-    want
-}
-
-/// Sector `s` of a memory's image is that of `running`.
-pub fn same_as(slot: &mut dyn Slot, running: &[u8], s: u32) -> bool {
-    same(slot, s, &sector_in(running, s))
+/// Sector `s` of a memory's image is that of `running`, of `len` bytes.
+pub fn same_as(slot: &mut dyn Slot, running: &dyn PageFlash, len: u32, s: u32) -> bool {
+    sector_of(running, 0, len, s).is_some_and(|want| same(slot, s, &want))
 }
 
 /// Make it so.
-pub fn restore(slot: &mut dyn Slot, running: &[u8], s: u32) -> bool {
-    let want = sector_in(running, s);
-    slot.replace(s, &want) && same(slot, s, &want)
+pub fn restore(slot: &mut dyn Slot, running: &dyn PageFlash, len: u32, s: u32) -> bool {
+    sector_of(running, 0, len, s).is_some_and(|want| slot.replace(s, &want) && same(slot, s, &want))
 }
 
 #[cfg(test)]
@@ -357,7 +356,7 @@ mod tests {
             );
             r.map(|(h, i)| {
                 assert_eq!(self.ram[..HEADER], h.raw);
-                assert_eq!(self.ram[..5_000], self.core);
+                assert_eq!(self.ram[HEADER..][..5_000], self.core);
                 (h.security_version(), i)
             })
         }
@@ -515,8 +514,9 @@ mod tests {
         let mut r = Rig::new(&fuel, key, &good);
         r.mem[2].bytes[5_000] ^= 1;
         r.mem[2].bytes[19_999] ^= 1;
+        let (ram, len) = (&InRam(&good), good.len() as u32);
         let fixed = [0, 1, 2, 3, 4]
-            .map(|s| !same_as(&mut r.mem[2], &good, s) && restore(&mut r.mem[2], &good, s));
+            .map(|s| !same_as(&mut r.mem[2], ram, len, s) && restore(&mut r.mem[2], ram, len, s));
         assert_eq!(fixed, [false, true, false, false, true]);
         assert_eq!(r.holds(&good), [true; 3]);
     }

@@ -177,6 +177,9 @@ pub(super) fn open_store(
     (ks, r)
 }
 
+/// A wipe makes locked backups unreadable, so the lock doesn't stop it.
+pub(super) const LOCK_STOPS_WIPE: bool = false;
+
 pub(super) fn wipe(
     job: zeroise::Job,
     _: &dyn PageFlash,
@@ -185,7 +188,13 @@ pub(super) fn wipe(
     each: &mut dyn FnMut(&crate::port::screen::Lines),
 ) -> zeroise::Report {
     let Memories { flash, a, b, .. } = m;
-    zeroise::wipe_outside(job, [flash, a, b], secure_chip, each)
+    zeroise::wipe_outside(
+        job,
+        [flash, a, b],
+        secure_chip,
+        &mut vault::store_key_gone,
+        each,
+    )
 }
 
 /// The backup lock has been turned.  Off: the backups are brought up to date.
