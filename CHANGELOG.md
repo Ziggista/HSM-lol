@@ -37,6 +37,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   USB, and PINs from the computer are refused unless the SO-PIN allows them.
   OpenSC sees a reader with a PIN pad. Never run on a real board.
 - `mldsa-ca.py set-up`, `new-user-pin`, `change-pin` and `pins-from`.
+- **The family 6 ball board's firmware runs inside the chip.** The program is
+  still kept in the memory outside, but every piece of it is copied in and
+  hashed before it runs, and every constant before it is used. It needs 192 KB
+  of code memory, an option of the chip that `first_load.py` sets; the loader
+  blinks 8 times without (`docs/STM32H7.md`). Never run on a real board.
 - **Family 6, ball version** (STM32H7S3L8H6H, `stm32h7/`, `docs/STM32H7.md`):
   keys and firmware on three memories outside the chip, none of them trusted,
   with the SE052F vouching for the newest key store. The loader starts from any
