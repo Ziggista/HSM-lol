@@ -90,6 +90,9 @@ pub trait MirrorChip {
 /// What the redundancy has seen since power-up (STORE HEALTH).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Health {
+    /// The first copy is not in use.  Only where it isn't the working copy
+    /// (`vouched`).
+    pub main_lost: bool,
     /// Chip answers and holds a full copy.
     pub chip_ok: [bool; CHIPS],
     /// Internal sectors restored from a chip or by majority.
@@ -109,7 +112,10 @@ pub struct Health {
 impl Health {
     /// Every copy works and nothing is lost.
     pub fn whole(&self) -> bool {
-        self.chip_ok == [true; CHIPS] && self.unrepaired == 0 && self.chip_errors == 0
+        !self.main_lost
+            && self.chip_ok == [true; CHIPS]
+            && self.unrepaired == 0
+            && self.chip_errors == 0
     }
 
     /// Everything put right since power-up.
@@ -742,6 +748,12 @@ pub trait SpiPort {
 /// once-per-16-bytes limit of page program (0x0A) does not apply.
 pub struct M95p<S>(pub S);
 
+/// The 4 MiB one of the family, with all of it in use.
+pub struct M95p32<S>(pub M95p<S>);
+
+/// Bytes of the largest chip of the family.
+const LARGEST: u32 = 4 << 20;
+
 /// How [`M95p::wipe`] ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Wiped {
@@ -773,14 +785,19 @@ impl<S: SpiPort> M95p<S> {
     }
 
     /// Erase all the firmware ever writes to, and see that it is blank.
-    pub fn wipe(&mut self, mut each: impl FnMut()) -> Wiped {
+    pub fn wipe(&mut self, each: impl FnMut()) -> Wiped {
+        self.wipe_sectors(&[(0, CHIP_BYTES / SECTOR as u32)], each)
+    }
+
+    /// The same for these runs of sectors (first, count).
+    pub fn wipe_sectors(&mut self, runs: &[(u32, u32)], mut each: impl FnMut()) -> Wiped {
         if !self.probe() {
             return Wiped::NoAnswer;
         }
         if self.protect(false).is_err() {
             return Wiped::Locked;
         }
-        for s in 0..CHIP_BYTES / SECTOR as u32 {
+        for s in runs.iter().flat_map(|&(first, n)| first..first + n) {
             each();
             if self.erase_sector(s).is_err() {
                 // The switch may have been turned on just now.
@@ -791,6 +808,13 @@ impl<S: SpiPort> M95p<S> {
             }
         }
         Wiped::Yes
+    }
+
+    /// Its size in bytes, from the JEDEC ID: ST, SPI, 2^n bytes.
+    fn size(&mut self) -> Option<u32> {
+        let mut id = [0x9F, 0, 0, 0];
+        self.frame(&mut id, &mut []).ok()?;
+        (id[1..3] == [0x20, 0x00] && (0x14..=0x16).contains(&id[3])).then(|| 1 << id[3])
     }
 
     fn frame(&mut self, head: &mut [u8], body: &mut [u8]) -> Result<(), StorageError> {
@@ -824,7 +848,7 @@ impl<S: SpiPort> M95p<S> {
     }
     fn check(offset: u32, len: usize) -> Result<(), StorageError> {
         match offset.checked_add(len as u32) {
-            Some(end) if end <= CHIP_BYTES => Ok(()),
+            Some(end) if end <= LARGEST => Ok(()),
             _ => Err(StorageError::WriteError),
         }
     }
@@ -841,13 +865,7 @@ impl<S: SpiPort> MirrorChip for M95p<S> {
             let _ = self.frame(&mut [0xAB], &mut []);
             self.0.delay_us(100);
         }
-        // The JEDEC ID: ST, SPI, 2^n bytes.
-        let mut id = [0x9F, 0, 0, 0];
-        self.frame(&mut id, &mut []).is_ok()
-            && id[1] == 0x20
-            && id[2] == 0x00
-            && (0x14..=0x16).contains(&id[3])
-            && self.wait().is_ok()
+        self.size().is_some() && self.wait().is_ok()
     }
     fn read(&mut self, offset: u32, buf: &mut [u8]) -> Result<(), StorageError> {
         Self::check(offset, buf.len())?;
@@ -900,5 +918,23 @@ impl<S: SpiPort> MirrorChip for M95p<S> {
         } else {
             Err(StorageError::WriteError)
         }
+    }
+}
+
+impl<S: SpiPort> MirrorChip for M95p32<S> {
+    fn probe(&mut self) -> bool {
+        self.0.probe() && self.0.size() == Some(LARGEST)
+    }
+    fn read(&mut self, offset: u32, buf: &mut [u8]) -> Result<(), StorageError> {
+        self.0.read(offset, buf)
+    }
+    fn write(&mut self, offset: u32, data: &[u8]) -> Result<(), StorageError> {
+        self.0.write(offset, data)
+    }
+    fn erase_sector(&mut self, sector: u32) -> Result<(), StorageError> {
+        self.0.erase_sector(sector)
+    }
+    fn protect(&mut self, on: bool) -> Result<(), StorageError> {
+        self.0.protect(on)
     }
 }

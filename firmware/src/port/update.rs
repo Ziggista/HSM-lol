@@ -18,7 +18,10 @@ use super::flash::PageFlash;
 use pico2hsm_core::apdu::ApduResponse;
 use pico2hsm_u5boot::flash::{PAGE, QUAD};
 use pico2hsm_u5boot::image::{content_matches, signer, Header, HEADER};
-use pico2hsm_u5boot::map;
+#[cfg(not(feature = "stm32h7s3"))]
+use pico2hsm_u5boot::map::{IMAGE_PAGES as SLOT_PAGES, STAGING};
+#[cfg(feature = "stm32h7s3")]
+use pico2hsm_u5boot::outside::{STAGING, STAGING_PAGES as SLOT_PAGES};
 
 const SW_WRONG_LENGTH: u16 = 0x6700;
 const SW_SECURITY: u16 = 0x6982;
@@ -26,6 +29,14 @@ const SW_CONDITIONS: u16 = 0x6985;
 const SW_WRONG_DATA: u16 = 0x6A80;
 const SW_WRONG_P1P2: u16 = 0x6A86;
 const SW_MEMORY: u16 = 0x6581;
+
+/// For this board's chip, and not too long.
+fn parse(raw: &[u8; HEADER]) -> Option<Header> {
+    #[cfg(feature = "stm32h7s3")]
+    return pico2hsm_u5boot::outside::parse(raw);
+    #[cfg(not(feature = "stm32h7s3"))]
+    Header::parse(raw, SLOT_PAGES * PAGE)
+}
 
 /// An image on its way in.
 #[derive(Clone, Copy)]
@@ -38,7 +49,7 @@ pub struct Update {
 fn write(flash: &dyn PageFlash, at: u32, data: &[u8]) -> Result<(), u16> {
     for (i, q) in data.chunks(QUAD).enumerate() {
         let q: &[u8; QUAD] = q.try_into().map_err(|_| SW_WRONG_LENGTH)?;
-        let at = map::STAGING * PAGE + at + (i * QUAD) as u32;
+        let at = STAGING * PAGE + at + (i * QUAD) as u32;
         if *q != [0xFF; QUAD] && !flash.program(at, q) {
             return Err(SW_MEMORY);
         }
@@ -55,15 +66,15 @@ impl Update {
         progress: &mut dyn FnMut(),
     ) -> Result<Self, u16> {
         let raw = header.try_into().map_err(|_| SW_WRONG_LENGTH)?;
-        let header = Header::parse(raw, map::IMAGE_PAGES * PAGE).ok_or(SW_WRONG_DATA)?;
+        let header = parse(raw).ok_or(SW_WRONG_DATA)?;
         // The loader would refuse it: say so now.
         if header.security_version() < installed {
             return Err(SW_CONDITIONS);
         }
         // The first page first, so that a cut leaves nothing to install.
-        for page in 0..map::IMAGE_PAGES {
+        for page in 0..SLOT_PAGES {
             progress();
-            if !flash.erase(map::STAGING + page) {
+            if !flash.erase(STAGING + page) {
                 return Err(SW_MEMORY);
             }
         }
@@ -93,8 +104,8 @@ impl Update {
             return Err(SW_CONDITIONS);
         }
         // Damage on the way is noticed here; who signed is the loader's part.
-        if !content_matches(flash, map::STAGING, &self.header)
-            || signer(flash, map::STAGING, &self.header).is_none()
+        if !content_matches(flash, STAGING, &self.header)
+            || signer(flash, STAGING, &self.header).is_none()
         {
             return Err(SW_WRONG_DATA);
         }
@@ -105,7 +116,7 @@ impl Update {
 
 fn installed() -> Option<Header> {
     let raw = super::chip().image().first_chunk::<HEADER>()?;
-    Header::parse(raw, map::IMAGE_PAGES * PAGE)
+    parse(raw)
 }
 
 /// Running image: security version, release version, length; largest image;
@@ -118,7 +129,7 @@ fn status(at: u32) -> ApduResponse {
         out[4..8].copy_from_slice(&h.release().to_be_bytes());
         out[8..12].copy_from_slice(&h.len().to_be_bytes());
     }
-    out[12..16].copy_from_slice(&(map::IMAGE_PAGES * PAGE).to_be_bytes());
+    out[12..16].copy_from_slice(&(SLOT_PAGES * PAGE).to_be_bytes());
     out[16..20].copy_from_slice(&at.to_be_bytes());
     let l = super::chip().locks();
     out[20..].copy_from_slice(
@@ -142,6 +153,10 @@ pub fn handle(
     }
     if !so_pin_verified {
         return ApduResponse::err(SW_SECURITY);
+    }
+    // It could not go onto the backups.
+    if cfg!(feature = "stm32h7s3") && super::panel::switches().is_some_and(|s| s.backup_lock) {
+        return ApduResponse::err(SW_CONDITIONS);
     }
     match step(current, flash, p2, data) {
         Ok(()) => ApduResponse::ok(&[]),
@@ -192,8 +207,19 @@ mod tests {
     extern crate std;
     use super::*;
     use pico2hsm_pqc::mldsa::{self, Set::MlDsa87};
-    use pico2hsm_u5boot::image::{header, CHIP, CONTEXT, END_PART, FORMAT, MAGIC, SIGNED, VECTORS};
+    use pico2hsm_u5boot::image::{CONTEXT, END_PART, FORMAT, MAGIC, SIGNED, VECTORS};
     use pico2hsm_u5boot::model::Model;
+
+    #[cfg(not(feature = "stm32h7s3"))]
+    use pico2hsm_u5boot::image::CHIP;
+    #[cfg(feature = "stm32h7s3")]
+    use pico2hsm_u5boot::image::CHIP_H7 as CHIP;
+    const PAGES: u32 = STAGING + SLOT_PAGES;
+
+    fn waiting(m: &Model) -> Option<Header> {
+        let mut raw = [0; HEADER];
+        m.read(STAGING * PAGE, &mut raw).then(|| parse(&raw))?
+    }
     use sha2::{Digest, Sha384};
     use std::{vec, vec::Vec};
 
@@ -240,11 +266,11 @@ mod tests {
 
     #[test]
     fn a_whole_image_is_handed_over() {
-        let m = Model::leak(map::STORE);
+        let m = Model::leak(PAGES);
         let img = image(4, 20_000);
         send(m, &img, 4).unwrap();
-        let h = header(m, map::STAGING, map::IMAGE_PAGES).unwrap();
-        assert!(content_matches(m, map::STAGING, &h));
+        let h = waiting(m).unwrap();
+        assert!(content_matches(m, STAGING, &h));
         assert_eq!(h.security_version(), 4);
         // Again over the old one.
         send(m, &image(5, 9_600), 4).unwrap();
@@ -253,7 +279,7 @@ mod tests {
 
     #[test]
     fn what_does_not_fit_is_refused_and_never_shown_to_the_loader() {
-        let m = Model::leak(map::STORE);
+        let m = Model::leak(PAGES);
         let img = image(4, 20_000);
         assert_eq!(send(m, &img, 5), Err(SW_CONDITIONS), "older");
         for at in [9_000, 19_000] {
@@ -273,19 +299,22 @@ mod tests {
             assert_eq!(u.write(m, &p), Err(sw));
         }
         assert_eq!(u.finish(m), Err(SW_CONDITIONS), "not all there");
-        assert!(header(m, map::STAGING, map::IMAGE_PAGES).is_none());
+        assert!(waiting(m).is_none());
     }
 
     #[test]
     fn a_cut_never_shows_the_loader_a_partial_image() {
         let img = image(4, 9_600);
-        for cut in (1..=(103 + 600 + 3)).step_by(5).chain(690..=706) {
-            let m = Model::leak(map::STORE);
+        for cut in (1..=SLOT_PAGES + 603)
+            .step_by(5)
+            .chain(SLOT_PAGES + 587..=SLOT_PAGES + 603)
+        {
+            let m = Model::leak(PAGES);
             m.cut_after(Some(cut));
             let done = send(m, &img, 1).is_ok();
             m.cut_after(None);
-            if let Some(h) = header(m, map::STAGING, map::IMAGE_PAGES) {
-                assert!(content_matches(m, map::STAGING, &h), "cut {cut}");
+            if let Some(h) = waiting(m) {
+                assert!(content_matches(m, STAGING, &h), "cut {cut}");
             } else {
                 assert!(!done, "cut {cut}");
             }

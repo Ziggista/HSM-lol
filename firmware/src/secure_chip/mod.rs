@@ -49,6 +49,25 @@ pub const PIN_KEY_LEN: usize = 16;
 pub type PinKey = Zeroizing<[u8; PIN_KEY_LEN]>;
 pub type Secret = Zeroizing<[u8; 32]>;
 
+/// The newest state of a key store outside the main chip, as the secure chip
+/// vouches for it (`storage::vouched`).
+#[derive(Clone, PartialEq, Eq)]
+pub struct State {
+    /// Goes up by one with every change.
+    pub number: u32,
+    /// Stands for everything the state consists of.
+    pub root: [u8; 32],
+    /// Goes into every key that the store is encrypted with.
+    pub key: Secret,
+}
+
+/// Never the key.
+impl core::fmt::Debug for State {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "State {}", self.number)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Kind {
@@ -112,6 +131,37 @@ pub trait SecureChip {
 
     /// Raise the counter to `to`; [`ChipError::Refused`] if it is higher.
     fn raise_counter(&mut self, to: u32) -> Result<(), ChipError>;
+
+    /// The newest state it was told; [`ChipError::Empty`]: none yet.
+    fn state(&mut self) -> Result<State, ChipError> {
+        Err(ChipError::Refused)
+    }
+
+    /// Make `next` the newest state, in one step: a power cut leaves the one
+    /// before or this one.  Its number is above the last.  An error means
+    /// unknown: ask [`state`](Self::state).
+    fn commit_state(&mut self, next: &State) -> Result<(), ChipError> {
+        let _ = next;
+        Err(ChipError::Refused)
+    }
+
+    /// Overwrite a store key that is no longer the newest state's.
+    fn forget_old_key(&mut self) -> Result<(), ChipError> {
+        Ok(())
+    }
+
+    /// Overwrite every store key: no copy of the store opens after this.
+    /// The state keeps its number, and its root and key are zero.
+    fn forget_store_keys(&mut self) -> Result<(), ChipError> {
+        Ok(())
+    }
+
+    /// The firmware that runs has version `mine`; [`ChipError::Refused`] if
+    /// a newer one has run with this chip before.
+    fn check_version(&mut self, mine: u32) -> Result<(), ChipError> {
+        let _ = mine;
+        Err(ChipError::Refused)
+    }
 
     /// The ML-DSA side of the chip, if it has one.
     fn signer(&mut self) -> Option<&mut dyn MlDsaSigner> {

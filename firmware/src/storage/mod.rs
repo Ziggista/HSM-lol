@@ -27,6 +27,10 @@ pub mod store_v2;
 #[cfg(test)]
 mod store_v2_tests;
 pub mod twin_log;
+#[cfg(any(feature = "stm32h7s3", test))]
+pub mod vouched;
+#[cfg(any(feature = "stm32h7s3", test))]
+pub mod vouched_store;
 pub use keystore::{KeyStore, SoPin, SoPinHome, StoreReport, StoreState};
 
 pub use keystore::NullKeyStore;
