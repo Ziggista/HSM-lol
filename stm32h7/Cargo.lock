@@ -1097,6 +1097,7 @@ dependencies = [
  "embassy-time-driver",
  "embassy-time-queue-utils",
  "emu-hw-h7",
+ "inside-h7",
  "pico2hsm-core",
  "pico2hsm-firmware",
  "pico2hsm-u5boot",
@@ -1323,6 +1324,7 @@ dependencies = [
  "embassy-sync",
  "embassy-time",
  "hw-h7",
+ "inside-h7",
  "pico2hsm-core",
  "pico2hsm-firmware",
  "pico2hsm-u5boot",
@@ -1365,6 +1367,13 @@ checksum = "879f10e63c20629ecabbb64a8010319738c66a5cd0c29b02d63d272b03751d01"
 dependencies = [
  "block-padding",
  "generic-array",
+]
+
+[[package]]
+name = "inside-h7"
+version = "2.3.0"
+dependencies = [
+ "cortex-m",
 ]
 
 [[package]]

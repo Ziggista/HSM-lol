@@ -4,10 +4,10 @@
 #![no_main]
 
 use cortex_m_rt::{entry, exception};
-use emu_hw_h7::{bytes, hold, Inside, ReadOnly, HOST, RUN};
+use emu_hw_h7::{bytes, hold, Inside, ReadOnly, CODE, HOST, RUN};
 use pico2hsm_u5boot::image::{self_test, VECTORS};
 use pico2hsm_u5boot::install::Refused;
-use pico2hsm_u5boot::outside::{start, IMAGE_MAX};
+use pico2hsm_u5boot::outside::{start, CORE_MAX, IMAGE_MAX};
 
 include!(concat!(env!("OUT_DIR"), "/keys.rs"));
 
@@ -30,14 +30,23 @@ fn main() -> ! {
         stop("the signature check doesn't work");
     }
     let ram = bytes(RUN, IMAGE_MAX as usize);
+    let core = bytes(CODE, CORE_MAX);
     let (f, a, b) = (&mut ReadOnly(0), &mut ReadOnly(1), &mut ReadOnly(2));
-    match start(&mut [f, a, b], ram, &Inside, &KEYS, &mut || {}, &mut || {}) {
+    match start(
+        &mut [f, a, b],
+        ram,
+        core,
+        &Inside,
+        &KEYS,
+        &mut || {},
+        &mut || {},
+    ) {
         Ok((_, from)) => hold().from = from as u32,
         Err(Refused::TooOld) => stop("too old"),
         Err(Refused::Flash) => stop("flash failed"),
         Err(Refused::NoImage) => stop("no image"),
     }
-    let vectors = (RUN as u32 + VECTORS) as *const u32;
+    let vectors = (CODE as u32 + VECTORS) as *const u32;
     // SAFETY: the vector table of the image that has just been checked.
     unsafe {
         (*cortex_m::peripheral::SCB::PTR).vtor.write(vectors as u32);

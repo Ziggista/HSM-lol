@@ -29,15 +29,40 @@ fn main() {
     )
     .unwrap();
     // The loader puts the image, with 1024 bytes of header in front, at the
-    // start of the working memory.  Inside the chip: the stack at the bottom
-    // of main memory, where an overflow runs into nothing and stops the
-    // chip, then the variables.  Needs no option byte changed: 456 KB is how
-    // the chip comes.
+    // start of the working memory, and `../inside.py` moves everything from
+    // there into the chip, piece by piece.  Inside: the stack, 128 KB at the
+    // bottom of main memory, where an overflow runs into nothing and stops
+    // the chip.  The variables are linked as one block above it, which is
+    // more than there is; `inside.py` spreads them over the three memories.
+    // Needs two option bytes changed (`hw_h7::locks::Options::memory`).
     fs::write(
         out.join("memory.x"),
-        "MEMORY {\n  FLASH : ORIGIN = 0x90000400, LENGTH = 1023K\n  RAM : ORIGIN = 0x24028000, LENGTH = 296K\n}\n_stack_start = 0x24028000;\n_stack_end = 0x24000000;\n",
+        "MEMORY {\n  FLASH : ORIGIN = 0x90000400, LENGTH = 1023K\n  RAM : ORIGIN = 0x24040000, LENGTH = 296K\n}\n_stack_start = 0x24040000;\n_stack_end = 0x24020000;\nINCLUDE inside.x\n",
     )
     .unwrap();
+    // `../inside.py` cuts the linked program into pieces.  It needs to know
+    // what the linker put where, and gives these names their values.
+    let names = [
+        "layout",
+        "functions",
+        "base",
+        "work",
+        "work_len",
+        "vectors",
+        "fault",
+    ];
+    let names = names.map(|n| format!("PROVIDE(__inside_{n} = 0);\n"));
+    let keep = "EXTERN(inside_start inside_isr inside_fault inside_enter inside_leave);\n";
+    fs::write(out.join("inside.x"), names.concat() + keep).unwrap();
+    println!(
+        "cargo:rustc-link-arg=-Map={}",
+        out.join("inside.map").display()
+    );
+    println!(
+        "cargo:rustc-link-arg=--reproduce={}",
+        out.join("inside.tar").display()
+    );
+    println!("cargo:rustc-link-arg=--emit-relocs");
     println!("cargo:rustc-link-search={}", out.display());
     println!("cargo:rustc-link-arg=-Tlink.x");
     println!("cargo:rustc-link-arg=-Tdefmt.x");
