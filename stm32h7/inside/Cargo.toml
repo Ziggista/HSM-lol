@@ -1,0 +1,8 @@
+[package]
+name = "inside-h7"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+cortex-m = "0.7"

@@ -10,12 +10,13 @@ PC port:
 1. ST's own loader, which the BOOT button starts, puts `fill-h7` into the
    chip's RAM and runs it.
 2. `fill-h7` writes IMAGE to the 64 MB flash and LOADER into the chip, and
-   reads both back.
+   reads both back.  It also gives the chip 192 KB of code memory (two option
+   bytes, which can be changed back while the chip is open).
 3. The board restarts and is asked how it is.  It then copies the firmware to
    both backup chips by itself.
 
 It works only while the chip is open.  Keys that a board already has stay:
-nothing but those two places is written.  So it also mends a board whose
+nothing else is written.  So it also mends a board whose
 firmware is broken.
 
 Needs `pyserial` and `cryptography` 47+.
@@ -35,10 +36,10 @@ CHIP_ID = 0x485
 SECTOR, PAGE, LOADER_PAGES, LOADER_AT = 4096, 8192, 6, 0x08000000
 ACK, NACK = 0x79, 0x1F
 DONE, SAME, AGAIN, REFUSED, FAILED = range(5)
-TALK = 1
+TALK = 2
 W25Q512 = (bytes.fromhex("EF4020"), bytes.fromhex("EF7020"))
 TEST_KEY = b"HSM-H7-TEST-KEY!"
-BLINKS = "1 no good image, 2 too old, 3 the chip's flash, 4 not set up as it should be, 5 signature check, 6 working memory, 7 the loader is damaged"
+BLINKS = "1 no good image, 2 too old, 3 the chip's flash, 4 not set up as it should be, 5 signature check, 6 working memory, 7 the loader is damaged, 8 code memory too small"
 
 
 class Problem(Exception):
@@ -313,6 +314,8 @@ def first_load(port, loader, image, helper, say=print, wait_s=120):
     if int.from_bytes(got, "little") != zlib.crc32(data):
         raise Problem("the firmware on the flash isn't what was sent")
     send(h, b"L", code, PAGE, "Loader", say)
+    if h.ask(b"O")[0] == DONE:
+        say("Code memory: 192 KB")
     h.ask(b"R")
     say("Restarting")
     ask_firmware(port, say, 60)

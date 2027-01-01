@@ -198,7 +198,8 @@ User and officer can be logged in together.
 | Glitches in power or clock | Signature read and checked twice, random pauses, the AES block run twice | A planned attack by a lab. Never tried |
 | Timing of RSA | A random factor in each operation, and the result checked | The library's arithmetic still isn't constant-time (RUSTSEC-2023-0071) |
 | A fault during signing | RSA and ML-DSA signatures are checked before they go out. Each new pair is tried once | ECDSA signatures aren't checked each time |
-| Opening the case | The switch restarts a closed chip | A cut switch wire. Probes on the working memory |
+| Opening the case | The switch restarts a closed chip | A cut switch wire |
+| Changing the program in the working memory, with probes | Every piece runs only from a copy inside the chip that fits its hash ([how](STM32H7.md#the-program-runs-inside-the-chip)) | Reading the program, and seeing which piece is fetched when |
 | Measuring power or radio waves | Nothing | All of it |
 
 ## Known gaps

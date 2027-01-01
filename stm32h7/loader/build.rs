@@ -36,10 +36,12 @@ fn main() {
     .unwrap();
     // Six of the chip's eight sectors (u5boot::outside), less 48 bytes for
     // the checksum that `image.py loader` adds.  The stack grows
-    // down to where memory ends, so that an overflow stops the chip.
+    // down to where memory ends, so that an overflow stops the chip: main
+    // memory starts later with 192 KB of code memory.  What is used here is
+    // there with and without (`hw_h7::locks::Options::memory`).
     fs::write(
         out.join("memory.x"),
-        "MEMORY {\n  FLASH : ORIGIN = 0x08000000, LENGTH = 48K - 48\n  RAM : ORIGIN = 0x24028000, LENGTH = 96K\n}\n_stack_start = 0x24028000;\n_stack_end = 0x24000000;\n",
+        "MEMORY {\n  FLASH : ORIGIN = 0x08000000, LENGTH = 48K - 48\n  RAM : ORIGIN = 0x24040000, LENGTH = 96K\n}\n_stack_start = 0x24040000;\n_stack_end = 0x24020000;\n",
     )
     .unwrap();
     println!("cargo:rustc-link-search={}", out.display());

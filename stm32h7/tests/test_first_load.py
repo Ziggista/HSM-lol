@@ -14,7 +14,7 @@ import pytest
 
 from board import BUILD, IMAGE_AT, KEY
 from test_whole import make, new, stores, three, up  # noqa: F401
-from whole import Line, images
+from whole import NEW, Line, images
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent / "../../tools/python"))
 import first_load  # noqa: E402
@@ -30,7 +30,7 @@ def file(three, tmp_path_factory):  # noqa: F811
 
 
 def blank(new, **more):  # noqa: F811
-    return new(None, boot=True, flash=bytearray(b"\xff" * 0x10000), **more)
+    return new(None, boot=True, flash=bytearray(b"\xff" * 0x10000), options=NEW, **more)
 
 
 class Said(list):
@@ -58,6 +58,7 @@ def test_a_new_board(new, three, file):  # noqa: F811
     first_load.first_load(line, LOADER, file, HELPER, said)
     assert "TEST key" in said.all() and "Self-tests     passed" in said.all()
     assert "Loader: done, 6 of 6 pieces written" in said.all(), "the last one holds the check value"
+    assert b.options[0x268] == 2 and "Code memory: 192 KB" in said.all()
     assert b.w25.mem[IMAGE_AT:IMAGE_AT + len(three)] == three
     assert bytes(b.flash[:0xC000]) == first_load.read_loader(LOADER)
     up(b)

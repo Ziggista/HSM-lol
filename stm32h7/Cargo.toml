@@ -1,7 +1,7 @@
 # The STM32H7S3 binaries (board family 6, ball version).  A workspace of
 # their own, as for the STM32U5: another processor and newer chip support.
 [workspace]
-members = ["hw", "loader", "fill", "app", "emu", "emu-hw", "emu-loader"]
+members = ["inside", "hw", "loader", "fill", "app", "emu", "emu-hw", "emu-loader"]
 resolver = "2"
 
 [workspace.package]

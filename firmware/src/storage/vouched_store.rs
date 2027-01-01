@@ -77,7 +77,7 @@ fn now() -> health_log::Now {
         minutes: (embassy_time::Instant::now().as_secs() / 60) as u32,
         #[cfg(not(port))]
         minutes: 0,
-        home: crc32fast::hash(&chip.id().to_le_bytes()),
+        home: crate::storage::crc32::hash(&chip.id().to_le_bytes()),
         firmware: chip
             .image()
             .first_chunk()
