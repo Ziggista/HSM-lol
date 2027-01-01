@@ -199,18 +199,18 @@ The commands of S6:
 
 ## What the firmware does differently
 
-These are open. Either the firmware changes or this page does.
+Except where a row says it is accepted, these are open: either the firmware changes or this page does.
 
 | This page asks for | The firmware today |
 | --- | --- |
-| Program code in outside memory is encrypted (M2, M4) | It isn't |
-| Code that decides about PINs, approvals and keys runs inside the chip (M6) | It runs from the outside memory, like the rest |
+| Program code in outside memory is encrypted (M2, M4) | It isn't. [Accepted](#compromises) |
+| Code that decides about PINs, approvals and keys runs inside the chip (M6) | It runs from the outside memory, like the rest. [Accepted](#compromises) |
 | The SE052F counts the tries of all six PINs (P3) | It counts two. The others are in the key store |
 | 600 MHz main chip and fast memories | 400 MHz, and 50 MHz for both memories, to be safe until a real chip has been measured |
 
 ## Compromises
 
-- **Someone with probes on a running box could change its program.** The memory wires are on the outer layers, the firmware is public, and even stream encryption wouldn't stop changes. **Nothing limits the harm yet,** because M6 isn't built. Family 5a has no such wires.
+- **Accepted risk: someone with probes on a running box could read or change its program.** It runs unencrypted from the outside memory, whose wires are on the outer layers. Ziggista accepted this on 1 January 2027, because what we want doesn't exist. I read that as: no chip we can buy has this much memory inside, or protects an outside one against changes. Keys in use stay inside the chip. M2 and M6 would still lower the risk, but the board doesn't wait for them. Family 5a has no such wires.
 - **On an open chip, stored keys aren't secret** from someone holding the box. Use throwaway keys until the chip is closed.
 - **No hand repair of the main chip.** It needs hot air, and X-ray to check.
 - **The first boards may need a redesign,** because the memory, its speed and the encryption have never run on our board.
