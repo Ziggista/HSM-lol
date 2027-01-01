@@ -150,7 +150,7 @@ struct Tag {
 }
 
 fn crc(parts: &[&[u8]]) -> u32 {
-    let mut h = crc32fast::Hasher::new();
+    let mut h = crate::storage::crc32::Hasher::new();
     for p in parts {
         h.update(p);
     }
@@ -445,7 +445,7 @@ impl<I: StoreFlash, T: CounterFlash, A: MirrorChip, B: MirrorChip> Mirrored<I, T
     }
 
     fn internal_crc(&mut self, sector: u32) -> Result<u32, StorageError> {
-        let mut h = crc32fast::Hasher::new();
+        let mut h = crate::storage::crc32::Hasher::new();
         let mut b = [0u8; 256];
         for i in 0..SECTOR / b.len() {
             self.inner
@@ -461,7 +461,7 @@ impl<I: StoreFlash, T: CounterFlash, A: MirrorChip, B: MirrorChip> Mirrored<I, T
             return None;
         }
         let mut t = [0u8; TAG_LEN];
-        let mut h = crc32fast::Hasher::new();
+        let mut h = crate::storage::crc32::Hasher::new();
         let mut b = [0u8; 256];
         let mut read = || {
             self.chip_read(c, Tag::chip_offset(sector), &mut t)?;

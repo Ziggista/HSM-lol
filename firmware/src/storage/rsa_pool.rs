@@ -175,7 +175,7 @@ pub trait PoolBackend {
 }
 
 fn crc_of(header16: &[u8], blob: &[u8]) -> u32 {
-    let mut h = crc32fast::Hasher::new();
+    let mut h = crate::storage::crc32::Hasher::new();
     h.update(header16);
     h.update(blob);
     h.finalize()
@@ -246,7 +246,7 @@ impl<F: CounterFlash> PoolRegion<F> {
             return Ok(SlotState::Dirty);
         }
         // CRC over the blob, read in pieces (no sector buffer).
-        let mut hasher = crc32fast::Hasher::new();
+        let mut hasher = crate::storage::crc32::Hasher::new();
         hasher.update(&h[0..16]);
         let mut off = 0;
         let mut buf = [0u8; 256];
@@ -693,7 +693,7 @@ mod tests {
         let base = slot * sector;
         data[base + off..base + off + value.len()].copy_from_slice(value);
         let len = u16::from_le_bytes([data[base + 6], data[base + 7]]) as usize;
-        let mut h = crc32fast::Hasher::new();
+        let mut h = crate::storage::crc32::Hasher::new();
         h.update(&data[base..base + 16]);
         h.update(&data[base + 32..base + 32 + len]);
         let c = h.finalize().to_le_bytes();

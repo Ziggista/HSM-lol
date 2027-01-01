@@ -88,7 +88,7 @@ pub fn role_of(s: u32) -> u16 {
 }
 
 fn crc(parts: &[&[u8]]) -> u32 {
-    let mut h = crc32fast::Hasher::new();
+    let mut h = crate::storage::crc32::Hasher::new();
     for p in parts {
         h.update(p);
     }
