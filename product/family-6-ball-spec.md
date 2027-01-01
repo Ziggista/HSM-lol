@@ -1,6 +1,6 @@
 # Family 6, ball version: specification
 
-Version 0.6, 1 January 2027, for board family 6, ball version, rev A. **No box has been built or ordered. The firmware exists, and has run only on an emulated chip and on our own model of the board.** Its [guide][fw] has the details.
+Version 0.7, 1 January 2027, for board family 6, ball version, rev A. **No box has been built or ordered. The firmware exists, and has run only on an emulated chip and on our own model of the board.** Its [guide][fw] has the details.
 
 This is what the finished box must do. It starts from the ["Large" specification](large-spec.md), which still holds wherever this page says nothing. How the board is drawn and priced is in its [README](../hsm-board-v6/ball/README.md). What NIST asks, and how far the box meets it, is in the [NIST annexure](family-6-ball-nist.md).
 
@@ -44,7 +44,7 @@ This is what the finished box must do. It starts from the ["Large" specification
 | T1 | Our loader checks the firmware's ML-DSA-87 signature before it starts, after testing its own checking code | [FIPS re-check][fips] | Built |
 | T2 | The loader fits in 48 KB | [Architecture][arch] | Built: 41 KB |
 | T3 | It tries the 64 MB flash, then backup A, then backup B, and starts the first copy that is signed and not too old. **This takes two drivers:** one for the fast port with the flash, one for the backup chips on plain SPI | [Storage rules][store] | Built |
-| T4 | It copies the firmware into working memory and checks **that copy**, twice, with a random pause | [Architecture][arch] | Built |
+| T4 | It copies the firmware into working memory, and its core into the chip, and checks **those copies**, twice, with a random pause | [Architecture][arch] | Built |
 | T5 | It sends the working memory its reset command first, because that chip has no reset pin | [Ball README][ball] | Built |
 | T6 | Older firmware is refused by the loader, and a second time through a counter in the SE052F | [SE052F design][se] | The loader's check is built. The one in the SE052F is designed, and its prototype passes |
 | T7 | An independent watchdog restarts a frozen box | [Freeze rules][freeze] | Built |
@@ -74,9 +74,9 @@ ST's block encryption of outside memory freezes this chip, and ST had published 
 | M3 | The program can run without encryption of the outside memory. That loses little | [Freeze rules][freeze] | This is how it runs today |
 | M4 | The firmware checks that the chip accepted the encryption key. If not, data passes through in clear without an error | [Freeze rules][freeze] | Only needed with M2 |
 | M5 | Keys, PINs and everyday signing data never go to outside memory. The link step fails if one would | [Architecture][arch] | Built: variables and the stack are inside the chip |
-| M6 | The crypto, and the code that decides about PINs, approvals and keys, run inside the chip, in 192 KB of code memory or more | Asked | **Being built.** Checked [on paper][inside] only. Today all code runs from the outside memory |
+| M6 | The crypto, and the code that decides about PINs, approvals and keys, run inside the chip, in 192 KB of code memory or more | Asked | Built, and it went further than asked: **all** code runs inside, from checked pieces ([guide][fw]). No part has full rights over another yet, see [compromises](#compromises) |
 | M7 | If threshold-signing data ever has to go outside, it goes only in sealed 4 KB pages (AES-256-GCM), under a key made for that session | [Sealed pages][pages] | **Not needed for 3 of 5,** which fits inside the chip (C10). Kept as a design, with a prototype that passes on a PC |
-| M8 | Crypto that doesn't fit at once is copied inside one piece at a time, and checked there before it runs | [Paper check][inside] | Being built, with M6 |
+| M8 | Crypto that doesn't fit at once is copied inside one piece at a time, and checked there before it runs | [Paper check][inside] | Built, for the whole program in pieces of about 4 KB |
 
 ## Keys, firmware and the backup memory
 
@@ -157,7 +157,7 @@ Full rules: [storage and recovery][store]. "Three copies" means the 64 MB flash,
 - **Compare the code on the new box's own screen before you press.** Otherwise a hacked computer could slip in its own box and get a real part of the key.
 - **Replacing a box doesn't cancel the old one.** If it was stolen, and not only broken, make a new key.
 - **Nobody has proved this way of replacing a box.** It departs from the published method ([why](https://github.com/Ziggista/HSM-lol/pull/46)).
-- **It fits, but tightly.** It needs no outside memory for its data, and signing uses 101 KB of the 160 KB stack. With it the program takes 841 KB of its 1 MB, and about 17 KB of memory for variables is left for later features.
+- **It fits, but tightly.** It needs no outside memory for its data, and signing uses 101 KB of the 128 KB stack. With it the program takes about 915 KB of its 1 MB, and about 7 KB of memory for variables is left for later features.
 - A signature should take 7 seconds or more at the firmware's 400 MHz. That is worked out from an emulator's count, not measured.
 
 ## Commands on the serial port
@@ -205,13 +205,15 @@ Except where a row says it is accepted, these are open: either the firmware chan
 
 | This page asks for | The firmware today |
 | --- | --- |
-| Crypto, and the code that decides about PINs, approvals and keys, run inside the chip (M6) | They run from the outside memory, like the rest. Being built, and [accepted](#compromises) until then |
 | The SE052F counts the tries of all six PINs (P3) | It counts two. The others are in the key store |
 | 600 MHz main chip and fast memories | 400 MHz, and 50 MHz for both memories, to be safe until a real chip has been measured |
 
 ## Compromises
 
-- **Accepted risk: someone with probes on a running box could read or change its program.** It runs unencrypted from the outside memory, whose wires are on the outer layers. Ziggista accepted this on 1 January 2027, because what we want doesn't exist. I read that as: no chip we can buy has this much memory inside, or protects an outside one against changes. Keys in use stay inside the chip. M6 would lower the risk by moving the crypto inside. The board doesn't wait for it. Family 5a has no such wires.
+- **Someone with probes on a running box can still read its program,** and see which piece of it is fetched when. It sits unencrypted in the outside memory, whose wires are on the outer layers. Changing it only stops the box: a piece runs only from a copy inside the chip that fits its signed hash. On 1 January 2027 Ziggista had accepted the larger risk, that it could also be changed. Keys in use stay inside the chip. Family 5a has no such wires.
+- **All of the program has full rights inside the chip.** The paper check wanted the crypto apart from the rest. Against probes that isn't needed any more, because changed code can't run. It would still help against a mistake in our own code, such as in USB.
+- **Two more chip settings on every board:** 192 KB of code memory, and the main memory's own error correction off, or 72 KB would be missing. The [first-load tool][fw] sets them. A flipped bit in that memory isn't put right.
+- **The pieces cost time, and memory is nearly full.** About 7 KB is left for variables. The time has been counted in an emulator only, in pieces fetched, not measured.
 - **On an open chip, stored keys aren't secret** from someone holding the box. Use throwaway keys until the chip is closed.
 - **No hand repair of the main chip.** It needs hot air, and X-ray to check.
 - **The first boards may need a redesign,** because the memory and its speed have never run on our board.
@@ -248,16 +250,16 @@ On a PC or emulator first, then on a real board:
 
 On a real board only:
 
-- [ ] The program runs from the outside memory for 24 hours while signing, also when warm
+- [ ] The program runs for 24 hours while signing, also when warm, fetching its pieces from the outside memory
+- [ ] How long a signature, a login and a start take is measured, and how long a piece takes to fetch and check
 - [ ] One spare chip goes to Closed and back to Open twice with its password
 - [ ] One backup is restored on a second box
 
 ## Suggested order
 
-1. The crypto inside the chip (M6), in the [steps of the paper check][inside].
-2. On the first real board: load its firmware with `first_load.py` ([PR 53][pr53]), then the bench list in the firmware's [guide][fw].
-3. The W72 link.
-4. Threshold signing on real boxes, with its time and stack measured.
+1. On the first real board: load its firmware with `first_load.py` ([PR 53][pr53]), then the bench list in the firmware's [guide][fw].
+2. The W72 link.
+3. Threshold signing on real boxes, with its time and stack measured.
 
 ## Sources
 
