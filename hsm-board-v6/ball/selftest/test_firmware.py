@@ -224,6 +224,19 @@ def plug():
     assert b.screen.text()[0] == "SWITCH", b.screen.text()
 
 
+def plug_first():
+    """The test plug is in from the start, as in the factory."""
+    b = Board(plug=True)
+    got, v = report(b)
+    assert v == "TODO" and got["keys"][0] != "FAIL", got["keys"]
+    until_screen(b, "TAKE OUT")
+    b.plug = False
+    wait(b, 0.5)
+    hands(b, "SWITCH")
+    got, _ = ask_report(b)
+    assert got["keys"][0] == "PASS" and got["lights-seen"][0] == "PASS", got
+
+
 def says_no():
     """The operator holds APPROVE: a light didn't work."""
     b = Board()

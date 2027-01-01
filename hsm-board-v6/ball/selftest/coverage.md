@@ -6,7 +6,7 @@ Made by [`coverage.py`](coverage.py) from the board's own files. All 141 wires a
 | --- | --- | --- |
 | Power from `PC` USB | the program loads and runs | The surge parts' protection |
 | 3.3 V supply | `supply`, **meter** | Ripple, and its limit under full load |
-| Main chip's core supply | `core-supply`, **meter** | One missing capacitor of several |
+| Main chip's core supply | `core-supply` | Its exact voltage, and one missing capacitor of several |
 | Main chip | the program loads and runs, `memory`, `own-flash`, `random`, `sha256` | Its other built-in units, and work at full speed |
 | 24 MHz crystal | `main-crystal` |  |
 | Clock crystal | `time-crystal` | Exact time: the limit is 200 ppm |
