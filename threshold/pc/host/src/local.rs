@@ -1,44 +1,18 @@
 //! A box in this process, for tests: the same code as on the chip, on a thread of its own.
-use crate::talk::{Status, Talk};
-use pico2hsm_threshold::{Abort, Bench, CHUNK, CODE, Device, Link, Parties, SPACE, Share, Show, Want, keygen, sign};
-use std::pin::pin;
+use crate::talk::Talk;
+use pico2hsm_threshold::{Ask, CHUNK, Share, Show, Slot, Status};
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::task::{Context, Poll, Waker};
 
 /// What a test's box does in place of the chip and the person.
 pub trait Person: Send + 'static {
     fn random(&mut self, out: &mut [u8]);
-    /// Whether they approve this message for these signers.
-    fn approve(&mut self, signers: Parties, message: &[u8]) -> bool;
-    /// Whether they approve a new group, whose code is on the screen.
-    fn join(&mut self, name: &[u8], code: [u8; CODE]) -> bool;
+    /// Whether they approve what the screen says.
+    fn approve(&mut self, show: Show) -> bool;
     /// Takes a share that the box stores.
-    fn store(&mut self, share: Share);
-}
-struct Board<P> {
-    person: std::rc::Rc<std::cell::RefCell<P>>,
-    message: Vec<u8>,
-    approves: std::rc::Rc<std::cell::Cell<bool>>,
-}
-impl<P: Person> Device for Board<P> {
-    fn random(&mut self, out: &mut [u8]) {
-        self.person.borrow_mut().random(out);
-    }
-    fn message(&mut self, piece: &[u8]) {
-        if piece.is_empty() {
-            self.message.clear();
-        }
-        self.message.extend(piece);
-    }
-    fn show(&mut self, what: &Show<'_>) {
-        let mut person = self.person.borrow_mut();
-        self.approves.set(match *what {
-            Show::Sign { signers } => person.approve(signers, &self.message),
-            Show::Group { name, code, .. } => person.join(name, code),
-        });
-    }
-    fn bench(&mut self, f: &mut dyn FnMut(&mut Bench)) {
-        f(&mut Bench::new());
+    fn store(&mut self, _: Share) -> bool {
+        false
     }
 }
 
@@ -64,65 +38,33 @@ impl Local {
         Self::start(None, person)
     }
     fn start(share: Option<Share>, person: impl Person) -> Self {
-        let ((to, input), (output, from)) = (channel(), channel());
+        let ((to, input), (output, from)) = (channel::<Vec<u8>>(), channel());
         std::thread::spawn(move || {
-            let person = std::rc::Rc::new(std::cell::RefCell::new(person));
-            let approves = std::rc::Rc::default();
-            let mut board =
-                Board { person: person.clone(), message: Vec::new(), approves: std::rc::Rc::clone(&approves) };
-            let (link, mut space) = (Link::new(), vec![0u64; SPACE]);
-            let session = pin!(async {
-                match &share {
-                    Some(share) => sign(&link, &mut board, share, &mut space).await,
-                    None => keygen(&link, &mut board, &mut space).await,
-                }
-            });
-            serve(&link, session, &input, &output, |want| match want {
-                Want::Record => {
-                    person.borrow_mut().store(Share::decode(&link.take_record()[..]).unwrap());
-                    true
-                }
-                _ => approves.get(),
-            });
-        });
-        Self { to, from }
-    }
-}
-
-/// The command loop of a box.
-fn serve(
-    link: &Link,
-    mut session: std::pin::Pin<&mut impl Future<Output = Result<(), Abort>>>,
-    input: &Receiver<Vec<u8>>,
-    output: &Sender<Reply>,
-    mut answer: impl FnMut(Want) -> bool,
-) {
-    while let Ok(piece) = input.recv() {
-        if !link.push(&piece) {
-            let _ = output.send(Err("the box has not read the last piece".into()));
-            return;
-        }
-        let status = loop {
-            match session.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
-                Poll::Ready(Ok(())) => break Status::Done,
-                Poll::Ready(Err(e)) => {
-                    let _ = output.send(Err(format!("{e:?}")));
+            let person = Rc::new(RefCell::new(person));
+            let source = Rc::clone(&person);
+            let random = move |out: &mut [u8]| source.borrow_mut().random(out);
+            // A slot is for good, as on the chip. A test run ends before these matter.
+            let slot: &'static Slot = Box::leak(Box::default());
+            match share {
+                Some(share) => slot.sign(share, random),
+                None => slot.keygen(random),
+            }
+            let mut out = [0; CHUNK];
+            while let Ok(piece) = input.recv() {
+                let end = slot.exchange(&piece, &mut out, |ask| match ask {
+                    Ask::Approve(show) => person.borrow_mut().approve(show),
+                    Ask::Store(x) => person.borrow_mut().store(Share::decode(&x[..]).unwrap()),
+                    Ask::Breathe => true,
+                });
+                let reply = end.map(|(status, n)| (status, out[..n].to_vec()));
+                let over = !matches!(reply, Ok((Status::Ready | Status::More, _)));
+                let _ = output.send(reply.map_err(|e| format!("{e:?}")));
+                if over {
                     return;
                 }
-                Poll::Pending => match link.want() {
-                    Want::Time => (),
-                    Want::Input => break Status::Ready,
-                    Want::Output => break Status::More,
-                    want => link.answer(answer(want)),
-                },
             }
-        };
-        let mut out = vec![0; CHUNK];
-        let n = link.pull(&mut out);
-        out.truncate(n);
-        let _ = output.send(Ok((status, out)));
-        if status == Status::Done {
-            return;
-        }
+            slot.end();
+        });
+        Self { to, from }
     }
 }

@@ -2,11 +2,9 @@
 //! memory and the instructions that each step takes. The emulator counts instructions, not time.
 #![no_std]
 #![no_main]
-use core::future::Future;
-use core::pin::{pin, Pin};
-use core::task::{Context, Poll, Waker};
+use core::cell::Cell;
 use cortex_m_semihosting::{debug, hprintln};
-use pico2hsm_threshold::{keygen, sign, Abort, Bench, Device, Link, Share, Show, Want, CHUNK, SHARE, SPACE};
+use pico2hsm_threshold::{Share, Slot, Status, CHUNK, SHARE};
 
 static TAPE: &[u8] = include_bytes!("../run.dat");
 
@@ -39,22 +37,6 @@ fn depth() -> usize {
     sp - at
 }
 
-struct Board {
-    draws: &'static [u8],
-}
-impl Device for Board {
-    fn random(&mut self, out: &mut [u8]) {
-        out.copy_from_slice(&self.draws[..out.len()]);
-        self.draws = &self.draws[64..];
-    }
-    fn message(&mut self, _: &[u8]) {}
-    fn show(&mut self, _: &Show<'_>) {}
-    fn bench(&mut self, f: &mut dyn FnMut(&mut Bench)) {
-        const EMPTY: Bench = Bench::new();
-        f(&mut { EMPTY });
-    }
-}
-
 fn part<'a>(tape: &'a [u8], at: &mut usize) -> &'a [u8] {
     let len = u32::from_le_bytes(tape[*at..*at + 4].try_into().unwrap()) as usize;
     *at += 4 + len;
@@ -63,17 +45,13 @@ fn part<'a>(tape: &'a [u8], at: &mut usize) -> &'a [u8] {
 
 /// Plays the PC's side of a session, and prints what each step takes.
 fn play(
-    link: &Link,
-    mut session: Pin<&mut impl Future<Output = Result<(), Abort>>>,
     tape: &[u8],
     steps: &[&str],
 ) {
     let kib = |x: usize| x.div_ceil(1024);
     hprintln!(
-        "work {} KiB, link {} KiB, session {} bytes, stored share {} bytes",
-        kib(SPACE * 8),
-        kib(size_of::<Link>()),
-        size_of_val(&*session),
+        "slot {} KiB, stored share {} bytes",
+        kib(size_of::<Slot>()),
         SHARE
     );
     let (mut at, mut ended) = (0, false);
@@ -85,26 +63,26 @@ fn play(
         let mut longest = 0;
         loop {
             let n = request.len().min(CHUNK);
-            if link.push(&request[..n]) {
-                request = &request[n..];
-            }
-            while !ended {
-                let before = ticks();
-                let end = session.as_mut().poll(&mut Context::from_waker(Waker::noop()));
-                longest = longest.max(ticks() - before);
-                match (end, link.want()) {
-                    (Poll::Ready(end), _) => {
-                        assert!(end.is_ok(), "{end:?}");
-                        ended = true;
+            let before = Cell::new(ticks());
+            let lap = || {
+                longest = longest.max(ticks() - before.get());
+                before.set(ticks());
+            };
+            // Output comes first: the box takes no new piece before it has given all.
+            let (status, got) = SLOT
+                .0
+                .exchange(&request[..n], &mut out, {
+                    let mut lap = lap;
+                    move |_| {
+                        lap();
+                        true
                     }
-                    (_, Want::Time) => (),
-                    (_, Want::Approval | Want::Record) => link.answer(true),
-                    _ => break,
-                }
-            }
-            let n = link.pull(&mut out);
-            assert!(out[..n] == reply[..n], "another answer than the PC's");
-            reply = &reply[n..];
+                })
+                .expect("no failure");
+            request = &request[n..];
+            assert!(out[..got] == reply[..got], "another answer than the PC's");
+            reply = &reply[got..];
+            ended = status == Status::Done;
             if request.is_empty() && reply.is_empty() {
                 break;
             }
@@ -123,37 +101,39 @@ fn play(
 
 #[cortex_m_rt::entry]
 fn main() -> ! {
-    static mut WORK: [u64; SPACE] = [0; SPACE];
     // SAFETY: the timer registers of the board.
     unsafe {
         TIMER.add(2).write_volatile(u32::MAX);
         TIMER.add(1).write_volatile(u32::MAX);
         TIMER.write_volatile(1);
     }
-    static LINK: Shared = Shared(Link::new());
     let (share, rest) = TAPE.split_at(SHARE);
-    let (draws, rest) = rest.split_at(192);
-    let mut board = Board { draws };
+    let (mut draws, rest) = rest.split_at(192);
+    let random = move |out: &mut [u8]| {
+        out.copy_from_slice(&draws[..out.len()]);
+        draws = &draws[64..];
+    };
     // A tape without a share is of the making of a key.
     match Share::decode(share) {
         Ok(share) => {
             hprintln!("signing, {} of {}", share.t, share.n);
-            let steps = ["handle", "commit", "reveal", "sign"];
-            play(&LINK.0, pin!(sign(&LINK.0, &mut board, &share, WORK)), rest, &steps);
+            SLOT.0.sign(share, random);
+            play(rest, &["handle", "commit", "reveal", "sign"]);
         }
         Err(_) => {
             hprintln!("making a key");
-            let steps = ["identity", "describe", "round 1", "round 2", "round 3", "round 4", "confirm"];
-            play(&LINK.0, pin!(keygen(&LINK.0, &mut board, WORK)), rest, &steps);
+            SLOT.0.keygen(random);
+            play(rest, &["identity", "describe", "round 1", "round 2", "round 3", "round 4", "confirm"]);
         }
     }
     debug::exit(debug::EXIT_SUCCESS);
     loop {}
 }
 
-struct Shared(Link);
+struct Shared(Slot);
 // SAFETY: one thread and no interrupt uses it.
 unsafe impl Sync for Shared {}
+static SLOT: Shared = Shared(Slot::new());
 
 #[panic_handler]
 fn panic(info: &core::panic::PanicInfo<'_>) -> ! {

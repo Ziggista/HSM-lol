@@ -22,7 +22,7 @@ use crate::ring::{freeze, freeze64, image_row, ntt, pack, sample_in_ball, unpack
 use crate::sets::{has, members, place, quorum, Parties, Party};
 use crate::share::{Share, Short};
 use crate::steer::{Reach, Steer};
-use crate::{same, take, xor, Abort, Device, Digest, Key, Show};
+use crate::{bench, same, take, xor, Abort, Digest, Key, Show, CODE};
 use core::hint::black_box;
 use zeroize::{Zeroize, Zeroizing};
 
@@ -58,14 +58,11 @@ struct Signer<'a> {
 }
 impl Signer<'_> {
     /// Draws the nonce of attempt k.
-    fn nonce(&self, k: usize, device: &mut impl Device, y: &mut Nonce<'_>) -> Result<(), Abort> {
+    fn nonce(&self, k: usize, y: &mut Nonce<'_>) -> Result<(), Abort> {
         let label = h(b"nonce").part(&self.tk[..]).word(k as u16).public();
         let mut f = F::new(&self.share.own, NONCE, &label);
         let patterns = &self.row.tables[512..];
-        let mut good = false;
-        device.bench(&mut |bench| {
-            good = gauss::sample(self.row.v, patterns, bench, |m, b| f.block(m, b), y.one, y.two);
-        });
+        let good = bench(|b| gauss::sample(self.row.v, patterns, b, |m, b| f.block(m, b), y.one, y.two));
         if good {
             Ok(())
         } else {
@@ -151,10 +148,11 @@ impl Mask {
 /// Runs a session of this share, and gives Ok once the PC has all values.
 pub async fn sign(
     link: &Link,
-    device: &mut impl Device,
-    share: &Share,
+    mut random: impl FnMut(&mut [u8]),
+    share: Share,
     space: &mut [u64],
 ) -> Result<(), Abort> {
+    let share = &share;
     let row = share.row()?;
     if !share.confirmed {
         return Err(Abort::Refused);
@@ -163,7 +161,7 @@ pub async fn sign(
 
     // Step 1: a handle from fresh bytes, which the PC names in step 2.
     let mut fresh = Zeroizing::new([0; 48]);
-    device.random(&mut fresh[..]);
+    random(&mut fresh[..]);
     let hd = h(b"handle").part(&fresh[..]).public::<64>();
     link.write(&hd).await;
 
@@ -179,9 +177,9 @@ pub async fn sign(
         return Err(Abort::Refused);
     }
     let mut hedge = Zeroizing::new([0; 32]);
-    device.random(&mut hedge[..]);
+    random(&mut hedge[..]);
     salt = hk(b"hedge").part(&share.seed).part(&salt).part(&hedge[..]).public();
-    device.random(&mut fresh[..]);
+    random(&mut fresh[..]);
     let next = h(b"handle").part(&fresh[..]).public::<64>();
     if same(&next, &hd) {
         return Err(Abort::Refused);
@@ -191,7 +189,7 @@ pub async fn sign(
     let me = Signer { share, row, t, s, tk };
     let mut sd = Zeroizing::new([0; 48]);
     F::new(&share.own, TAG, &me.tk).block(2, &mut sd[..]);
-    let cm = me.commit(link, device, &sd, space).await?;
+    let cm = me.commit(link, &sd, space).await?;
     link.write(&next).await;
 
     // Step 3: the message, and the person's approval.
@@ -202,7 +200,7 @@ pub async fn sign(
     if !same(&cms[place(s, share.i)], &cm) {
         return Err(Abort::Coordinator);
     }
-    let mu = message(link, device, &share.tr).await;
+    let (mu, code) = message(link, &share.tr).await;
     let mut ssid = listed(h(b"session").part(&share.gid).part(&mu).word(s), &cms, t);
     ssid.open(PART * row.attempts);
     let early = ssid.clone();
@@ -210,8 +208,8 @@ pub async fn sign(
         ssid.more(&link.array::<{ PART / 8 }>().await);
     }
     let ssid: Digest = listed(ssid, &handles, t).public();
-    device.show(&Show::Sign { signers: s });
-    if !link.ask(Want::Approval).await {
+    let show = Show { t: share.t, n: share.n, party: share.i, signers: Some(s), code };
+    if !link.ask(Want::Approval(show)).await {
         return Err(Abort::Refused);
     }
     me.reveal(link, &mut sd, &ssid).await;
@@ -232,31 +230,34 @@ pub async fn sign(
         return Err(Abort::Nobody);
     }
     let lb = h(b"challenges").part(&ssid).part(picks.as_flattened()).public();
-    me.respond(link, device, &lb, picks, space).await
+    me.respond(link, &lb, picks, space).await
 }
 
 /// Stands for an attempt with no admissible choice, as in the hash of all choices.
 const NONE: Digest = [0; 64];
 
-/// The message hash of FIPS 204, for a context and a message with their lengths. The device sees the message.
-async fn message(link: &Link, device: &mut impl Device, tr: &Digest) -> Digest {
+/// The message hash of FIPS 204, for a context and a message with their lengths. It gives the code
+/// of the message too.
+async fn message(link: &Link, tr: &Digest) -> (Digest, [u8; CODE]) {
     let mut x = Xof::shake256();
     x.absorb(tr);
+    let mut code = Xof::shake256();
     let [len] = link.array().await;
     x.absorb(&[0, len]);
+    code.absorb(&[len]);
     let mut buffer = [0; 255];
     link.read(&mut buffer[..usize::from(len)]).await;
     x.absorb(&buffer[..usize::from(len)]);
+    code.absorb(&buffer[..usize::from(len)]);
     let mut left = u32::from_le_bytes(link.array().await) as usize;
-    device.message(&[]);
     while left > 0 {
         let n = left.min(buffer.len());
         link.read(&mut buffer[..n]).await;
         x.absorb(&buffer[..n]);
-        device.message(&buffer[..n]);
+        code.absorb(&buffer[..n]);
         left -= n;
     }
-    x.digest()
+    (x.digest(), code.digest())
 }
 
 impl Signer<'_> {
@@ -273,7 +274,6 @@ impl Signer<'_> {
     async fn commit(
         &self,
         link: &Link,
-        device: &mut impl Device,
         sd: &[u8; 48],
         space: &mut [u64],
     ) -> Result<Digest, Abort> {
@@ -286,7 +286,7 @@ impl Signer<'_> {
         let mut y = Nonce { one, two };
         for k in 0..self.row.attempts {
             link.breathe().await;
-            self.nonce(k, device, &mut y)?;
+            self.nonce(k, &mut y)?;
             y.one.iter_mut().for_each(ntt);
             for r in 0..K {
                 let mut out = [0; PART / K];
@@ -384,7 +384,6 @@ impl Signer<'_> {
     async fn respond(
         &self,
         link: &Link,
-        device: &mut impl Device,
         lb: &Digest,
         picks: &[Digest],
         space: &mut [u64],
@@ -397,7 +396,7 @@ impl Signer<'_> {
         let mut bits = [0u8; MOST_ATTEMPTS.div_ceil(8)];
         for (k, pick) in picks.iter().enumerate().filter(|(_, p)| **p != NONE) {
             link.breathe().await;
-            self.nonce(k, device, &mut y)?;
+            self.nonce(k, &mut y)?;
             let c = Turns::new(&sample_in_ball(pick));
             if !self.accepts(lb, k, &c, share, &y) {
                 continue;

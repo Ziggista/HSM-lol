@@ -12,7 +12,9 @@ use zeroize::{Zeroize, Zeroizing};
 pub const CHUNK: usize = 3840;
 
 /// What a session waits for.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy)]
+// So that the first is 0, and an empty link all zeros.
+#[repr(u8)]
 pub enum Want {
     /// Nothing: the box may feed its watchdog, and polls again.
     Time,
@@ -20,8 +22,8 @@ pub enum Want {
     Input,
     /// That the PC takes the output, since there is more.
     Output,
-    /// A person's approval of what the device was shown last, through [Link::answer].
-    Approval,
+    /// A person's approval, through [Link::answer].
+    Approval(crate::Show),
     /// That the box stores the share in [Link::take_record], through [Link::answer].
     Record,
 }
@@ -56,7 +58,8 @@ pub struct Link {
     input: RefCell<Pipe>,
     output: RefCell<Pipe>,
     want: Cell<Want>,
-    answer: Cell<Option<bool>>,
+    /// 0 for none, 1 for no, 2 for yes: an empty link is all zeros, so the program holds no image of it.
+    answer: Cell<u8>,
     record: RefCell<[u8; SHARE]>,
 }
 impl Default for Link {
@@ -70,7 +73,7 @@ impl Link {
             input: RefCell::new(Pipe::new()),
             output: RefCell::new(Pipe::new()),
             want: Cell::new(Want::Time),
-            answer: Cell::new(None),
+            answer: Cell::new(0),
             record: RefCell::new([0; SHARE]),
         }
     }
@@ -100,7 +103,7 @@ impl Link {
     }
     /// Answers a wait for an approval or a record.
     pub fn answer(&self, yes: bool) {
-        self.answer.set(Some(yes));
+        self.answer.set(1 + u8::from(yes));
     }
     /// Forgets all bytes, for the end of a session.
     pub fn clear(&self) {
@@ -110,7 +113,7 @@ impl Link {
             (p.from, p.to) = (0, 0);
         }
         self.record.borrow_mut().zeroize();
-        self.answer.set(None);
+        self.answer.set(0);
         self.want.set(Want::Time);
     }
 
@@ -152,8 +155,8 @@ impl Link {
         self.until(Want::Time, || !core::mem::replace(&mut first, false)).await;
     }
     pub(crate) async fn ask(&self, want: Want) -> bool {
-        self.answer.set(None);
-        self.until(want, || self.answer.get().is_some()).await;
-        self.answer.take() == Some(true)
+        self.answer.set(0);
+        self.until(want, || self.answer.get() != 0).await;
+        self.answer.take() == 2
     }
 }

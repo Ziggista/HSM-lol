@@ -2,7 +2,7 @@
 #![allow(dead_code)]
 use pico2hsm_threshold::hash::hk;
 use pico2hsm_threshold::params::{IDENTITY, IMAGE, KEM, Row, SIGNATURE};
-use pico2hsm_threshold::{CODE, Key, Parties, Share, sets};
+use pico2hsm_threshold::{Key, Parties, Share, Show, message_code, sets};
 use rime::{KeyGen, Next, Options, Relay, Signer, Suite};
 use threshold_host::local::Person;
 
@@ -121,13 +121,9 @@ impl Person for Fixed {
         out.copy_from_slice(&fixed::<64>("random", self.i, self.drawn)[..out.len()]);
         self.drawn += 1;
     }
-    fn approve(&mut self, signers: Parties, message: &[u8]) -> bool {
-        signers == self.signers && message == self.message
+    fn approve(&mut self, show: Show) -> bool {
+        show.signers == Some(self.signers) && show.code == message_code(b"", &self.message)
     }
-    fn join(&mut self, _: &[u8], _: [u8; CODE]) -> bool {
-        false
-    }
-    fn store(&mut self, _: Share) {}
 }
 const _: usize = KEM;
 pub fn row(t: usize, n: usize) -> &'static Row {

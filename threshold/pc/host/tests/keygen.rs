@@ -3,13 +3,13 @@
 mod common;
 use common::{fixed, record_of};
 use pico2hsm_threshold::params::SIGNATURE;
-use pico2hsm_threshold::{CODE, Key, Parties, Share};
+use pico2hsm_threshold::{CODE, Key, Share, Show, Status, message_code};
 use rime::{KeyGen, Next, Signer};
 use std::sync::{Arc, Mutex};
 use threshold_host::local::{Local, Person};
 use threshold_host::make::{Made, make};
 use threshold_host::sign::session;
-use threshold_host::talk::{Status, Talk};
+use threshold_host::talk::Talk;
 
 #[derive(Clone, Default)]
 struct Owner {
@@ -24,15 +24,17 @@ impl Person for Owner {
         out.copy_from_slice(&fixed::<64>("owner", self.i, 100 * self.run + self.drawn)[..out.len()]);
         self.drawn += 1;
     }
-    fn approve(&mut self, _: Parties, message: &[u8]) -> bool {
-        message == b"hello"
+    fn approve(&mut self, show: Show) -> bool {
+        assert_eq!(usize::from(show.party), self.i + 1);
+        if show.signers.is_some() {
+            return show.code == message_code(b"", b"hello");
+        }
+        self.codes.lock().unwrap().push(show.code);
+        true
     }
-    fn join(&mut self, name: &[u8], code: [u8; CODE]) -> bool {
-        self.codes.lock().unwrap().push(code);
-        name == b"lab"
-    }
-    fn store(&mut self, share: Share) {
+    fn store(&mut self, share: Share) -> bool {
         self.store.lock().unwrap().push(share);
+        true
     }
 }
 
