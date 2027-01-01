@@ -39,7 +39,7 @@ import inside  # noqa: E402
 ELF = HERE / "target/thumbv7em-none-eabihf/release/emu-h7"
 MOST = 120_000_000                       # function changes in a recording
 CORE = int(os.environ.get("CORE", 16000))  # bytes of often used functions in the core
-WORK = int(os.environ.get("WORK", 112)) << 10  # a little less than the work area has
+WORK = int(os.environ.get("WORK", 76)) << 10  # a little less than the work area has
 CONSTANTS = 8 << 10                      # bytes of constants in the core
 # Only in the emulator.
 EMULATOR = re.compile(r"emu_h7|emu_hw")
@@ -252,7 +252,7 @@ def make(where):
         for t, (times, size_of) in json.loads(p.read_text()).items():
             often[t] += times
             sizes_of[t] = size_of
-    keep, room = list(inside.read_profile(inside.PROFILE)[1]) if often else [], CONSTANTS
+    keep, room = list(inside.read_profile(inside.PROFILE)[1]), CONSTANTS
     known = {inside.const_tag(a): a.size for a in inside.Program(ELF).atoms if a.kind == "const"}
     keep = [t for t in keep if t in known]
     room -= sum(known[t] for t in keep)
