@@ -189,10 +189,7 @@ impl Device {
         assert_eq!(self.raw(&a).0, 0x9000);
     }
     fn raw(&mut self, apdu: &[u8]) -> (u16, Vec<u8>) {
-        let mut r = self
-            .d
-            .dispatch_with_store(apdu, &mut self.store)
-            .to_vec();
+        let mut r = self.d.dispatch_with_store(apdu, &mut self.store).to_vec();
         let sw = r.split_off(r.len() - 2);
         (u16::from_be_bytes([sw[0], sw[1]]), r)
     }

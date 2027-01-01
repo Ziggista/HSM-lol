@@ -315,7 +315,23 @@ impl<'a> Medium<'a> {
         new_key: Secret,
         locked: bool,
     ) -> Self {
-        let mut m = Medium {
+        let mut m = Self::idle(memory, witness, mac_key, locked);
+        m.start(new_key);
+        m
+    }
+
+    /// Not opened, and never will be: for a device without its key.
+    pub fn closed(memory: [Memory<'a>; COPIES], witness: Chip<'a>) -> Self {
+        Self::idle(memory, witness, Secret::default(), true)
+    }
+
+    fn idle(
+        memory: [Memory<'a>; COPIES],
+        witness: Chip<'a>,
+        mac_key: Secret,
+        locked: bool,
+    ) -> Self {
+        Medium {
             memory,
             witness,
             mac_key,
@@ -333,9 +349,7 @@ impl<'a> Medium<'a> {
             dirty: false,
             health: Health::default(),
             check_at: 0,
-        };
-        m.start(new_key);
-        m
+        }
     }
 
     fn start(&mut self, new_key: Secret) {
@@ -350,14 +364,12 @@ impl<'a> Medium<'a> {
         let Some(s) = vouched else {
             // State 1 alone, and no secure chip that knows it: this very step
             // was cut short before.
-            self.standing = if (0..COPIES).any(|c| {
-                self.newest(c, u32::MAX)
-                    .is_some_and(|r| r.number > 1)
-            }) {
-                Standing::Foreign
-            } else {
-                self.create(new_key)
-            };
+            self.standing =
+                if (0..COPIES).any(|c| self.newest(c, u32::MAX).is_some_and(|r| r.number > 1)) {
+                    Standing::Foreign
+                } else {
+                    self.create(new_key)
+                };
             return;
         };
         self.vouched = s.number;
@@ -458,8 +470,8 @@ impl<'a> Medium<'a> {
                     continue;
                 }
             }
-            let free = self.memory[c].read(offset(at), &mut old).is_ok()
-                && old.iter().all(|&b| b == 0xFF);
+            let free =
+                self.memory[c].read(offset(at), &mut old).is_ok() && old.iter().all(|&b| b == 0xFF);
             if free && self.memory[c].write(offset(at), &page).is_ok() {
                 self.copies[c].root_at = at;
                 return true;
@@ -857,9 +869,8 @@ impl<'a> Medium<'a> {
     /// Something was found damaged and can be put right now.
     pub fn repair_due(&self) -> bool {
         self.standing == Standing::Ready
-            && (0..COPIES).any(|c| {
-                self.copies[c].current && self.copies[c].bad && !(c > 0 && self.locked)
-            })
+            && (0..COPIES)
+                .any(|c| self.copies[c].current && self.copies[c].bad && !(c > 0 && self.locked))
     }
 
     pub fn repair(&mut self) {
@@ -1036,7 +1047,10 @@ impl<'a> Medium<'a> {
     }
 
     fn commit_touched(&mut self) -> Result<(), StorageError> {
-        let number = self.vouched.checked_add(1).ok_or(StorageError::WriteError)?;
+        let number = self
+            .vouched
+            .checked_add(1)
+            .ok_or(StorageError::WriteError)?;
         for i in 0..LEAVES {
             if !self.touched[i] {
                 continue;

@@ -136,13 +136,7 @@ pub(crate) mod tests {
         image_for(CHIP, sk, version, fill, len)
     }
 
-    pub(crate) fn image_for(
-        chip: u32,
-        sk: &Signer,
-        version: u32,
-        fill: u8,
-        len: usize,
-    ) -> Vec<u8> {
+    pub(crate) fn image_for(chip: u32, sk: &Signer, version: u32, fill: u8, len: usize) -> Vec<u8> {
         let mut v = std::vec![fill; len];
         v[..HEADER].fill(0);
         v[..8].copy_from_slice(&MAGIC);

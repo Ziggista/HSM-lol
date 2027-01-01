@@ -207,7 +207,8 @@ impl VouchedStore {
         if !matches!(standing, Standing::Ready | Standing::Behind(_)) || self.chip_key.is_none() {
             return;
         }
-        self.inner.attach_retry_counters(Attempts::open(self.medium));
+        self.inner
+            .attach_retry_counters(Attempts::open(self.medium));
         let bound = self.inner.attach_binding(area(BINDING), BINDING.1);
         if standing == Standing::Ready {
             if bound.is_ok() {
