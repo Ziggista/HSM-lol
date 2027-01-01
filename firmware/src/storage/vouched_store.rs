@@ -14,6 +14,7 @@
 //! for: the secure chip counts its attempts by itself, and it takes that
 //! PIN, OPEN DEGRADED, ACCEPT STORE and a press to go on with the old state.
 
+use super::health_log;
 use super::keystore::{KeyStore, SoPin, SoPinHome, StoreReport, StoreState};
 use super::keystore_v2::{refusal_code, FlashKeyStoreV2, StoreStatus};
 use super::mirror::Health;
@@ -63,6 +64,26 @@ pub fn root_key(chip_key: &[u8; 32]) -> Secret {
 /// What the store is encrypted with: both chips have a part in it.
 fn store_master(chip_key: &[u8; 32], store_key: &Secret) -> Secret {
     derive(chip_key, b"hsm6 store master", &store_key[..])
+}
+
+/// For the health records.
+fn now() -> health_log::Now {
+    let Some(chip) = crate::port::try_chip() else {
+        return health_log::Now::default();
+    };
+    health_log::Now {
+        utc: chip.utc().and_then(|t| t.try_into().ok()).unwrap_or(0),
+        #[cfg(port)]
+        minutes: (embassy_time::Instant::now().as_secs() / 60) as u32,
+        #[cfg(not(port))]
+        minutes: 0,
+        home: crc32fast::hash(&chip.id().to_le_bytes()),
+        firmware: chip
+            .image()
+            .first_chunk()
+            .and_then(pico2hsm_u5boot::outside::parse)
+            .map_or(0, |h| h.security_version()),
+    }
 }
 
 // ─── PIN attempts ────────────────────────────────────────────────────────────
@@ -222,7 +243,7 @@ impl VouchedStore {
             self.inner
                 .attach_rsa_pool(super::rsa_pool::PoolRegion::open(area(RSA_STOCK)));
         } else if let SoPinHome::Binding(Some(so)) = self.inner.so_pin_home() {
-            if crate::secure_chip::vault::is_bound(&so.salt) {
+            if crate::secure_chip::vault::is_bound(&so.hash) {
                 if let Some(a) = self.inner.counter_log() {
                     a.so_in_ram = Some(None);
                 }
@@ -283,6 +304,17 @@ impl VouchedStore {
             self.count_repairs();
         }
         done
+    }
+
+    /// A little of the health log's round, as `Medium::record_step`.
+    pub fn record_step(&mut self) -> bool {
+        self.medium.borrow_mut().record_step(&now())
+    }
+    pub fn record_due(&self) -> bool {
+        self.medium.borrow_mut().record_due()
+    }
+    pub fn note_firmware(&self, ok: [bool; 3]) {
+        self.medium.borrow_mut().note_firmware(ok);
     }
 
     fn count_repairs(&mut self) {
@@ -391,7 +423,17 @@ impl KeyStore for VouchedStore {
     fn scrub(&mut self) -> Result<(), HsmError> {
         self.medium.borrow_mut().check_all();
         self.count_repairs();
+        while !self.record_step() {
+            crate::watchdog::progress();
+        }
         Ok(())
+    }
+    fn wear(&self) -> Option<[health_log::Chip; 3]> {
+        self.medium.borrow().records().copied()
+    }
+    fn read_health_log(&mut self, chip: u8, at: u32, out: &mut [u8]) -> Result<(), HsmError> {
+        let mut m = self.medium.borrow_mut();
+        m.read_record(chip.into(), at, out).map_err(storage)
     }
 
     /// FORMAT STORE: a new, empty store under a new store key.  With a

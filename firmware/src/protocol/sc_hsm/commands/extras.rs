@@ -39,6 +39,7 @@
 //!   our own first-stage loader only, see `port::update`)
 //! - P1=0x6B: MODULES (no auth; what this build has, see `crate::modules`)
 //! - P1=0x6C: SERIAL NUMBER (no auth; the same text as in the USB descriptor)
+//! - P1=0x6D: HEALTH LOG (no auth; P2: 64 MB flash, backup A, B; see `storage::health_log`)
 //! - P1=0x68: a new key for shares sent to this device (SO-PIN)
 
 use pico2hsm_core::apdu::{
@@ -62,6 +63,7 @@ pub const P1_BOOT_KEYS: u8 = 0x67;
 pub const P1_SECURE_CHIP: u8 = 0x6A;
 pub const P1_MODULES: u8 = 0x6B;
 pub const P1_SERIAL: u8 = 0x6C;
+pub const P1_HEALTH_LOG: u8 = 0x6D;
 pub const P1_FIRMWARE: u8 = 0x6E;
 
 /// Handle an EXTRAS APDU command.
@@ -119,6 +121,9 @@ pub fn handle(
             let _ = out.extend_from_slice(text.as_bytes());
             ApduResponse::ok(&out)
         }
+        // No PIN: how worn the memories are is for whoever looks after them,
+        // and anyone with the box open can read it off the chips.
+        P1_HEALTH_LOG => read_health_log(store, cmd).unwrap_or_else(ApduResponse::err),
         P1_FIRMWARE => {
             crate::port::update::handle(&mut state.update, state.so_pin_verified, cmd.p2, cmd.data)
         }
@@ -3128,6 +3133,28 @@ fn handle_store_health(store: &mut dyn KeyStore, cmd: &ApduCommand<'_>) -> ApduR
     }
     out[16..].copy_from_slice(&u32::try_from(life).unwrap_or(u32::MAX).to_be_bytes());
     ApduResponse::ok(&out)
+}
+
+/// `offset u32 | length u16` (big-endian) of the health records on memory P2.
+fn read_health_log(store: &mut dyn KeyStore, cmd: &ApduCommand<'_>) -> Result<ApduResponse, u16> {
+    let [a, b, c, d, hi, lo] = *cmd.data else {
+        return Err(SW_WRONG_LENGTH);
+    };
+    let (at, len) = (
+        u32::from_be_bytes([a, b, c, d]),
+        u16::from_be_bytes([hi, lo]),
+    );
+    let mut buf = [0u8; 2048];
+    let out = buf.get_mut(..len.into()).ok_or(SW_WRONG_DATA)?;
+    store
+        .read_health_log(cmd.p2, at, out)
+        .map_err(|e| match e {
+            pico2hsm_core::error::HsmError::Storage(
+                pico2hsm_core::error::StorageError::NotFormatted,
+            ) => pico2hsm_core::apdu::SW_INS_NOT_SUPPORTED,
+            _ => SW_WRONG_DATA,
+        })?;
+    Ok(ApduResponse::ok(out))
 }
 
 /// Bump a monotonic recovery count in the counter log, before the event

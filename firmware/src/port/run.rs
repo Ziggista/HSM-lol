@@ -714,6 +714,13 @@ impl KeyStore for Store<'_> {
     fn storage_health(&self) -> Option<Health> {
         self.0.storage_health()
     }
+    #[cfg(feature = "stm32h7s3")]
+    fn wear(&self) -> Option<[crate::storage::health_log::Chip; 3]> {
+        self.0.wear()
+    }
+    fn read_health_log(&mut self, chip: u8, at: u32, out: &mut [u8]) -> Result<(), HsmError> {
+        self.0.read_health_log(chip, at, out)
+    }
     fn scrub(&mut self) -> Result<(), HsmError> {
         self.0.scrub()
     }
@@ -839,9 +846,10 @@ impl Device {
 
         // On any failure here every command is refused (`selftest::failed`).
         let rng_ok = crate::crypto::rng::reseed().is_ok();
+        // The algorithms first: the check of the firmware uses one of them.
+        let rng_ok = rng_ok & crate::crypto::selftest::late();
         #[cfg(feature = "mldsa")]
         let rng_ok = rng_ok & crate::crypto::selftest::firmware_intact();
-        let rng_ok = rng_ok & crate::crypto::selftest::late();
         #[cfg(feature = "rsa")]
         crate::rsa_pool::with_engine(|e| e.set_rng_ok(rng_ok));
         let _ = rng_ok;

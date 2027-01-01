@@ -18,11 +18,6 @@ use crate::security::pin::PinState;
 /// INS byte for RESET RETRY COUNTER.
 pub const INS_RESET_RETRY: u8 = 0x2C;
 
-/// Compute PBKDF2-HMAC-SHA256 of `pin` using `salt`.
-fn hash_pin_pbkdf2(pin: &[u8], salt: &[u8; 16]) -> [u8; 32] {
-    PinState::hash_pin(pin, b"pico2hsm-device", salt)
-}
-
 /// Handle a RESET RETRY COUNTER APDU command with flash persistence.
 pub fn handle_with_store(
     state: &mut ScHsmState,
@@ -69,17 +64,22 @@ pub fn handle(state: &mut ScHsmState, cmd: &ApduCommand<'_>) -> ApduResponse {
             if new_pin.len() < super::verify::MIN_PIN_LEN || new_pin.len() > 16 {
                 return ApduResponse::err(SW_WRONG_LENGTH);
             }
-            let salt = vault::new_salt(state.chip_bound());
+            // With a chip the salt stays: a cut between the chip and flash
+            // must leave a PIN that works.
+            let salt = match state.chip_bound() {
+                true => state.user_pin_salt,
+                false => vault::new_salt(),
+            };
             let hash = if state.chip_bound() {
                 let Some(secret) = &state.vault.secret else {
                     return ApduResponse::err(SW_SECURITY_STATUS);
                 };
-                if let Err(sw) = vault::seal(Gate::User, new_pin, state.pin_limit, secret) {
+                if let Err(sw) = vault::seal(Gate::User, new_pin, &salt, state.pin_limit, secret) {
                     return ApduResponse::err(sw);
                 }
                 vault::check_value(secret, Gate::User, &salt)
             } else {
-                hash_pin_pbkdf2(new_pin, &salt)
+                vault::hash_without_chip(new_pin, &salt)
             };
             state.user_pin_salt = salt;
             state.user_pin_hash = Some(hash);

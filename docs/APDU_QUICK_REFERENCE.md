@@ -101,7 +101,7 @@ SERIAL, F9 ATTEST, FA SET PIN RETRIES, FD GET VERSION, PIV FE IMPORT KEY.
 | 2A | 9E | 9A | PSO sign (uses MSE key/algo) | 9000 | 6982, 6985, 6A82 |
 | 2A | 80 | 86 | PSO decipher (uses MSE key/algo) | 9000 | 6982, 6985, 6A82 |
 | 2A | 8E | 80 | PSO compute MAC (AES-CMAC or HMAC-SHA256) | 9000 | 6982, 6985 |
-| 78 | 01/02 | 02/03/05/06 | Symmetric cipher AES-CBC/CTR/GCM/CMAC | 9000 | 6982, 6985, 6700 |
+| 78 | 01/02/03 | 02/03/05/06 | Symmetric cipher AES-CBC/CTR/GCM/CMAC; 03 = GCM with the board's own nonce | 9000 | 6982, 6985, 6700 |
 | 84 | 00 | 00 | Get challenge (random bytes, 8 stored) | 9000 | — |
 | 86 | 00 | 00 | General auth DAT challenge-sign | 9000 | 6982, 6A80, 6985 |
 | 54 | 70–76 | slot 0–7 | EXTRAS: M-of-N keys (ball board) | 9000 | 6982, 66F1–66F6, 6600 |

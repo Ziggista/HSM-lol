@@ -1018,7 +1018,7 @@ Performs symmetric encryption or decryption. Key must be selected by a preceding
 |---|---|
 | CLA | `0x00` |
 | INS | `0x78` |
-| P1 | `0x01` encrypt; `0x02` decrypt |
+| P1 | `0x01` encrypt; `0x02` decrypt; `0x03` encrypt with a nonce from the board (AES-GCM only) |
 | P2 | Mode (see table) |
 | Data | Mode-specific input (see below) |
 
@@ -1033,6 +1033,10 @@ Performs symmetric encryption or decryption. Key must be selected by a preceding
 
 **Constraints:**
 - AES-CTR: AES-256 only (32-byte key). Payload max 4080 bytes.
+- AES-GCM with P1 `03`: send `[aad_len: 2 BE][aad][plaintext]`, get
+  `[nonce: 12 bytes][ct][tag: 16]`. The answer, with the aad length and aad put
+  after its nonce, is what P1 `02` opens. The approved-mode build refuses P1
+  `01` with GCM (`6D00`), because NIST accepts only a nonce made in the module.
 - AES-GCM decrypt: payload must include the 16-byte authentication tag appended to ciphertext.
 - AES-CBC: data must be one or more whole blocks (`6700` otherwise). Since
   2026-10 there is no PKCS#7 padding: encrypt added and decrypt stripped it,
@@ -1286,6 +1290,7 @@ RESPONSE (`61xx`); no response exceeds 4084 bytes.
 | `0x50` | RSA_POOL_STATUS | none | — | 43 bytes, see "RSA key pool" |
 | `0x51` | RSA_POOL_CONFIG | SO-PIN | 8 bytes, see "RSA key pool" | the new status |
 | `0x6C` | SERIAL NUMBER | none | — | version `01`, then the USB serial number as text: the chip's own number, 16 hex digits (`0001` if it can't be read). For systems such as Windows whose reader names don't show it |
+| `0x6D` | HEALTH LOG | none | P2: memory 0 to 2; offset (4) and length (2) | that part of the health records, at most 2,048 bytes ([STORAGE_HEALTH.md](STORAGE_HEALTH.md)); ball board only |
 | `0x6B` | MODULES | none | — | version `01`, then a code and flags for each module ([MODULES.md](MODULES.md)) |
 | `0x70`–`0x76` | M-OF-N KEYS | user PIN | see "M-of-N keys" | only with the module `threshold` (ball board) |
 | `0x4E` | FORMAT_STORE | SO-PIN (see below) | `FORMAT-STORE-V2` | — |

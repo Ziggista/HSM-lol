@@ -14,18 +14,25 @@ answered here.
 """
 import collections
 import datetime
+import hashlib
+import importlib.util
 import os
 import pathlib
 import socket
 import struct
 import time
 
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from unicorn import (UC_ARCH_ARM, UC_HOOK_CODE, UC_HOOK_MEM_UNMAPPED, UC_HOOK_MEM_WRITE, UC_MODE_MCLASS, UC_MODE_THUMB,
                      UC_PROT_ALL, UC_PROT_EXEC, UC_PROT_READ, UC_PROT_WRITE, Uc, UcError, arm_const as R)
 from unicorn.unicorn_const import (UC_ERR_FETCH_PROT, UC_ERR_READ_PROT, UC_ERR_WRITE_PROT, UC_HOOK_MEM_PROT, UC_MEM_FETCH_PROT,
                                    UC_MEM_READ_PROT)
 
 from board import BUILD, IMAGE_AT, SecureChip
+
+_spec = importlib.util.spec_from_file_location("image_h7", pathlib.Path(__file__).parent / "../image.py")
+images = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(images)
 
 TRAMPOLINE = 0x1FF10000
 WINDOW = 0x90000000
@@ -61,6 +68,9 @@ class M95:
     def __init__(self, board, name):
         self.b, self.name, self.mem, self.status, self.wel, self.busy = board, name, bytearray(b"\xff" * (4 << 20)), 0, False, 0
         self.missing, self.selected, self.rx = False, False, bytearray()
+        # What its error correction says of a sector (bits of the safety
+        # register), and what it said of the last read.
+        self.ailing, self.safety = {}, 0
 
     def select(self, on):
         if self.selected and not on:
@@ -78,7 +88,11 @@ class M95:
             return 0xFF
         if op == 0x9F and 1 <= n <= 3:
             return (0x20, 0x00, 0x16)[n - 1]
+        if op == 0x15 and 1 <= n <= 2:
+            return (0, self.safety)[n - 1]
         if op == 3 and n >= 4:
+            if n == 4:
+                self.safety = self.ailing.get(int.from_bytes(self.rx[1:4], "big") // 4096, 0)
             return self.mem[(int.from_bytes(self.rx[1:4], "big") + n - 4) % len(self.mem)]
         return 0xFF
 
@@ -576,6 +590,10 @@ class Rng(Unit):
     COUNTED = True
 
     def read(self, off, size):
+        if off == 0x3F4:
+            return self.b.rng_version
+        if off == self.b.rng_forgets:
+            return 0
         if off == 4:
             return 0x44 if self.b.no_rng else 1  # its seed is no good
         if off == 8:
@@ -585,7 +603,8 @@ class Rng(Unit):
 
 
 class Saes(Unit):
-    """The hidden key: here a made-up function of the chip's own number."""
+    """AES with a key from the program; the hidden key is here a made-up
+    function of the chip's own number."""
     TAKES = (0xC,)
 
     def __init__(self, *a):
@@ -604,11 +623,18 @@ class Saes(Unit):
     def write(self, off, size, v):
         if off == 8:
             cr = self.v.get(0, 0)
-            assert cr & 1 and cr >> 28 & 7 == 1 and cr >> 18 & 1, "the hidden key, 256 bits"
+            hidden = cr >> 28 & 7
+            assert cr & 1 and hidden in (0, 1) and cr >> 18 & 1, "256 bits"
             self.inp.append(v)
             if len(self.inp) == 4:
-                import hashlib
-                d = hashlib.sha256(struct.pack(">I4I", self.b.number, *self.inp)).digest()
+                if hidden:
+                    d = hashlib.sha256(struct.pack(">I4I", self.b.number, *self.inp)).digest()
+                else:
+                    key = [self.v[0x10 + 4 * i + (0x10 if i > 3 else 0)] for i in range(8)]
+                    e = Cipher(algorithms.AES(struct.pack(">8I", *key[::-1])), modes.ECB()).encryptor()
+                    d = e.update(struct.pack(">4I", *self.inp))
+                if self.b.bad_aes:
+                    d = bytes([d[0] ^ 1]) + d[1:]
                 self.inp, self.out = [], list(struct.unpack_from(">4I", d))
         self.v[off] = v
 
@@ -958,17 +984,17 @@ class Board:
     change them, then `restart`."""
 
     def __init__(self, image=None, number=1, options=None, **more):
-        self.loader = program(BUILD / "loader-h7")[1]
-        assert len(self.loader) <= 48 << 10
+        self.loader = images.loader((BUILD / "loader-h7").read_bytes())
         self.number, self.options = number, dict(MEMORY if options is None else {**MEMORY, **options})
         self.us, self.written = 0, set()
         self.no_hse, self.no_rng, self.case, self.ok = True, False, False, False
+        self.rng_version, self.rng_forgets, self.bad_aes = 0x42, None, False
         self.switch = {i: i <= 4 for i in range(1, 9)}
         self.chip = SecureChip()
         self.typed, self.said, self.calendar, self.held = bytearray(), b"", None, ""
         self.w25, self.a, self.bb, self.aps = W25(self), M95(self, "A"), M95(self, "B"), Aps(self)
         self.flash = bytearray(self.loader.ljust(0x10000, b"\xff"))
-        self.quick = None  # see `on_transfer`
+        self.quick = None  # see `on_transfer`; counts from the next start
         self.faults = collections.Counter()  # reads that went to the fault handler, and everything else that did
         self.backup, self.restarts, self.nxp, self.reds = {}, [], None, []
         self.boot, self.rom, self.st_said, self.filling = False, None, b"", False  # the BOOT button; ST's loader; fill-h7

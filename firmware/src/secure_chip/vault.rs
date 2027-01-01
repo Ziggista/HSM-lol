@@ -14,8 +14,9 @@
 //! PIV and OpenPGP have PINs of their own and are **not** behind the chip,
 //! nor are RSA keys made in advance until GENERATE hands them out.
 //!
-//! Whether a PIN is the chip's is told by a bit in its stored salt
-//! ([`is_bound`]), so it changes in the same write as the check value.
+//! Whether a PIN is the chip's is told by a bit in its stored check value
+//! ([`is_bound`]), so the two can't disagree.  The salt next to it is 128
+//! random bits either way (SP 800-132).
 
 use super::*;
 use crate::protocol::sc_hsm::{FwRng, RESERVED_KEY_REF_MIN};
@@ -162,30 +163,39 @@ pub fn status(set_up: bool) -> [u8; 9] {
 
 const BOUND: u8 = 0x80;
 
-/// Whether the PIN with this salt is kept by the chip.
-pub fn is_bound(salt: &[u8; 16]) -> bool {
-    BOARD_HAS_CHIP && salt[0] & BOUND != 0
+/// Whether the PIN that `stored` stands for is kept by the chip.
+pub fn is_bound(stored: &[u8; 32]) -> bool {
+    BOARD_HAS_CHIP && stored[0] & BOUND != 0
 }
 
-/// A salt for a PIN that the chip keeps (`bound`) or that it doesn't.
-pub fn new_salt(bound: bool) -> [u8; 16] {
+/// 128 random bits.
+pub fn new_salt() -> [u8; 16] {
     let mut salt = [0u8; 16];
     FwRng.fill_bytes(&mut salt);
-    if BOARD_HAS_CHIP {
-        salt[0] = salt[0] & !BOUND | if bound { BOUND } else { 0 };
-    }
     salt
 }
 
 /// What flash holds in place of a PIN hash.
 pub fn check_value(secret: &Secret, gate: Gate, salt: &[u8; 16]) -> [u8; 32] {
-    *mac(secret, &[b"pico2hsm chip check", &[gate as u8], salt])
+    let mut v = *mac(secret, &[b"pico2hsm chip check", &[gate as u8], salt]);
+    v[0] |= BOUND;
+    v
 }
 
-/// The same PIN gives the same key every time, so a PIN can change with the
-/// chip's own all-or-nothing [`SecureChip::seal`] and no write to flash.
-fn pin_key(f: &Fitted, gate: Gate, pin: &[u8]) -> PinKey {
-    let slow = Zeroizing::new(PinState::hash_pin(pin, b"pico2hsm-chip", &[gate as u8; 16]));
+/// What flash holds of a PIN that the chip doesn't keep.
+pub fn hash_without_chip(pin: &[u8], salt: &[u8; 16]) -> [u8; 32] {
+    let mut h = PinState::hash_pin(pin, b"pico2hsm-device", salt);
+    if BOARD_HAS_CHIP {
+        h[0] &= !BOUND;
+    }
+    h
+}
+
+/// `salt` is the one next to the check value on flash.  It stays for as long
+/// as the PIN is the chip's, so a PIN can change with the chip's own
+/// all-or-nothing [`SecureChip::seal`] and no write to flash.
+fn pin_key(f: &Fitted, gate: Gate, pin: &[u8], salt: &[u8; 16]) -> PinKey {
+    let slow = Zeroizing::new(PinState::hash_pin(pin, b"pico2hsm-chip", salt));
     let key = mac(&f.pin_secret, &[b"pin key", &[gate as u8], &slow[..]]);
     let mut out = PinKey::default();
     out.copy_from_slice(&key[..PIN_KEY_LEN]);
@@ -207,9 +217,9 @@ pub enum Check {
 /// Compare a PIN with what INITIALIZE stored, in the chip or in flash.
 pub fn check_pin(gate: Gate, pin: &[u8], salt: &[u8; 16], stored: &[u8; 32]) -> Check {
     use crate::security::anti_glitch::{double_check, DoubleCheckResult};
-    if !is_bound(salt) {
+    if !is_bound(stored) {
         // Twice, against a fault that skips one comparison.
-        let once = || bool::from(PinState::hash_pin(pin, b"pico2hsm-device", salt).ct_eq(stored));
+        let once = || bool::from(hash_without_chip(pin, salt).ct_eq(stored));
         let (a, b) = (once(), once());
         return if double_check(a, b) != DoubleCheckResult::Mismatch && a {
             Check::Right(None)
@@ -218,7 +228,7 @@ pub fn check_pin(gate: Gate, pin: &[u8], salt: &[u8; 16], stored: &[u8; 32]) -> 
         };
     }
     let opened = with(|f| {
-        let key = pin_key(f, gate, pin);
+        let key = pin_key(f, gate, pin, salt);
         f.chip.open(gate, &key)
     });
     match opened {
@@ -240,10 +250,16 @@ pub fn refuse(count: &mut u8, chip_says: Option<u8>) -> u16 {
     }
 }
 
-/// Put `secret` behind `pin`.
-pub fn seal(gate: Gate, pin: &[u8], attempts: u8, secret: &Secret) -> Result<(), u16> {
+/// Put `secret` behind `pin`.  `salt`: see [`pin_key`].
+pub fn seal(
+    gate: Gate,
+    pin: &[u8],
+    salt: &[u8; 16],
+    attempts: u8,
+    secret: &Secret,
+) -> Result<(), u16> {
     with(|f| {
-        let key = pin_key(f, gate, pin);
+        let key = pin_key(f, gate, pin, salt);
         f.chip.seal(gate, &key, attempts, secret)
     })
     .map_err(|_| SW_CHIP)
@@ -500,6 +516,13 @@ impl KeyStore for Guarded<'_> {
     }
     fn storage_health(&self) -> Option<crate::storage::mirror::Health> {
         self.store.storage_health()
+    }
+    #[cfg(any(feature = "stm32h7s3", test))]
+    fn wear(&self) -> Option<[crate::storage::health_log::Chip; 3]> {
+        self.store.wear()
+    }
+    fn read_health_log(&mut self, chip: u8, at: u32, out: &mut [u8]) -> Result<(), HsmError> {
+        self.store.read_health_log(chip, at, out)
     }
     fn scrub(&mut self) -> Result<(), HsmError> {
         self.store.scrub()

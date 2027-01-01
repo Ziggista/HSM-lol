@@ -46,6 +46,10 @@ pub trait Slot {
     fn read(&mut self, at: u32, buf: &mut [u8]) -> bool;
     /// Erase a sector of [`SECTOR`] bytes and write it.
     fn replace(&mut self, sector: u32, data: &[u8; SECTOR]) -> bool;
+    /// A sector that was whole isn't any more: for whoever keeps count.
+    fn wrong(&mut self, sector: u32) {
+        let _ = sector;
+    }
 }
 
 /// An image in RAM, for the checks.

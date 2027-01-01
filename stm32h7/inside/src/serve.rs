@@ -6,11 +6,12 @@
 //! (is it signed, is it the same as the copies on the flash), which decides
 //! by the signature or by comparing, and the signature block itself.
 
-use crate::{copy, layout, mpu, refused, sha256, Hash, PAGE};
+use crate::{copy, layout, mpu, refused, sha256, Hash, PAGE, SIZE};
 
-/// Checked copies of pages.  Each page can be in one of two places.
+/// Checked copies of pages, at the end of the code memory: `inside.py` ends
+/// the work area there (`PAGES`).  Each page can be in one of two places.
 const SETS: usize = 4;
-static mut PAGES: [[[u32; PAGE as usize / 4]; 2]; SETS] = [[[0; PAGE as usize / 4]; 2]; SETS];
+pub const PAGES: u32 = 2 * SETS as u32 * PAGE;
 /// Number of the page + 1 in each place; the one used last comes first.
 static mut HOLDS: [[u32; 2]; SETS] = [[0; 2]; SETS];
 /// Which of the two places that is.
@@ -43,16 +44,15 @@ unsafe fn word(at: u32) -> u32 {
     if *holds.get_unchecked(*newest & 1) != page + 1 {
         *newest = (*newest ^ 1) & 1;
     }
-    let place = PAGES.get_unchecked_mut(set).get_unchecked_mut(*newest & 1);
+    let here = l.base + SIZE - PAGES + (2 * set as u32 + (*newest as u32 & 1)) * PAGE;
     let have = holds.get_unchecked_mut(*newest & 1);
     if *have != page + 1 {
         *have = 0;
         FETCHED = FETCHED.wrapping_add(1);
-        let here = place.as_ptr() as u32;
         let want: &Hash = &*l.page_hashes.add(page as usize);
         let mut tries = 0;
         loop {
-            mpu::open(false, || copy(l.cold + page * PAGE, here, PAGE));
+            mpu::open(true, || copy(l.cold + page * PAGE, here, PAGE));
             if sha256::digest(here, PAGE) == *want {
                 break;
             }
@@ -63,7 +63,7 @@ unsafe fn word(at: u32) -> u32 {
         }
         *have = page + 1;
     }
-    *place.get_unchecked((at % PAGE / 4) as usize)
+    ((here + (at % PAGE & !3)) as *const u32).read_volatile()
 }
 
 unsafe fn fetch(at: u32, bytes: u32) -> u32 {

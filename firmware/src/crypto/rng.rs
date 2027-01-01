@@ -5,7 +5,8 @@
 //! hardware checks on, read a whole 192-bit block at a time.  Every byte
 //! also passes the SP 800-90B health tests before it is used, and the first
 //! [`STARTUP_BYTES`] only feed those tests.  No SP 800-90B assessment of
-//! this source exists.
+//! this source exists.  The STM32H7S3's source has one (NIST's E255), for
+//! the settings in `stm32h7/hw/src/rng.rs`.
 //!
 //! Any failure is final: [`fill_random`] returns an error and
 //! [`fill_or_reset`] resets the chip.  Nothing falls back to raw or old
@@ -18,15 +19,14 @@ use embassy_time::{Duration, Instant};
 use pico2hsm_core::error::CryptoError;
 use zeroize::{Zeroize, Zeroizing};
 
-use super::drbg::{HealthTests, HmacDrbg, SEED_LEN, STARTUP_BYTES};
+use super::drbg::{HealthTests, HmacDrbg, Served, SEED_LEN, STARTUP_BYTES};
 
-/// Requests served between reseeds.
-const RESEED_INTERVAL: u32 = 1_000;
 const BLOCK_LEN: usize = 24;
 
 struct State {
     drbg: Option<HmacDrbg>,
-    requests: u32,
+    /// Since the last seed.
+    served: Served,
     health: HealthTests,
     started: bool,
 }
@@ -45,7 +45,7 @@ static SHARED: Shared = Shared {
     locked: AtomicBool::new(false),
     state: UnsafeCell::new(State {
         drbg: None,
-        requests: 0,
+        served: Served::new(),
         health: HealthTests::new(),
         started: false,
     }),
@@ -179,7 +179,7 @@ impl State {
                 self.drbg = Some(HmacDrbg::new(&[&seed[..], b"pico2hsm", &id, extra]));
             }
         }
-        self.requests = 0;
+        self.served = Served::new();
         Ok(())
     }
 }
@@ -187,16 +187,22 @@ impl State {
 /// Fill `buf` with random bytes.  On an error `buf` is all zero.
 pub fn fill_random(buf: &mut [u8]) -> Result<(), CryptoError> {
     buf.fill(0);
-    with_state(|s| {
-        if s.drbg.is_none() || s.requests >= RESEED_INTERVAL {
-            s.reseed(&[])?;
-        }
-        s.requests += 1;
-        s.drbg
-            .as_mut()
-            .ok_or(CryptoError::RngFailure)?
-            .generate(buf, &[])
-    })
+    let r = with_state(|s| {
+        buf.chunks_mut(Served::BYTES).try_for_each(|part| {
+            if s.drbg.is_none() || !s.served.room_for(part.len()) {
+                s.reseed(&[])?;
+            }
+            s.served.add(part.len());
+            s.drbg
+                .as_mut()
+                .ok_or(CryptoError::RngFailure)?
+                .generate(part, &[])
+        })
+    });
+    if r.is_err() {
+        buf.zeroize();
+    }
+    r
 }
 
 /// [`fill_random`], or reset the chip if the generator has failed.
