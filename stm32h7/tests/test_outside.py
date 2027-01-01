@@ -17,7 +17,7 @@ import time
 
 import pytest
 
-from board import A, B, FLASH, IMAGE_AT, KEY, SECTOR, Board, Dead, SecureChip, image, make
+from board import A, B, FLASH, FOR_USB, IMAGE_AT, KEY, SECTOR, STACK, Board, Dead, SecureChip, image, make
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../stm32u5/tests"))
 from test_emulated import MLDSA, MLKEM1024, P384, P521, RSA2048, back, check, generate, officer, tries, update, wrong  # noqa: E402
@@ -57,7 +57,10 @@ def new(images):
 
 
 def clean(d):
-    assert d.info()["refused"] == 0
+    """It broke no rule of the flash, and never came near the end of its stack."""
+    i = d.info()
+    assert i["refused"] == 0
+    assert i["stack"] < STACK - FOR_USB, i
 
 
 def status(d):
