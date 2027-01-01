@@ -94,6 +94,24 @@ Two faults to know about: its data sheet says that writing the flash during a bu
 
 **Nothing on the board forces it.** The W72 and the SE052F are NXP's and work with any main chip. What leads there is the certificate, the open documents, the ordinary board and the Rust drivers. The last is a saving in work, not a need.
 
+## What can be bought today
+
+Read on [Findchips][fc], which collects shop stock, on 2 January 2027 (Brisbane). DigiKey's figure for the Apollo510 is from its own page, which may be a stored copy. Mouser refused automated visits that day, so its figures come through Findchips.
+
+| Chip | Memory / flash inside | Speed | Package | In stock | Price for 10 |
+| --- | --- | --- | --- | --- | --- |
+| **STM32U5A9ZJT6Q** | 2.5 MB / 4 MB | 160 MHz | 144 legs | 3,031 at Mouser, 32 at TME | US$17.49 (Mouser), US$12.20 (TME) |
+| Ambiq Apollo510, AP510NFA-CBR | 3.75 MB / 4 MB | 250 MHz | 225 balls | 3,848 at Mouser, 3,636 at DigiKey | US$14.76 |
+| STM32U5A5RJT6Q (family 5a's chip) | 2.5 MB / 4 MB | 160 MHz | 64 legs | 1,245 at Mouser | US$15.10 |
+| STM32U5A5AJH6Q | 2.5 MB / 4 MB | 160 MHz | 169 balls | 1,956 at RS, 1,227 at Mouser | A$22.55 (RS), US$16.69 (Mouser) |
+| STM32U5G9BJY6QTR | 3 MB / 4 MB | 160 MHz | 208 balls, wafer-level | 1,193 at Mouser, 960 at RS | US$18.23 (Mouser) |
+| Renesas RA8M2, R7KA8M2JFLCAB#UC0 | 2 MB / 1 MB | 1 GHz | 224 balls | 165 at Mouser | US$19.37. Chip version A, so no secure start-up |
+| **STM32H5F5IJT7Q** | 1.5 MB / 4 MB | 250 MHz | 176 legs | **20 at RS**, listed with a minimum of 40 | A$15.22 each for 40 |
+
+- **No other shop on Findchips shows a real STM32H5F5 count.** TME, ST's own store and Mouser show 0. One broker claims a round 1,000 of four versions, on request. That is unproven, and brokers are where fake chips come from.
+- **Flip Electronics lists 11,264 of the newer RA8M2** (`R7KA8M2JFLCAB#UC1`, chip version B) on request, without a price or minimum.
+- **If the boards can't wait, the STM32U5A9ZJT6Q is the pick.** It is the bigger sister of family 5a's chip, so that firmware is the closest match. The cost is speed: 160 MHz against 250.
+
 ## The chips compared
 
 Prices are for 10 from Mouser, and stock was read there, on 1 January 2027 unless a row says otherwise.
@@ -143,6 +161,7 @@ Prices are for 10 from Mouser, and stock was read there, on 1 January 2027 unles
 
 [jlcbga]: https://jlcpcb.com/help/article/bga-design-guidelines---pcb-layout-recommendations-for-bga-packages
 [psn3]: https://contentportal.ambiq.com/documents/20123/5519281/Ambiq-Security-Advisory-A-SOCAPG-PSNGA03EN-AP-AP2-AP3-AP4-AP5-Family.pdf
+[fc]: https://www.findchips.com/search/STM32H5F5
 [psa]: https://products.psacertified.org/products/stm32h5fxxx
 [ds]: https://www.st.com/resource/en/datasheet/stm32h5f5vj.pdf
 [page]: https://www.st.com/en/microcontrollers-microprocessors/stm32h5f5zj.html
