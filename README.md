@@ -21,6 +21,7 @@ A home-built hardware security module on the RP2350/RP2354A, with ML-DSA-65 cert
 | [hsm-case/](hsm-case/) | 3D-printed case for version 3. Version 4's is in its own folder |
 | [hsm-tools/](hsm-tools/) | Scripts that made board version 3 |
 | [mldsa-firmware/](mldsa-firmware/) | Firmware images, patch, certificate tool and emulator changes |
+| [firmware-picker/](firmware-picker/) | Web page to choose and download ready-built firmware for board versions 3 and 5, [published here](https://ziggista.github.io/HSM-lol/) |
 | [containers/](containers/) | Two emulated HSMs in Docker, one as a CA and one for other software through PKCS#11. No hardware needed |
 | [openbao/](openbao/) | Patch for OpenBao, a CA server, to use the HSM's ML-DSA-87 and ML-KEM-1024 keys |
 | [w72-firmware/](w72-firmware/) | How version 4's W72 firmware works. A README only; the code is on a branch, below |
