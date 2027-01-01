@@ -18,6 +18,7 @@ What is the same as on "Large" is in its guide: the screen, the APPROVE lights, 
 | `stm32h7/app` | The firmware: pins, clocks, USB, serial port (841 KB of 1 MB, of which 184 KB is [M-of-N signing](../threshold/README.md)) |
 | `stm32h7/emu*` | The same firmware on an emulated Cortex-M7 (QEMU) |
 | `stm32h7/tests` | Tests, and `whole.py`, a model of the whole board |
+| `stm32h7/fill`, `tools/python/first_load.py` | Put the first firmware onto a new board |
 | `stm32h7/image.py` | Makes, signs and checks images |
 
 Build one program at a time:
@@ -88,9 +89,27 @@ Switch 8 off: both chips are brought up to date by themselves.
 
 ## Setting up a new board
 
-1. Write `loader-h7` into the chip at `0x08000000`.
-2. Write the signed image at 1 MB (`0x100000`) of the 64 MB flash. The firmware fills both backups from it, in the first few minutes that the board is on. **No tool for this step exists yet.**
-3. Start it, then `SU 5` on the serial port, or `mldsa-ca.py set-up`.
+You need both USB cables (`PC` gives power, `SERIAL USB` carries the data), the board's RESET and BOOT buttons, and no probe.
+
+```sh
+pip install pyserial 'cryptography>=47'
+(cd stm32h7 && cargo build --release -p fill-h7)
+python3 tools/python/first_load.py stm32h7/target/thumbv7em-none-eabihf/release/loader-h7 hsm.bin
+```
+
+1. It asks you to hold BOOT, press RESET, and let go of BOOT. That starts ST's own loader, which is in every chip.
+2. It writes the firmware to the 64 MB flash and the loader into the chip, and reads both back. Most of it is the wait for the serial line: 90 seconds or more for a full-size firmware.
+3. The board restarts, and the tool prints how the firmware's self-tests went. Leave the board on for five minutes: it fills both backup chips itself.
+4. Then `SU 5` on the serial port, or `mldsa-ca.py set-up`.
+
+Good to know:
+
+- **It stops before writing anything** if the firmware isn't signed with the key that the loader accepts, if the signature is wrong, if the chip or the flash is another, or if the firmware is older than the board allows.
+- **If a cable comes out, run it again.** What is there already isn't written twice.
+- **Keys stay.** It writes only the firmware's place and the loader's, so it also mends a board whose firmware is broken.
+- **It works only on an open chip.** On a closed one, ST's loader doesn't start.
+- ST's loader can't reach the 64 MB flash. So the tool first puts a small program of ours, `fill-h7`, into the chip's working memory, and that one writes.
+- On Windows the port is a `COM` number: name it, such as `--port COM5`, if the tool doesn't find it.
 
 Closing a chip has never been tried. The loader expects these option bytes:
 
@@ -138,6 +157,7 @@ Closing a chip has never been tried. The loader expects these option bytes:
 | Loader's decisions: copies, old and wrong images | Yes | Yes | Yes | No |
 | Updates | Yes | Yes | No | No |
 | SE052F | Against a model | Against the model | Against the model, over I2C | No |
+| First loading of a new board | No | No | Yes; ST's own loader is made up from its application notes | No |
 | Backup lock, zeroise | Yes | Yes | Yes, with the chips' write protection | No |
 | The finished loader and firmware, pins, clocks, memory drivers, light and screen chips | No | No: stand-ins | Yes | No |
 | Keys, serial port, battery clock | Keys | No | Yes | No |
@@ -154,6 +174,6 @@ First on a bench chip, in this order: clocks and power; the working memory and t
 ```sh
 cd stm32h7
 cargo build --release -p emu-loader-h7 && cargo build --release -p emu-h7
-cargo build --release -p loader-h7 && cargo build --release -p hsm-h7
+cargo build --release -p loader-h7 && cargo build --release -p fill-h7 && cargo build --release -p hsm-h7
 python3 -m pytest tests                  # needs QEMU, `unicorn` and the test boot key (U5_BOOT_KEY)
 ```
