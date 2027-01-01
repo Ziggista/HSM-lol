@@ -1,10 +1,23 @@
 # Ball board: can the crypto run where probes can't reach?
 
-A paper check, 2027-01-01. Nothing here was built into the firmware or run on a chip.
+**Built on 2027-01-01.** The [firmware's guide](https://github.com/Ziggista/HSM-lol/blob/firmware/docs/STM32H7.md#the-program-runs-inside-the-chip) says how it works. It runs on the emulated chip and on the model of the board, never on a real chip. The rest of this page is the paper check from before, with [what came out differently](#what-came-out-differently).
 
 **Question:** can the crypto code be loaded before the outside working memory is set up, and then run protected?
 
 **Short answer:** yes for a chosen core, no for everything. The way is not to encrypt it in the outside memory, but to keep it out of that memory: the loader copies it into memory inside the chip (ITCM) and it runs there. Inside the chip it needs no encryption. The post-quantum core fits today with no chip setting changed. All crypto does not fit, and the whole program never will.
+
+## What came out differently
+
+| On paper | Built |
+| --- | --- |
+| Only the crypto and the decisions inside (options A to C) | **The whole program,** cut after the linker into about 300 pieces of up to 4 KB. Carving out one algorithm wasn't easier than cutting everything |
+| ITCM at 192 KB, and further if the numbers allow | 192 KB is the chip's most. Pieces make its size matter less: about 110 KB is a core that stays, 75 KB is where pieces take turns, and 8 KB holds checked constants |
+| Trusted core, other code without rights | Not built. It was meant against changed code outside, and that can't run any more. It would still help against mistakes in our own code |
+| Nothing about constants | They are closed to the processor too, and served from checked copies |
+| The program uses all 456 KB of main memory | The chip comes with 72 KB of it taken by error correction. That setting has to be changed as well, which nobody had noticed |
+| RSA is the main risk | It was the linker's output: the compiler's "outlining" makes functions that can't be cut apart. It is off, which costs about 15 KB |
+
+Pieces fetched on the emulated chip: about 110 at a start, 160 for the first set-up, 60 for an ML-DSA-87 signature (130 KB).
 
 ## Why not encrypt it in the outside memory
 
