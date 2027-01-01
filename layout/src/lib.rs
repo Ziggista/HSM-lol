@@ -285,7 +285,7 @@ const fn b(
 }
 
 /// Every board.
-pub const BOARDS: [Board; 9] = [
+pub const BOARDS: [Board; 10] = [
     b("pico2_4m", &PROFILE_4M, Media::Nor, 0),
     b("rp2350_one_4m", &PROFILE_4M, Media::Nor, 0),
     // The firmware feature `rp2350_one_16m` turns on `rp2350_one_4m`.
@@ -299,6 +299,9 @@ pub const BOARDS: [Board; 9] = [
     // Not a QMI board: each 4 KiB sector of this map is one 8 KiB page of
     // the STM32U5A5's internal flash (firmware/src/port/flash.rs).
     b("stm32u5a5", &PROFILE_2M, Media::Nor, 0),
+    // Nor this: the map's sectors are places on three outside memories
+    // (firmware/src/storage/vouched.rs).
+    b("stm32h7s3", &PROFILE_2M, Media::Nor, 0),
 ];
 
 /// `(board, implied)` indexes into [`BOARDS`]: the first board's feature
@@ -473,6 +476,7 @@ mod tests {
             ("waveshare_rp2350_lcd_sdcard", "16m", Media::Sd),
             ("rp2354a_2m", "2m", Media::Nor),
             ("stm32u5a5", "2m", Media::Nor),
+            ("stm32h7s3", "2m", Media::Nor),
         ];
         assert_eq!(BOARDS.len(), want.len());
         for (f, prof, media) in want {

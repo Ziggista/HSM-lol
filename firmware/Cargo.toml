@@ -51,6 +51,9 @@ rp2354a_raid = ["rp2354a_2m", "mirror", "approve-button", "secure-chip"]
 # interfaces in src/port.  The binaries are in stm32u5/ (docs/STM32U5.md).
 # Its SHA-2 is the compact one: slower, and 11 KB smaller (docs/STM32U5.md).
 stm32u5a5 = ["mirror", "approve-button", "secure-chip", "sha2/force-soft-compact"]
+# Board family 6, ball version (STM32H7S3L8H6H): the key store and the firmware
+# are on three memories outside the chip, and the secure chip vouches for them.
+stm32h7s3 = ["mirror", "approve-button", "secure-chip"]
 # Every key use waits for a press of a button on GPIO 16 (src/presence.rs).
 approve-button = []
 # A place for a secure chip (SE052F on I2C0) that guards the PINs and part of

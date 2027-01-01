@@ -18,7 +18,7 @@
 
 #[cfg(all(
     feature = "approve-button",
-    not(any(feature = "pico2_4m", feature = "stm32u5a5"))
+    not(any(feature = "pico2_4m", feature = "stm32u5a5", feature = "stm32h7s3"))
 ))]
 compile_error!("approve-button: only the Pico 2 and RP2354A boards have the button");
 

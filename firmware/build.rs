@@ -45,8 +45,8 @@ fn main() {
     if target != "arm" {
         return;
     }
-    if board.feature == "stm32u5a5" {
-        // The binaries in stm32u5/ bring their own memory map.
+    if ["stm32u5a5", "stm32h7s3"].contains(&board.feature) {
+        // The binaries in stm32u5/ and stm32h7/ bring their own memory map.
         println!("cargo:rustc-cfg=port");
         return;
     }
