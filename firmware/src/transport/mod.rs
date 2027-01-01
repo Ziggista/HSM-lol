@@ -27,7 +27,9 @@
 //! ```
 
 pub mod ccid;
+#[cfg(target_arch = "arm")]
 pub mod cdc_serial;
+#[cfg(target_arch = "arm")]
 pub mod t1;
 
 pub use ccid::CcidTransport;

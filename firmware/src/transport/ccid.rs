@@ -832,3 +832,7 @@ impl Default for CcidHandler {
         Self::new()
     }
 }
+
+#[cfg(test)]
+#[path = "ccid_tests.rs"]
+mod tests;

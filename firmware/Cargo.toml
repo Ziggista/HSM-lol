@@ -208,6 +208,9 @@ pico2hsm-u5boot = { path = "../u5boot", features = ["model"] }
 # The mock secure chip and the update tests sign with it, also without `mldsa`.
 pico2hsm-pqc = { path = "../pqc" }
 hex = { version = "0.4" }
+# The CCID transport against a made-up USB driver.
+embassy-usb = { version = "0.6" }
+embassy-time = { version = "0.5", features = ["std"] }
 # Display preview images (host render harness only).
 png = { version = "0.17" }
 heapless = { version = "0.9" }
