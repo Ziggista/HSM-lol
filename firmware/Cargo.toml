@@ -29,6 +29,9 @@ mldsa = ["dep:pico2hsm-pqc"]  # ML-DSA (FIPS 204) and ML-KEM (FIPS 203) keys and
 # Let a release build use the fixed (public) development storage key on an
 # unprovisioned device.  Debug builds always allow it.  NEVER for deployment.
 insecure-dev-keystore = []
+# M-of-N ML-DSA-87 keys (threshold/).  The ball board only: the others have too
+# little memory or program space.
+threshold = ["mldsa", "dep:pico2hsm-threshold"]
 # The Raspberry Pi chips.  Every board below turns it on; the STM32 board doesn't.
 rp2350 = ["dep:embassy-rp"]
 rp2350_one_4m = ["rp2350", "uart-debug"]
@@ -91,6 +94,7 @@ pico2hsm-layout = { path = "../layout" }
 pico2hsm-u5boot = { path = "../u5boot" }
 # ML-DSA-65 and the threshold DKEK split.
 pico2hsm-pqc = { path = "../pqc", optional = true }
+pico2hsm-threshold = { path = "../threshold", optional = true }
 
 # Utilities (no_std compatible)
 heapless = { version = "0.9", features = ["zeroize"] }
