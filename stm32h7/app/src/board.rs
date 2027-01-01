@@ -221,6 +221,9 @@ impl Chip for H7 {
     fn light_is_on(&self, light: Light) -> bool {
         LIGHTS[light as usize].load(SeqCst)
     }
+    fn read_image(&self, from: &[u8], to: &mut [u8]) {
+        inside_h7::read_outside(from, to);
+    }
     fn image(&self) -> &'static [u8] {
         image()
     }
@@ -337,7 +340,13 @@ impl Bus for Secure {
 // ─── Start-up ────────────────────────────────────────────────────────────────
 
 pub fn init() -> (Parts, Option<UsbPins>) {
-    mpu::firmware();
+    // The chip's own flash is read past the cache (see `hw_h7::flash`).  The
+    // other rules are `inside_h7::mpu`'s, and hold already.
+    // SAFETY: start-up, interrupts are off; a region nobody else uses.
+    unsafe {
+        use inside_h7::mpu::{region, size, ALL, NO_CODE, PLAIN};
+        region(8, hw_h7::flash::BASE, ALL | NO_CODE | PLAIN | size(1 << 16));
+    }
     // SAFETY: start-up; nothing else uses the caches' registers.
     let mut core = unsafe { cortex_m::Peripherals::steal() };
     core.SCB.enable_icache();

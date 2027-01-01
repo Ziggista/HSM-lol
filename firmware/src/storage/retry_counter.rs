@@ -430,7 +430,7 @@ const LAMPORT_TAG: u8 = 0x4C;
 const WRITE_ATTEMPTS: usize = 3;
 
 fn crc(seq: Option<u32>, body: &[u8]) -> u32 {
-    let mut h = crc32fast::Hasher::new();
+    let mut h = crate::storage::crc32::Hasher::new();
     if let Some(seq) = seq {
         h.update(&seq.to_le_bytes());
     }

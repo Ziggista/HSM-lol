@@ -4,12 +4,13 @@
 //! of QEMU's mps2-an500, which a reset leaves alone.
 //!
 //! ```text
-//! 6000_0000  1 MiB   where the firmware runs (on the board: the PSRAM)
+//! 6000_0000  1 MiB   the firmware that runs (on the board: in the PSRAM)
 //! 6010_0000  5 MiB   the first part of the 64 MB flash
 //! 6060_0000  4 MiB   backup A
 //! 60A0_0000  4 MiB   backup B
 //! 60E0_0000  64 KiB  the main chip's flash, then a byte for each 16 of it
 //! 60E2_0000          [`Hold`]
+//! 0010_0000  192 KiB where its pieces run (on the board: ITCM)
 //! 2010_0000  1 MiB   the firmware a new board comes with (from the host)
 //! ```
 #![no_std]
@@ -18,6 +19,8 @@ use pico2hsm_u5boot::flash::{PageFlash, PAGE, QUAD};
 use pico2hsm_u5boot::outside::{Slot, IMAGE_AT, IMAGE_MAX, PAGES, SECTOR};
 
 pub const RUN: usize = 0x6000_0000;
+/// Plain memory in place of the code memory inside the chip.
+pub const CODE: usize = 0x0010_0000;
 /// The 64 MB flash, backup A, backup B.
 pub const MEMORIES: [usize; 3] = [0x6010_0000, 0x6060_0000, 0x60A0_0000];
 pub const LENGTHS: [usize; 3] = [5 << 20, 4 << 20, 4 << 20];

@@ -6,8 +6,9 @@
 //! over `SERIAL USB`, and then sends it both parts.
 //!
 //! It writes to the firmware's megabyte on the 64 MB flash and to the
-//! loader's six sectors inside the chip, and **to nothing else**: keys, the
-//! backup chips, the version log and the option bytes stay as they are.  It
+//! loader's six sectors inside the chip, sets the option word that says how
+//! the chip's memory is shared out, and writes **nothing else**: keys, the
+//! backup chips, the version log and the other option bytes stay as they are.  It
 //! judges no image; the loader does that at every start.
 //!
 //! # On the wire
@@ -39,7 +40,7 @@ const REFUSED: u8 = 3;
 const FAILED: u8 = 4;
 
 /// Of these questions and answers.
-const VERSION_OF_TALK: u8 = 1;
+const VERSION_OF_TALK: u8 = 2;
 const PAGE_LEN: usize = PAGE as usize;
 
 /// CRC-32 as zlib counts it.
@@ -252,6 +253,8 @@ fn main() -> ! {
             b'S' => answer(put_sector(&mut f, arg, data), &[]),
             b'L' => answer(put_page(arg, data), &[]),
             b'C' => check(&mut f, arg),
+            b'O' if locks::read().memory => answer(SAME, &[]),
+            b'O' => answer(if locks::share_memory() { DONE } else { FAILED }, &[]),
             b'R' => {
                 answer(DONE, &[]);
                 serial::finish();

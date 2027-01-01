@@ -1,8 +1,9 @@
 //! The HSM firmware on board family 6, ball version (STM32H7S3L8H6H).
 //!
 //! This binary holds the pins, the clocks and the glue; everything else is
-//! `pico2hsm-firmware` behind its `port` interfaces.  It runs from the
-//! working memory, where the loader has put and checked it.  It has **not
+//! `pico2hsm-firmware` behind its `port` interfaces.  The loader puts it into
+//! the working memory; it runs inside the chip, where its core brings in and
+//! checks the other pieces (`inside_h7`).  It has **not
 //! yet run on a real chip** (docs/STM32H7.md says what was run where).
 #![no_std]
 #![no_main]
@@ -113,9 +114,35 @@ unsafe fn HardFault(_: &cortex_m_rt::ExceptionFrame) -> ! {
     cortex_m::peripheral::SCB::sys_reset()
 }
 
+/// The same crumb as `watchdog::crumb`, for where no piece of the program and
+/// no constant can be brought in any more.
+fn last_crumb(code: u32) {
+    hw_h7::tamp::set_word(2, code);
+}
+
 #[exception]
 unsafe fn NonMaskableInt() {
-    crumb(0xFA10_0000);
+    last_crumb(0xFA10_0000);
+    cortex_m::peripheral::SCB::sys_reset()
+}
+
+/// For `inside_h7`: the two small memories behind the slower bus hold
+/// variables too.
+#[no_mangle]
+fn inside_memory_on() {
+    let rcc = embassy_stm32::pac::RCC;
+    rcc.ahb2enr().modify(|w| {
+        w.set_sram1en(true);
+        w.set_sram2en(true);
+    });
+    let _ = rcc.ahb2enr().read();
+}
+
+/// For `inside_h7`: a piece of the program isn't what was signed (0), a
+/// constant isn't (1), or calls are nested too deeply (2).
+#[no_mangle]
+fn inside_refused(why: u32) -> ! {
+    last_crumb(0xFA12_0000 | why);
     cortex_m::peripheral::SCB::sys_reset()
 }
 

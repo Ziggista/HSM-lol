@@ -15,6 +15,7 @@ What is the same as on "Large" is in its guide: the screen, the APPROVE lights, 
 | `u5boot/src/outside.rs` | The loader's decisions, tested on a PC |
 | `stm32h7/hw` | The chip's registers |
 | `stm32h7/loader` | The loader (41 KB of its 48 KB) |
+| `stm32h7/inside`, `stm32h7/inside.py` | [Runs the firmware inside the chip](#the-program-runs-inside-the-chip), piece by piece |
 | `stm32h7/app` | The firmware: pins, clocks, USB, serial port (852 KB of 1 MB, of which 184 KB is [M-of-N signing](../threshold/README.md)) |
 | `stm32h7/emu*` | The same firmware on an emulated Cortex-M7 (QEMU) |
 | `stm32h7/tests` | Tests, and `whole.py`, a model of the whole board |
@@ -38,7 +39,7 @@ python3 image.py make target/thumbv7em-none-eabihf/release/hsm-h7 hsm.bin --key 
 1. The chip starts the loader in its own flash.
 2. The loader checks the option bytes. A closed chip with another lock missing goes no further.
 3. It compares its own 48 KB with the SHA-384 value at their end and tests its own signature check, then takes the first good image from the 64 MB flash, backup A or backup B.
-4. It copies the image to the working memory and checks the copy there, twice: ML-DSA-87 signature, SHA-384 hash and version. The firmware runs from that copy, which is read-only from then on.
+4. It copies the image to the working memory and checks the copy there, twice: ML-DSA-87 signature, SHA-384 hash and version. The first part, the core, is copied into the chip first, and it is that inside copy that is checked and runs. From then on nothing runs from the working memory, and nobody can write to it.
 5. An image older than the lowest accepted version is refused. That version goes up only once a newer image starts from the 64 MB flash.
 6. The loader hides itself until the next reset and starts the image.
 
@@ -53,8 +54,34 @@ Red blinks instead of a start:
 | 5 | The signature check itself doesn't work |
 | 6 | The working memory doesn't answer |
 | 7 | The loader itself is damaged, or was written without its check value |
+| 8 | The chip hasn't been given 192 KB of code memory ([first loading](#setting-up-a-new-board) does that) |
 
 If the board starts over and over with a dark screen, the chip's noise source has failed, its settings didn't hold, or its hardware AES gave a wrong answer to a known question.
+
+## The program runs inside the chip
+
+The firmware is about 900 KB and the chip has 620 KB inside, most of it taken by variables. So the program stays in the 32 MB working memory, where someone with probes could change it while it runs. What runs is always a checked copy inside:
+
+1. After the linker, `inside.py` cuts the whole program, not only the crypto, into about 320 pieces of up to 4 KB (the largest is 12 KB). Code that is used all the time is the core.
+2. The image carries a SHA-256 hash of every piece in the core, and the image is signed. The loader checks the signature over the copy of the core that is inside.
+3. When something calls a function in another piece, the core copies that piece into the chip, hashes **the copy**, and runs it only if the hash is right.
+4. Constants outside, such as tables and texts, are closed to the processor. A read stops in the fault handler, which fetches the 1 KB around it, checks it the same way and answers from there.
+5. A piece that is still wrong at the third try restarts the chip. It comes up again from the 64 MB flash. The reason is kept in the third backup register: `FA120000` for code, `FA120001` for constants.
+
+| Memory inside | What for |
+| --- | --- |
+| 192 KB code memory (ITCM): the chip's most | About 110 KB core, 75 KB where pieces take turns, 8 KB checked constants. Read-only except while a piece comes in. The only memory that code can run from |
+| 328 KB main memory | 128 KB stack, and variables |
+| 64 KB and 32 KB small memories | Variables |
+
+192 KB is an option of the chip (`ITCM_AXI_SHARE` = 2), and the full main memory another (`ECC_ON_SRAM` off). **Both have to be set on every board.** `first_load.py` does it, and both can be changed back while the chip is open. The loader blinks 8 times without them.
+
+Good to know when changing the firmware:
+
+- `image.py make` runs `inside.py`. It stops the build if the core, the variables or one function gets too large.
+- **The compiler must not "outline"** (`.cargo/config.toml` turns it off): that makes functions which share code in ways that break between pieces. `inside.py` refuses such a build.
+- `inside-profile.txt` says which functions work together. A wrong or old one is never unsafe, only slow. After large changes, make a new one with `inside_profile.py`.
+- Variables and stack leave about 7 KB free in the default build.
 
 ## The three memories
 
@@ -144,8 +171,11 @@ Closing a chip has never been tried. The loader expects these option bytes:
 
 ## Compromises
 
-- **Keys in use and code are outside the processor.** The firmware runs from the 32 MB working memory, and everything that fits is kept inside, but the code itself isn't. Someone with probes on the open board can read it, and could try to change it while it runs. Variables and the stack, so also keys in use, are inside the chip.
-- **The working memory isn't encrypted yet.** It holds code only, no keys.
+- **Someone with probes can still read the program**, and see which piece is fetched when, so roughly what the box is doing. The working memory isn't encrypted. It holds no keys: those, all variables and the stack are inside the chip.
+- **Changing it stops the box** but can't make it do something else. The exception is code that looks at the image as a whole, to compare it with the copies on the flash or to check its signature: it reads the working memory as it is. A changed byte there gives a wrong answer about the image, never other code.
+- **No split into trusted and other code.** All of the firmware runs with full rights inside. A mistake in the USB code is as bad as one in the crypto.
+- **Calls between pieces cost time**, and interrupts wait while a piece is checked. What an interrupt calls directly always stays inside, or a frequent one could stop all other work. Nobody has measured it on a chip.
+- **The main memory's own error correction is off**, or 72 KB of it would be missing. A flipped bit there isn't put right.
 - **Slower than the chip can go:** 400 of 600 MHz, and 50 MHz to both fast memories, so that no setting depends on a tuning that ST says can fail.
 - **PIV and OpenPGP PIN counts** are only as good as the key store's state. The SE052F counts the SmartCard-HSM PINs itself.
 - **An open chip** uses a key that everyone can work out. It is for the bench.
@@ -166,7 +196,7 @@ Closing a chip has never been tried. The loader expects these option bytes:
 | Who installs an update | The firmware, not the loader |
 | `OD` | Opens to read only, as the way to `AS` |
 | Encryption of the working memory (M3) | Not yet |
-| Most sensitive code inside the chip (M6) | Not done: all firmware code runs from the working memory |
+| Most sensitive code inside the chip (M6) | All of the code runs inside, from checked pieces |
 
 ## What was tested where
 
@@ -186,6 +216,7 @@ Closing a chip has never been tried. The loader expects these option bytes:
 | A dead memory, SE052F or noise source | Yes | Yes | Yes | No |
 | Damaged loader, uncertified noise source, wrong hardware AES | Loader | No | Yes | No |
 | `approved-release` | Yes | No | Starts on a closed chip, and refuses a half-closed one | No |
+| Pieces and constants changed in the working memory; no code outside the code memory | The core's check | No | Yes, with the chip's memory protection | No |
 | **USB** | No | No: a stand-in | No: only its absence | No |
 | Speeds, signal quality, temperature, power use | No | No | No | No |
 | Flash cut short by a power loss inside the chip | Yes | No | No | No |

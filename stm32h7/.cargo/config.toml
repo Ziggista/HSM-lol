@@ -1,5 +1,11 @@
 [build]
 target = "thumbv7em-none-eabihf"
 
+[env]
+# The chip's memory is nearly full.
+DEFMT_RTT_BUFFER_SIZE = "1024"
+
 [target.thumbv7em-none-eabihf]
-rustflags = ["-C", "target-cpu=cortex-m7"]
+# No "outlining": it makes functions of bits of others, which are left and
+# entered in ways that don't work between pieces of the program (inside.py).
+rustflags = ["-C", "target-cpu=cortex-m7", "-C", "llvm-args=-enable-machine-outliner=never"]

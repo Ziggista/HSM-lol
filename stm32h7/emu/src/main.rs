@@ -124,6 +124,9 @@ impl Chip for Emulated {
     fn light_is_on(&self, light: Light) -> bool {
         LIGHTS.load(SeqCst) & (1 << light as u8) != 0
     }
+    fn read_image(&self, from: &[u8], to: &mut [u8]) {
+        inside_h7::read_outside(from, to);
+    }
     fn image(&self) -> &'static [u8] {
         // SAFETY: what the loader has put there; nothing writes to it.
         let all = unsafe { core::slice::from_raw_parts(RUN as *const u8, IMAGE_MAX as usize) };
@@ -316,6 +319,16 @@ fn simple(kind: u8, data: &[u8]) {
                 o.copy_from_slice(&w.to_le_bytes());
             }
             HOST.frame(b'L', &out);
+        }
+        // Pieces and bytes brought in, reads done by the fault handler, pages
+        // of constants brought in.
+        b'N' => {
+            let ((a, b), (c, d)) = (inside_h7::load::counts(), inside_h7::serve::counts());
+            let mut out = [0u8; 16];
+            for (o, w) in out.chunks_mut(4).zip([a, b, c, d]) {
+                o.copy_from_slice(&w.to_le_bytes());
+            }
+            HOST.frame(b'N', &out);
         }
         b'R' => cortex_m::peripheral::SCB::sys_reset(),
         // Broken flash rules, writes, deepest stack, lights.
@@ -572,9 +585,31 @@ unsafe fn DefaultHandler(irq: i16) {
 #[exception]
 unsafe fn HardFault(f: &cortex_m_rt::ExceptionFrame) -> ! {
     use core::fmt::Write;
+    inside_h7::open_all();
     let mut s = Text;
-    let _ = write!(s, "hard fault at {:08x}", f.pc());
+    // Where, from where, why (CFSR), what it wanted (MMFAR).
+    let (why, what) = (0xE000_ED28 as *const u32, 0xE000_ED34 as *const u32);
+    let (why, what) = (why.read_volatile(), what.read_volatile());
+    let _ = write!(
+        s,
+        "hard fault at {:08x} from {:08x}, {why:08x} {what:08x}",
+        f.pc(),
+        f.lr()
+    );
     dead("")
+}
+
+/// For `inside_h7`.
+#[no_mangle]
+fn inside_memory_on() {}
+
+/// A piece of the program isn't what it should be.
+#[no_mangle]
+fn inside_refused(why: u32) -> ! {
+    // SAFETY: nothing but the message below runs after this.
+    unsafe { inside_h7::open_all() };
+    HOST.frame(b'!', &[b'0' + why as u8]);
+    dead(" refused")
 }
 
 struct Text;

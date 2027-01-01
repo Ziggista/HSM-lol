@@ -4,24 +4,26 @@
 //!
 //! The firmware is on three memories outside the chip, and none of them is
 //! trusted.  The loader takes the first good copy (64 MB flash, backup A,
-//! backup B), puts it into the working memory, checks it *there* and starts
-//! it there (`pico2hsm_u5boot::outside`).  It writes to none of the three.
+//! backup B), puts it into the working memory, and its core into the code
+//! memory inside the chip, checks it *there* and starts the core
+//! (`pico2hsm_u5boot::outside`).  It writes to none of the three.
 //!
 //! If nothing may start, it blinks the status light: once = no good image,
 //! twice = too old, three times = the chip's own flash failed, four times =
 //! the chip isn't set up as it should be, five times = the signature check
 //! itself doesn't work, six times = the working memory doesn't answer, seven
 //! times = the loader itself is damaged, or was written without its checksum
-//! (`image.py loader`).
+//! (`image.py loader`), eight times = the chip hasn't been given 192 KB of
+//! code memory.
 #![no_std]
 #![no_main]
 
 use cortex_m_rt::{entry, exception};
 use hw_h7::mpu::{window, Window, WINDOW};
 use hw_h7::{flash, hide, locks, rng, spi, start as chip, tamp, watchdog, xspi};
-use pico2hsm_u5boot::image::{loader_intact, self_test, VECTORS};
+use pico2hsm_u5boot::image::{loader_intact, self_test, HEADER, VECTORS};
 use pico2hsm_u5boot::install::Refused;
-use pico2hsm_u5boot::outside::{start, Slot, IMAGE_MAX, SECTOR};
+use pico2hsm_u5boot::outside::{start, Slot, CORE_MAX, IMAGE_MAX, SECTOR};
 
 include!(concat!(env!("OUT_DIR"), "/keys.rs"));
 
@@ -102,6 +104,9 @@ fn main() -> ! {
     if options.closed && !(options.loader_fixed && options.loader_hides) {
         blink(4);
     }
+    if !options.memory {
+        blink(8);
+    }
     if !self_test() {
         blink(5);
     }
@@ -115,6 +120,10 @@ fn main() -> ! {
     window(Window::Fill);
     // SAFETY: the window is open, and nothing else uses it.
     let ram = unsafe { core::slice::from_raw_parts_mut(WINDOW as *mut u8, IMAGE_MAX as usize) };
+    // What comes after the header goes here, as far from address zero as it
+    // is from the image's start.
+    // SAFETY: code memory, which nothing uses yet.
+    let core = unsafe { core::slice::from_raw_parts_mut(HEADER as *mut u8, CORE_MAX) };
 
     let mut inside = [[0u8; 4096]; 3];
     let [x, y, z] = &mut inside;
@@ -124,6 +133,7 @@ fn main() -> ! {
     let image = start(
         &mut [&mut flash, &mut a, &mut b],
         ram,
+        core,
         &flash::Internal,
         &KEYS,
         &mut pause,
@@ -139,7 +149,6 @@ fn main() -> ! {
         Ok((h, _)) => h,
     };
     window(Window::Run);
-    // Asked once more, from where it will run.
     if ram[..8] != header.raw[..8] {
         blink(1);
     }
@@ -149,8 +158,8 @@ fn main() -> ! {
         .SCB
         .invalidate_icache();
     watchdog::feed();
-    // SAFETY: the image there has just been checked.
-    unsafe { hide::leave(WINDOW + VECTORS, options.loader_hides) }
+    // SAFETY: the core there has just been checked.
+    unsafe { hide::leave(VECTORS, options.loader_hides) }
 }
 
 #[exception]

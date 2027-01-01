@@ -87,6 +87,10 @@ pub trait Chip: Sync {
     fn light_is_on(&self, light: Light) -> bool;
     /// The running image, mapped: header, code, signatures.
     fn image(&self) -> &'static [u8];
+    /// Copy a part of it.  Where reading it is slow, all at once is faster.
+    fn read_image(&self, from: &[u8], to: &mut [u8]) {
+        to.copy_from_slice(from);
+    }
     /// Wipe all memory and start the chip's own USB update mode, if it can
     /// still be reached; otherwise just reset.
     fn update_mode(&self) -> !;
@@ -131,6 +135,14 @@ pub fn try_chip() -> Option<&'static dyn Chip> {
 /// The chip.  Panics before [`install`].
 pub fn chip() -> &'static dyn Chip {
     try_chip().expect("no chip installed")
+}
+
+/// [`Chip::read_image`], with or without a chip.  Both are as long.
+pub fn read_image(from: &[u8], to: &mut [u8]) {
+    match try_chip() {
+        Some(c) => c.read_image(from, to),
+        None => to.copy_from_slice(from),
+    }
 }
 
 /// Whether the storage key came from a secret of this chip.
