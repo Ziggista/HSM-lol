@@ -6,7 +6,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 # The threshold prototype isn't on main. This is the last commit of the branch claude/project-thread-up144y.
-from=5bbe8b69025e00d19d449e0696c56350eab5c6a7
+from=4089940ca7e567144672586fb6edc2d246303d5e
 got=target/threshold/threshold-mldsa
 stamp="$from $(sha256sum < signer.patch)"
 if [ "$(cat target/threshold/stamp 2>/dev/null)" != "$stamp" ]; then

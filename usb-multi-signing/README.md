@@ -117,7 +117,7 @@ Space was the biggest unknown when this was written, with about 9 KB left by my 
 ## How this was checked
 
 - **Measured:** the traffic table, with the PC prototype and a byte counter added to a scratch copy.
-- **Read in our code:** reader and slot handling, serial numbers, the 4 KB limit, 100 mA, and dropping the login on a USB reset (`firmware` branch, commit `f2a105e`).
+- **Read in our code:** reader and slot handling, serial numbers, the 4 KB limit, 100 mA, and dropping the login on a USB reset (`firmware` branch, commit `454111d`).
 - **Read elsewhere:** hub behaviour, attack studies, reader limits and prices, linked above.
 - **My judgement:** the verdicts, the Windows serial number, the space estimate, and that a hub won't slow signing.
 - **Not tested:** any real board, hub, isolator, or several boards at once.

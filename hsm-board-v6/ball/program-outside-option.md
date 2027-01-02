@@ -80,7 +80,7 @@ One thing is worth doing in either design: **show `CASE WAS OPENED` at the next 
 
 | Claim | Standing |
 | --- | --- |
-| How both designs work, and that the alarm is cleared unseen | Read in the code: `firmware` at `d581920`, and `039f0da` before it |
+| How both designs work, and that the alarm is cleared unseen | Read in the code: `firmware` at `d5ef188`, and `8f1eee1` before it |
 | Room inside the chip | Added up from the [paper check](crypto-inside-chip.md) and the firmware's guide |
 | Pieces per signature | Counted on the emulated chip |
 | 10 ms | Estimate: 20 to 40 processor steps a byte at 400 MHz |
@@ -89,7 +89,7 @@ One thing is worth doing in either design: **show `CASE WAS OPENED` at the next 
 | Anything on a real chip | Nothing |
 
 [pr60]: https://github.com/Ziggista/HSM-lol/pull/60
-[before]: https://github.com/Ziggista/HSM-lol/blob/039f0da/docs/STM32H7.md
+[before]: https://github.com/Ziggista/HSM-lol/blob/8f1eee1/docs/STM32H7.md
 [te5]: https://pages.nist.gov/ACMVPDocs/te-tables/te-table5.html
 [bram]: https://batteringram.eu/
 [seals]: https://www.cl.cam.ac.uk/archive/rja14/preprints/Johnston/newpapers/American%20Scientist%20%282006%29.pdf

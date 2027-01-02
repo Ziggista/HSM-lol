@@ -267,7 +267,7 @@ Read on 31 December 2026, as excerpts found by search.
 - [How ST's memory encryption works, AN6088][an6088], Rev 1: block mode is AES in ECB form with a key for each address
 - [ST data sheet DS14359](https://www.st.com/resource/en/datasheet/stm32h7s3l8.pdf), Rev 7, section 3.31.1: the two AES units
 - [Oryx's speed figures for the STM32H7RS][oryx]
-- Threshold signer: branch `claude/project-thread-up144y`, commit `5bbe8b6`
+- Threshold signer: branch `claude/project-thread-up144y`, commit `4089940`
 
 [an6088]: https://www.st.com/resource/en/application_note/an6088-how-to-use-mce-for-encryptiondecryption-on-stm32-mcus-stmicroelectronics.pdf
 [oryx]: https://www.oryx-embedded.com/benchmark/st/crypto-stm32h7rs.html

@@ -2,7 +2,7 @@
 
 **In short:** two programs run on the main chip, one after the other. A small **loader** in the chip's own flash checks the big **firmware**. The firmware then runs from 192 KB of memory inside the chip, which holds about a fifth of it at a time. The rest waits outside, and every piece is hash-checked as it comes in. One endless loop does all the work, and interrupts only move bytes.
 
-This describes the merged code (`firmware` branch, commit [`d581920`](https://github.com/Ziggista/HSM-lol/commit/d581920)). A later fix is [noted where it matters](#a-fault-found-while-tracing-now-fixed-the-stack-was-too-small). **No board has been built, so none of it has run on a real chip.** The counts come from that build and from running it on [an emulated board](#what-was-measured-and-what-was-not).
+This describes the merged code (`firmware` branch, commit [`d5ef188`](https://github.com/Ziggista/HSM-lol/commit/d5ef188)). A later fix is [noted where it matters](#a-fault-found-while-tracing-now-fixed-the-stack-was-too-small). **No board has been built, so none of it has run on a real chip.** The counts come from that build and from running it on [an emulated board](#what-was-measured-and-what-was-not).
 
 - [Pictures](#pictures)
 - [Data paths](#data-paths)
@@ -145,7 +145,7 @@ Counted on the emulated board, from the serial port:
 
 ### A fault found while tracing, now fixed: the stack was too small
 
-**On `d581920`, making an ML-DSA-87 key from the serial port stopped the box.** It needed about 200 bytes more stack than the 128 KB there is. A real board would have stopped there and restarted, without making the key.
+**On `d5ef188`, making an ML-DSA-87 key from the serial port stopped the box.** It needed about 200 bytes more stack than the 128 KB there is. A real board would have stopped there and restarted, without making the key.
 
 | Stack used when it stopped | |
 | --- | --- |

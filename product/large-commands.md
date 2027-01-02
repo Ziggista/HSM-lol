@@ -1,6 +1,6 @@
 # "Large" HSM: are the two-letter commands complete?
 
-31 December 2026, for board version 5 rev C. This checks feature F7 of the [specification](large-spec.md) against everything a certificate authority (CA) has to do. Firmware read: branch `firmware` at `67eb249`.
+31 December 2026, for board version 5 rev C. This checks feature F7 of the [specification](large-spec.md) against everything a certificate authority (CA) has to do. Firmware read: branch `firmware` at `ee88c77`.
 
 ## Answer
 

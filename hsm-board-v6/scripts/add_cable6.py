@@ -5,7 +5,7 @@ The cable leaves the key board's top edge, bends under it and comes back to the 
 The old 1x12 hole rows stay, wired to the same signals, so a key board still works with boards that have no cable connector.
 The main board grows by 5 mm at the bottom, under the key board.
 Both connectors open about 3 mm from the key board's top edge, so any standard length from 30 mm up should reach. The parts list has 101 mm.
-It needs the boards as they were before this script: git checkout 946a3665 -- hsm-board-v6/kicad hsm-board-v5c/keys"""
+It needs the boards as they were before this script: git checkout 13263600 -- hsm-board-v6/kicad hsm-board-v5c/keys"""
 import sys,re,uuid,pcbnew
 mm,MM=pcbnew.ToMM,pcbnew.FromMM; V=lambda x,y:pcbnew.VECTOR2I(MM(x),MM(y))
 FP='Hirose_FH12-12S-0.5SH_1x12-1MP_P0.50mm_Horizontal'; MPN='FH12-12S-0.5SH(55)'

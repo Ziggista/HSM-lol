@@ -30,7 +30,7 @@ Our code is written once per start and then only read, which is the one case str
 
 ## What the program needs, measured
 
-Closed-chip build (`all-modules,serial-cli`) of branch `firmware` at `fc2ef62`, sizes from the linked file:
+Closed-chip build (`all-modules,serial-cli`) of branch `firmware` at `a7bac82`, sizes from the linked file:
 
 | Part | Size | Where now |
 | --- | --- | --- |

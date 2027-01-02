@@ -4,7 +4,7 @@ Version 0.2, 1 January 2027. Annexure to the [ball version specification](family
 
 **This is a self-assessment against FIPS 140-3 Level 1. It is not a certificate, and no lab has seen the box.** No board has been built, so every result here comes from a PC, an emulated chip or our own model of the board. NIST [doesn't accept emulation][t4] for testing a module's operation, so all of it would have to be repeated on a real box.
 
-The firmware described is the `firmware` branch at commit [`09109d6`][fwc]. [Pull request 56](https://github.com/Ziggista/HSM-lol/pull/56) closed most gaps of version 0.1. All code links go to that commit.
+The firmware described is the `firmware` branch at commit [`be79d53`][fwc]. [Pull request 56](https://github.com/Ziggista/HSM-lol/pull/56) closed most gaps of version 0.1. All code links go to that commit.
 
 ## Result
 
@@ -241,7 +241,7 @@ Level 2 isn't claimed. These rows aren't in the count.
 
 ## Test runs behind this page
 
-Run on 1 January 2027 at commit `a728a6d`, in the cloud, not on cisco-v100.
+Run on 1 January 2027 at commit `cbdb600`, in the cloud, not on cisco-v100.
 
 | What | Result |
 | --- | --- |
@@ -251,7 +251,7 @@ Run on 1 January 2027 at commit `a728a6d`, in the cloud, not on cisco-v100.
 | Firmware on an emulated Cortex-M7, and finished loader and firmware on our model of the board | 78 passed |
 | Approved release on the model of a closed chip | 4 passed |
 | Approved release for the real chip | Compiles: 638 KB |
-| NIST's ML-DSA and ML-KEM vectors on a PC | 4 sets passed, at commit `fc2ef62`. That code hasn't changed since |
+| NIST's ML-DSA and ML-KEM vectors on a PC | 4 sets passed, at commit `a7bac82`. That code hasn't changed since |
 
 Everything merged after that changed only comments and documents. Of the approved release, only the start and the locks were tried on the model. Its commands ran on a PC.
 
@@ -274,7 +274,7 @@ Read on 1 January 2027:
 
 Earlier review: [FIPS re-check for rev C](../review/rev-c-fips-recheck-2026-12-31.md).
 
-[fwc]: https://github.com/Ziggista/HSM-lol/tree/09109d681ef6e54eda317748d5c85e919ff74e29
+[fwc]: https://github.com/Ziggista/HSM-lol/tree/be79d53843fe18e84bb44f74b52e7516698b9d2e
 [pr52]: https://github.com/Ziggista/HSM-lol/pull/52
 [ig]: https://csrc.nist.gov/csrc/media/Projects/cryptographic-module-validation-program/documents/fips%20140-3/FIPS%20140-3%20IG.pdf
 [t1]: https://pages.nist.gov/ACMVPDocs/te-tables/te-table1.html
@@ -288,112 +288,112 @@ Earlier review: [FIPS re-check for rev C](../review/rev-c-fips-recheck-2026-12-3
 [e140]: https://doi.org/10.6028/NIST.SP.800-140E
 [f140]: https://doi.org/10.6028/NIST.SP.800-140F
 [b63]: https://pages.nist.gov/800-63-4/sp800-63b.html
-[e1]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/secure_chip/se05x/mod.rs
-[e2]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/docs/AUDIT_2026-10.md
-[e3]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/docs/NIST_POLICIES.md#L1
-[e4]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/stm32h7/app/Cargo.toml#L23
-[e5]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/docs/SECURITY_POLICY_BALL.md#L22
-[e6]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/stm32h7/Cargo.lock#L3
-[e7]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/docs/APPROVED_MODE.md#L33
-[e8]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/protocol/sc_hsm/commands/decrypt.rs#L126
-[e9]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/protocol/sc_hsm/commands/pqc.rs#L52
-[e10]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/protocol/sc_hsm/commands/cipher_sym.rs#L558
-[e11]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/lib.rs#L54
-[e12]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/crypto/selftest.rs#L74
-[e13]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/docs/SC_HSM_APDU_REFERENCE.md#L1
-[e14]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/docs/SERIAL_CLI.md#L1
-[e15]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/docs/STM32H7.md#L1
-[e16]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/port/run.rs#L847
-[e17]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/apdu/dispatcher.rs#L393
-[e18]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/stm32h7/loader/src/main.rs#L102
-[e19]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/stm32h7/tests/test_whole.py#L159
-[e20]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/docs/SECURITY_POLICY_BALL.md#L75
-[e21]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/secure_chip/vault_tests.rs#L306
-[e22]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/stm32h7/tests/test_outside.py#L116
-[e23]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/cli/status.rs#L162
-[e24]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/port/update.rs#L108
-[e25]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/u5boot/src/outside.rs#L109
-[e26]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/stm32h7/tests/test_outside.py#L336
-[e27]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/stm32h7/tests/test_whole.py#L131
-[e28]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/u5boot/src/image.rs#L152
-[e29]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/stm32h7/tests/test_whole.py#L257
-[e30]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/stm32h7/loader/src/main.rs#L7
-[e31]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/stm32h7/loader/src/main.rs#L105
-[e32]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/port/run.rs#L852
-[e33]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/docs/STM32H7.md#L147
-[e34]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/pqc/tests/acvp.rs#L75
-[e35]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/docs/evidence/acvp-cortex-m33.txt#L515
-[e36]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/crypto/ecc_kat.rs#L1
-[e37]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/stm32h7/tests/test_outside.py#L84
-[e38]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/crypto/asymmetric.rs#L940
-[e39]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/crypto/rsa_keygen.rs#L1
-[e40]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/docs/APPROVED_MODE.md#L99
-[e41]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/storage/keystore_v2.rs#L893
-[e42]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/secure_chip/vault.rs#L401
-[e43]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/docs/SC_HSM_APDU_REFERENCE.md#L1036
-[e44]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/protocol/sc_hsm/commands/cipher_sym.rs#L6
-[e45]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/security/kwp_blob.rs#L1
-[e46]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/security/share_box.rs#L1
-[e47]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/docs/APPROVED_MODE.md#L54
-[e48]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/crypto/selftest.rs#L116
-[e49]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/docs/APPROVED_MODE.md#L48
-[e50]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/security/share_box.rs#L21
-[e51]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/port/run.rs#L126
-[e52]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/security/kwp_blob.rs#L38
-[e53]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/docs/APPROVED_MODE.md#L111
-[e54]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/secure_chip/vault.rs#L172
-[e55]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/crypto/drbg.rs#L184
-[e56]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/stm32h7/hw/src/rng.rs#L58
-[e57]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/stm32h7/tests/test_whole.py#L238
-[e58]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/stm32h7/hw/src/start.rs#L6
-[e59]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/stm32h7/hw/src/rng.rs#L67
-[e60]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/crypto/drbg.rs#L116
-[e61]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/crypto/drbg.rs#L223
-[e62]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/crypto/drbg.rs#L13
-[e63]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/crypto/rng.rs#L232
-[e64]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/crypto/drbg.rs#L77
-[e65]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/crypto/rng.rs#L188
-[e66]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/protocol/sc_hsm/commands/export_key.rs#L7
-[e67]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/protocol/sc_hsm/commands/key_domain.rs#L177
-[e68]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/docs/SERIAL_CLI.md#L53
-[e69]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/port/pin_pad.rs#L225
-[e70]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/port/pin_pad_tests.rs#L363
-[e71]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/port/pin_pad_tests.rs#L231
-[e72]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/stm32h7/tests/test_outside.py#L221
-[e73]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/stm32h7/tests/test_outside.py#L256
-[e74]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/security/zeroize.rs#L1
-[e75]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/port/zeroise.rs#L396
-[e76]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/port/zeroise.rs#L310
-[e77]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/stm32h7/tests/test_outside.py#L424
-[e78]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/stm32h7/tests/test_outside.py#L451
-[e79]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/crypto/selftest.rs#L61
-[e80]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/crypto/selftest.rs#L316
-[e81]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/crypto/selftest.rs#L484
-[e82]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/crypto/selftest.rs#L335
-[e83]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/crypto/selftest.rs#L267
-[e84]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/crypto/selftest.rs#L353
-[e85]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/u5boot/src/image.rs#L181
-[e86]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/stm32h7/hw/src/saes.rs#L30
-[e87]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/stm32h7/tests/test_whole.py#L248
-[e88]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/crypto/asymmetric.rs#L210
-[e89]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/protocol/sc_hsm/commands/pqc.rs#L130
-[e90]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/protocol/sc_hsm/commands/pqc.rs#L146
-[e91]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/rsa_pool.rs#L794
-[e92]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/port/run_outside.rs#L240
-[e93]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/docs/SECURITY_POLICY_BALL.md#L190
-[e94]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/docs/SECURITY_POLICY_BALL.md#L165
-[e95]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/stm32h7/app/src/main.rs#L1
-[e96]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/docs/STM32H7.md#L171
-[e97]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/docs/STM32H7.md#L109
-[e98]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/docs/SERIAL_CLI.md#L87
-[e99]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/docs/APPROVED_MODE.md#L122
-[e100]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/.github/workflows/build.yml#L309
-[e101]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/docs/NIST_POLICIES.md#L96
-[e102]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/docs/SECURITY_POLICY_BALL.md#L1
-[e103]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/protocol/sc_hsm/commands/verify.rs#L29
-[e104]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/protocol/sc_hsm/commands/initialize.rs#L140
-[e105]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/protocol/piv/mod.rs#L49
-[e106]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/protocol/piv/mod.rs#L58
-[e107]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/docs/NIST_POLICIES.md#L108
-[e108]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/firmware/src/port/run_outside.rs#L135
-[e109]: https://github.com/Ziggista/HSM-lol/blob/09109d681ef6e54eda317748d5c85e919ff74e29/docs/STM32H7.md#L202
+[e1]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/secure_chip/se05x/mod.rs
+[e2]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/docs/AUDIT_2026-10.md
+[e3]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/docs/NIST_POLICIES.md#L1
+[e4]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/stm32h7/app/Cargo.toml#L23
+[e5]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/docs/SECURITY_POLICY_BALL.md#L22
+[e6]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/stm32h7/Cargo.lock#L3
+[e7]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/docs/APPROVED_MODE.md#L33
+[e8]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/protocol/sc_hsm/commands/decrypt.rs#L126
+[e9]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/protocol/sc_hsm/commands/pqc.rs#L52
+[e10]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/protocol/sc_hsm/commands/cipher_sym.rs#L558
+[e11]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/lib.rs#L54
+[e12]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/crypto/selftest.rs#L74
+[e13]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/docs/SC_HSM_APDU_REFERENCE.md#L1
+[e14]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/docs/SERIAL_CLI.md#L1
+[e15]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/docs/STM32H7.md#L1
+[e16]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/port/run.rs#L847
+[e17]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/apdu/dispatcher.rs#L393
+[e18]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/stm32h7/loader/src/main.rs#L102
+[e19]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/stm32h7/tests/test_whole.py#L159
+[e20]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/docs/SECURITY_POLICY_BALL.md#L75
+[e21]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/secure_chip/vault_tests.rs#L306
+[e22]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/stm32h7/tests/test_outside.py#L116
+[e23]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/cli/status.rs#L162
+[e24]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/port/update.rs#L108
+[e25]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/u5boot/src/outside.rs#L109
+[e26]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/stm32h7/tests/test_outside.py#L336
+[e27]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/stm32h7/tests/test_whole.py#L131
+[e28]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/u5boot/src/image.rs#L152
+[e29]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/stm32h7/tests/test_whole.py#L257
+[e30]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/stm32h7/loader/src/main.rs#L7
+[e31]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/stm32h7/loader/src/main.rs#L105
+[e32]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/port/run.rs#L852
+[e33]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/docs/STM32H7.md#L147
+[e34]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/pqc/tests/acvp.rs#L75
+[e35]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/docs/evidence/acvp-cortex-m33.txt#L515
+[e36]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/crypto/ecc_kat.rs#L1
+[e37]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/stm32h7/tests/test_outside.py#L84
+[e38]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/crypto/asymmetric.rs#L940
+[e39]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/crypto/rsa_keygen.rs#L1
+[e40]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/docs/APPROVED_MODE.md#L99
+[e41]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/storage/keystore_v2.rs#L893
+[e42]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/secure_chip/vault.rs#L401
+[e43]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/docs/SC_HSM_APDU_REFERENCE.md#L1036
+[e44]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/protocol/sc_hsm/commands/cipher_sym.rs#L6
+[e45]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/security/kwp_blob.rs#L1
+[e46]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/security/share_box.rs#L1
+[e47]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/docs/APPROVED_MODE.md#L54
+[e48]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/crypto/selftest.rs#L116
+[e49]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/docs/APPROVED_MODE.md#L48
+[e50]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/security/share_box.rs#L21
+[e51]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/port/run.rs#L126
+[e52]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/security/kwp_blob.rs#L38
+[e53]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/docs/APPROVED_MODE.md#L111
+[e54]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/secure_chip/vault.rs#L172
+[e55]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/crypto/drbg.rs#L184
+[e56]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/stm32h7/hw/src/rng.rs#L58
+[e57]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/stm32h7/tests/test_whole.py#L238
+[e58]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/stm32h7/hw/src/start.rs#L6
+[e59]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/stm32h7/hw/src/rng.rs#L67
+[e60]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/crypto/drbg.rs#L116
+[e61]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/crypto/drbg.rs#L223
+[e62]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/crypto/drbg.rs#L13
+[e63]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/crypto/rng.rs#L232
+[e64]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/crypto/drbg.rs#L77
+[e65]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/crypto/rng.rs#L188
+[e66]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/protocol/sc_hsm/commands/export_key.rs#L7
+[e67]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/protocol/sc_hsm/commands/key_domain.rs#L177
+[e68]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/docs/SERIAL_CLI.md#L53
+[e69]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/port/pin_pad.rs#L225
+[e70]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/port/pin_pad_tests.rs#L363
+[e71]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/port/pin_pad_tests.rs#L231
+[e72]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/stm32h7/tests/test_outside.py#L221
+[e73]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/stm32h7/tests/test_outside.py#L256
+[e74]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/security/zeroize.rs#L1
+[e75]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/port/zeroise.rs#L396
+[e76]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/port/zeroise.rs#L310
+[e77]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/stm32h7/tests/test_outside.py#L424
+[e78]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/stm32h7/tests/test_outside.py#L451
+[e79]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/crypto/selftest.rs#L61
+[e80]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/crypto/selftest.rs#L316
+[e81]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/crypto/selftest.rs#L484
+[e82]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/crypto/selftest.rs#L335
+[e83]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/crypto/selftest.rs#L267
+[e84]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/crypto/selftest.rs#L353
+[e85]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/u5boot/src/image.rs#L181
+[e86]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/stm32h7/hw/src/saes.rs#L30
+[e87]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/stm32h7/tests/test_whole.py#L248
+[e88]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/crypto/asymmetric.rs#L210
+[e89]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/protocol/sc_hsm/commands/pqc.rs#L130
+[e90]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/protocol/sc_hsm/commands/pqc.rs#L146
+[e91]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/rsa_pool.rs#L794
+[e92]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/port/run_outside.rs#L240
+[e93]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/docs/SECURITY_POLICY_BALL.md#L190
+[e94]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/docs/SECURITY_POLICY_BALL.md#L165
+[e95]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/stm32h7/app/src/main.rs#L1
+[e96]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/docs/STM32H7.md#L171
+[e97]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/docs/STM32H7.md#L109
+[e98]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/docs/SERIAL_CLI.md#L87
+[e99]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/docs/APPROVED_MODE.md#L122
+[e100]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/.github/workflows/build.yml#L309
+[e101]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/docs/NIST_POLICIES.md#L96
+[e102]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/docs/SECURITY_POLICY_BALL.md#L1
+[e103]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/protocol/sc_hsm/commands/verify.rs#L29
+[e104]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/protocol/sc_hsm/commands/initialize.rs#L140
+[e105]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/protocol/piv/mod.rs#L49
+[e106]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/protocol/piv/mod.rs#L58
+[e107]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/docs/NIST_POLICIES.md#L108
+[e108]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/firmware/src/port/run_outside.rs#L135
+[e109]: https://github.com/Ziggista/HSM-lol/blob/be79d53843fe18e84bb44f74b52e7516698b9d2e/docs/STM32H7.md#L202

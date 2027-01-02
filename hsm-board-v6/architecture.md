@@ -104,7 +104,7 @@ The chip has 620 KB in several blocks, and an option setting decides how much is
 2. The program area is read-only. The sealed area can never run code. Both are set by the memory protection unit.
 3. The sealed area is closed except while a threshold signature is running, and is erased afterwards.
 
-**Measured for this document,** on the family 5a firmware (`firmware` branch, `67eb249`, `large` build, every module):
+**Measured for this document,** on the family 5a firmware (`firmware` branch, `ee88c77`, `large` build, every module):
 
 | Part | Bytes |
 | --- | --- |

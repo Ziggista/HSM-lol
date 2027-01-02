@@ -1,7 +1,7 @@
 {
  "format": 1,
  "version": "2.3.0",
- "commit": "67eb249cc22df0d55ad63293f3dd13a70edcdfc4",
+ "commit": "ee88c7737b8d137c349c0c892d73ddb06e652bd3",
  "modules": [
   {
    "id": "mldsa",

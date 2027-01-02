@@ -5,7 +5,7 @@
 # Needs git, Rust and network access for the crates; about a minute.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
-BASE=67eb249    # the firmware branch when this was written
+BASE=ee88c77    # the firmware branch when this was written
 FILTER=secure_chip; [ "${1:-}" = all ] && FILTER=
 git -C "$HERE" cat-file -e "$BASE^{commit}" 2>/dev/null || git -C "$HERE" fetch -q origin firmware
 T=$(mktemp -d)

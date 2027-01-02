@@ -168,7 +168,7 @@ The loader checks the firmware as today. Then the firmware:
 
 ## What was tested
 
-[`se052f-state/run.sh`](se052f-state/run.sh) copies the firmware branch at `67eb249`, adds the prototype and runs it against that driver's model of the SE052F. The branch itself isn't changed.
+[`se052f-state/run.sh`](se052f-state/run.sh) copies the firmware branch at `ee88c77`, adds the prototype and runs it against that driver's model of the SE052F. The branch itself isn't changed.
 
 **All 600 of the library's tests pass, 13 of them new:**
 

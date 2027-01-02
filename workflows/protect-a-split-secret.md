@@ -185,7 +185,7 @@ Yes. **Half of it already is:** the ML-KEM key, its backup, the split and the re
 
 ## What was tested
 
-On 1 January 2027, with the real firmware (`ec26c8a`) on emulated "Large" boxes, the real `mldsa-ca.py`, and the `lockbox.py` above, copied from this page. Both 2 of 3 and 3 of 5:
+On 1 January 2027, with the real firmware (`59593a7`) on emulated "Large" boxes, the real `mldsa-ca.py`, and the `lockbox.py` above, copied from this page. Both 2 of 3 and 3 of 5:
 
 - **Worked:** lock a made-up secret, wipe the box, restore on it with just enough shares, and read the secret back.
 - **Refused:** one share too few, a changed `secret.locked`, and a changed `secret.kem`.

@@ -36,7 +36,7 @@
 
 | Claim | State | Evidence |
 | --- | --- | --- |
-| Three copies A, B and C, repaired from each other | **Built** in the shared firmware, used by version 3, version 5 and 5a | `firmware/src/storage/mirror.rs`, [`firmware` branch](https://github.com/ziggista/hsm-lol/tree/firmware) at `ec26c8a` |
+| Three copies A, B and C, repaired from each other | **Built** in the shared firmware, used by version 3, version 5 and 5a | `firmware/src/storage/mirror.rs`, [`firmware` branch](https://github.com/ziggista/hsm-lol/tree/firmware) at `59593a7` |
 | Survives losing any two copies, random damage, and a cut at every write | **Tested on a PC.** I ran the 41 storage and wipe tests again today and all passed | Same branch, `mirror_tests.rs`, `store_v2_tests.rs` |
 | Losing one copy, then another, on the whole firmware | Has an emulator test, which I didn't rerun | `stm32u5/tests/test_emulated.py` |
 | Reed-Solomon, 4 data and 12 repair parts, "any 4 of 16" | **Not built.** An earlier note says the maths was tried in a short program. That program isn't in the repository | [Requirements review](../hsm-board-v5a/requirements-review.md#self-repair-on-the-64-mb-chip); [specification](../product/large-spec.md), item F8 "Not built" |

@@ -118,7 +118,7 @@ The chip's pads, mask and solder paste follow NXP's [SOT619-17(D) drawing](https
 | `case/` | Version 3's case, 4 mm deeper. For the screen, print `lid-screen.stl` and `next-button.stl` as well as the base and APPROVE button, and glue a 28.2 × 17 × 1 mm clear acrylic sheet inside the window. Otherwise print `lid.stl`. A computer check found no overlaps; not printed. It has no switch for `CASE` yet. [Printing steps](../hsm-case/README.md) are the same |
 | `scripts/` | How version 4 was made from version 3. The `screen_` scripts and `pathfind.c` then add the screen. They also need `k.py`, `gen_sch.py` and `gen3_sch.py` from `hsm-tools/` |
 
-The layout from before the screen is in git at commit `4568689`.
+The layout from before the screen is in git at commit `eeb342b`.
 
 The board is 4 mm deeper than version 3. The two lower screw holes moved with the edge, so the version 3 case doesn't fit.
 
