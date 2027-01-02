@@ -8,7 +8,7 @@ This is [family 6](../README.md) with the ball-grid version of the same main chi
 
 ![The board with its parts and screen](renders/with-screen.jpg)
 
-**Changed on 2 January 2027:** it now has the 100-leg board's flat cable connector, is 5 mm longer, and has wider tracks, gaps and hole rings. The older pictures don't show this yet. The [new front](renders/cable-top.png) and [new back](renders/cable-bottom.png) do.
+**Changed on 2 January 2027:** it now has the 100-leg board's flat cable connector, is 5 mm longer, and has wider tracks, gaps and hole rings. The pictures show this board, apart from the close-up of the memory wires, which didn't move.
 
 **[How the ball board runs](how-it-runs.md)** has more pictures, the data path map, the memory map, and how the program runs from power-on to a signature.
 

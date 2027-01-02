@@ -1,9 +1,9 @@
-"""Rev C's map.py for the family 6 ball board. Draws the board's paths in solid colours over its rendered picture, with a legend. python3 map6b.py <top render> <rev C's dump.py's JSON> <out.png>
+"""Rev C's map.py for the family 6 ball board. Draws the board's paths in solid colours over its rendered picture, with a legend. python3 map6b.py <top render> <JSON from rev C's dump.py with 115 for the lower edge> <out.png>
 The render is a straight view from above. The board's four edges in it give the scale."""
 import sys,json,math,re
 import numpy as np
 from PIL import Image,ImageDraw,ImageFont,ImageEnhance
-W,H=90.0,50.0
+W,H=90.0,55.0
 G=[  # name, what it carries, colour, nets
 ('32 MB working memory','The program, not encrypted but checked. 16 data lines, 50 MHz','#FF9EE0',r'M_.*'),
 ('64 MB flash','Program, encrypted keys and records. 4 data lines, 50 MHz','#FF7A00',r'F_.*'),
