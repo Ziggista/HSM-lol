@@ -157,6 +157,7 @@ impl Panel for Front {
         (s & switch::NO_EXPANDER == 0).then_some(Switches {
             backup_lock: s & switch::LOCK != 0,
             w72_on: s & switch::W72 != 0,
+            pin_to_w72: false,
         })
     }
     fn approve_light(&mut self, on: bool) -> bool {

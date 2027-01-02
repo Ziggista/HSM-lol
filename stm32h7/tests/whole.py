@@ -1,7 +1,8 @@
 """A pretend family 6 ball board for the *finished* loader and firmware: the
 programs as they go into the chip run on an emulated Cortex-M7 (Unicorn), and
 everything around the processor is made up here from the data sheets, as far
-as the two programs use it.  The SE052F is the firmware's own model.
+as the two programs use it.  The SE052F is the firmware's own model, and the
+W72 its own C code with a pretend enclave (`w72/host`).
 
 It can't show anything about timing, signal quality, analogue values or USB,
 nor where the data sheet and this file agree on a mistake.  The idea and many
@@ -20,6 +21,7 @@ import os
 import pathlib
 import socket
 import struct
+import subprocess
 import time
 
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
@@ -297,6 +299,96 @@ class Nxp:
         self.take(1)
 
 
+class W72:
+    """The signing chip, as its wires see it.  Without power it forgets its
+    session, and nothing may feed it through a wire."""
+    PINS = [("M", 11), ("M", 12), ("M", 13), ("M", 14), ("M", 8), ("A", 11), ("A", 8)]
+
+    def __init__(self, board):
+        cmd = ["cargo", "build", "-q", "-p", "w72-host", "--bin", "w72-model", "--target", "x86_64-unknown-linux-gnu"]
+        root = pathlib.Path(__file__).resolve().parents[2]
+        subprocess.run(cmd, cwd=root, check=True)
+        model = root / "target/x86_64-unknown-linux-gnu/debug/w72-model"
+        self.p = subprocess.Popen(["setpriv", "--pdeathsig", "KILL", str(model)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
+        self.b, self.selected, self.rx, self.at = board, False, bytearray(), 0
+        # What it is about to send, and from when; None: it waits for a frame.
+        self.out, self.when, self.held, self.power = None, None, False, False
+        self.moved = 0
+        self.frames = 0
+
+    def ask(self, what, after_us):
+        self.p.stdin.write(what)
+        n, = struct.unpack("<I", self.take(4))
+        self.out, self.at, self.when = self.take(n), 0, self.b.us + after_us
+
+    def take(self, n):
+        b = b""
+        while len(b) < n:
+            got = self.p.stdout.read(n - len(b))
+            assert got, "the W72's model ended"
+            b += got
+        return b
+
+    def close_life_cycle(self):
+        """As its owner does on the bench, before it is paired."""
+        self.p.stdin.write(b"C")
+
+    def waiting(self):
+        return self.out is not None and self.b.us >= self.when
+
+    def ready(self):
+        """Pulled up on the board: high too while the chip has not started."""
+        if not self.power or self.held or self.out is None and self.when is None:
+            return 1
+        # It lets READY go low first, once it runs.
+        return int(self.waiting())
+
+    def wires(self, drive):
+        power = self.b.switch[6]
+        # Just after the switch has moved, the firmware hasn't seen it yet.
+        if power != self.power:
+            self.power, self.out, self.when, self.selected = power, None, None, False
+            self.moved = self.b.us
+        pins = {p: drive(*p) for p in self.PINS}
+        assert pins["A", 11] != 1, "its reset is never driven high"
+        assert pins["A", 8] is None, "READY is the W72's to drive"
+        if not power:
+            if self.b.us - self.moved > 200_000:
+                fed = [p for p, v in pins.items() if v or self.b.handed(*p)]
+                assert not fed, f"feeds the W72 through {fed}"
+            return
+        held = pins["A", 11] == 0
+        if self.held and not held:
+            assert pins["M", 8] == 0, "starts in its own loader"
+            self.selected = False
+            self.ask(b"R", 20_000)
+        self.held = held
+        on = pins["M", 12] == 0 and not held
+        if on != self.selected:
+            if on:
+                self.b.wired(*Spi.WIRES[0x42005000])
+                self.rx, self.at, self.sends = bytearray(), 0, self.waiting()
+            self.selected = on
+            if not on:
+                self.end()
+
+    def byte(self, x):
+        if not self.selected:
+            return 0xFF
+        self.rx.append(x)
+        if self.sends and self.at < len(self.out):
+            self.at += 1
+            return self.out[self.at - 1]
+        return 0
+
+    def end(self):
+        if self.sends:
+            self.out = None
+        elif self.when is not None and self.rx:
+            self.frames += 1
+            self.ask(b"F" + struct.pack("<I", len(self.rx)) + self.rx, 30_000)
+
+
 # ─── The main chip's units ───────────────────────────────────────────────────
 
 
@@ -424,7 +516,8 @@ class Flash(Unit):
 
 class Spi(Unit):
     TAKES = (0x30,)
-    WIRES = {0x40003800: (5, "B13", "B14", "B15"), 0x40003C00: (6, "C10", "C11", "C12")}
+    WIRES = {0x40003800: (5, "B13", "B14", "B15"), 0x40003C00: (6, "C10", "C11", "C12"),
+             0x42005000: (5, "M11", "M13", "M14")}
 
     def __init__(self, board, base, chip):
         super().__init__(board, base)
@@ -994,6 +1087,7 @@ class Board:
         self.chip = SecureChip()
         self.typed, self.said, self.calendar, self.held = bytearray(), b"", None, ""
         self.w25, self.a, self.bb, self.aps = W25(self), M95(self, "A"), M95(self, "B"), Aps(self)
+        self.w72 = None  # most boards need none: see `fit_w72`
         self.flash = bytearray(self.loader.ljust(0x10000, b"\xff"))
         self.quick = None  # see `on_transfer`; counts from the next start
         self.faults = collections.Counter()  # reads that went to the fault handler, and everything else that did
@@ -1011,6 +1105,13 @@ class Board:
         if self.nxp:
             self.nxp.s.close()
         self.chip.close()
+        if self.w72:
+            self.w72.p.kill()
+            self.w72.p.wait()
+
+    def fit_w72(self):
+        self.w72 = self.units[0x42005000].chip = W72(self)
+        return self.w72
 
     def start(self, why):
         if why == "power":
@@ -1019,6 +1120,8 @@ class Board:
             if self.nxp:
                 self.nxp.s.close()
             self.nxp = Nxp(self.chip)
+            if self.w72:
+                self.w72.power = False
         uc = self.uc = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
         uc.ctl_set_cpu_model(R.UC_CPU_ARM_CORTEX_M7)
         uc.mem_map(0x08000000, 0x10000)
@@ -1046,6 +1149,7 @@ class Board:
         add(0x58024400, Rcc).v[0x130] = {"power": 0xE00000, "itself": 0x1400000, "dog": 0x4400000}[why]
         add(0x58024800, Pwr), add(0x52002000, Flash)
         add(0x40003800, Spi, self.a), add(0x40003C00, Spi, self.bb)
+        add(0x42005000, Spi, self.w72)
         add(0x40005400, I2c, {0x20: self.tca, 0x3C: self.screen}), add(0x40005800, I2c, {0x48: self.nxp})
         add(0x48020000, Rng), add(0x48021000, Saes), add(0x58004800, Dog)
         self.tim, self.sbs, self.tamp = add(0x40000000, Tim), add(0x58000400, Sbs), add(0x58004400, Tamp)
@@ -1184,10 +1288,16 @@ class Board:
                 if on:
                     self.wired(*Spi.WIRES[0x40003800 if chip is self.a else 0x40003C00])
                 chip.select(on)
+        if self.w72:
+            self.w72.wires(self.drive)
         red = self.drive("B", 5) == 1
         if red != self.red:
             self.reds.append(red)
             self.red = red
+
+    def handed(self, port, pin):
+        """Whether a unit drives this pin."""
+        return next(u for b, u in self.units.items() if GPIO.get(b) == port).function(pin) is not None
 
     def wired(self, function, *pins):
         for p in pins:
@@ -1227,7 +1337,13 @@ class Board:
             return self.key_wires(self.KEY_WIRES[at])
         ground = {("B", 8): self.switch[6], ("B", 4): self.switch[7], ("B", 9): self.switch[8], ("C", 13): self.case, ("B", 1): self.ok}
         if at in ground:
+            if at == ("B", 4):
+                u = next(u for b, u in self.units.items() if GPIO.get(b) == "B")
+                # The board has no resistor there, as it has for the others.
+                assert u.v.get(0, 0xFFFFFFFF) >> 8 & 3 or u.v.get(0xC, 0) >> 8 & 3 == 1, "switch 7 needs the chip's pull-up"
             return int(not ground[at])
+        if at == ("A", 8) and self.w72:
+            return self.w72.ready()
         return 1 if d is None else d
 
     def blinks(self):

@@ -158,7 +158,11 @@ pub struct Env<'a> {
 
 impl Env<'_> {
     fn user(&self) -> bool {
-        self.d.sc_hsm.state.pin_verified
+        self.d.sc_hsm.state.pin_verified || self.w72()
+    }
+    /// The W72's own PIN is verified (DIP switch 7).
+    fn w72(&self) -> bool {
+        self.d.sc_hsm.state.w72.is_open()
     }
     fn officer(&self) -> bool {
         self.d.sc_hsm.state.so_pin_verified
@@ -299,7 +303,7 @@ const fn c(
 
 use Needs::{Box as Takes, Either, Nothing, Officer, User};
 #[rustfmt::skip]
-static COMMANDS: [Command; 34] = [
+static COMMANDS: [Command; 36] = [
     c("HE", Nothing, false, Cli::help,       "Help: this list"),
     c("ST", Nothing, false, Cli::status,     "Status: serial number, self-tests, clock, PINs, backup key"),
     c("CK", Nothing, false, Cli::clock,      "Clock: show it, or set it: CK 2027-01-31 13:05 (UTC)"),
@@ -328,6 +332,8 @@ static COMMANDS: [Command; 34] = [
     c("RS", Officer, true,  Cli::restore,    "Restore the backup key from its shares"),
     c("IK", User,    true,  Cli::import_key, "Import a key from its backup, after RS: IK [number]"),
     c("HL", Nothing, false, Cli::health,     "Health of the key store's copies and the secure chip"),
+    c("WS", Nothing, false, Cli::w72_status, "W72, the second signing chip: its state, and its PIN's"),
+    c("WP", Officer, true,  Cli::w72_pair,   "W72: tie a new one to this box, once"),
     c("RP", Either,  true,  Cli::repair,     "Repair: check every copy, and mend what differs"),
     c("OD", Officer, true,  Cli::open_degraded, "Open a refused key store, without changing it"),
     c("AS", Officer, true,  Cli::accept,     "Accept an older key store, after OD"),
@@ -469,7 +475,8 @@ impl Cli {
             (true, _, true) => "officer",
             _ => "",
         };
-        let _ = write!(term::Out(env.port), "{who}> ");
+        let chip = if self.ours && env.w72() { "W72 " } else { "" };
+        let _ = write!(term::Out(env.port), "{chip}{who}> ");
     }
 
     fn run(&mut self, env: &mut Env<'_>) {
@@ -487,6 +494,8 @@ impl Cli {
         }
         env.port.forgive();
         self.note = (0, [0; 8]);
+        // Moving switch 7 ends a login, also before the next command.
+        env.d.sc_hsm.state.follow_switch();
         if c.needs != Nothing && !self.ours {
             env.d.take_over();
             self.ours = true;

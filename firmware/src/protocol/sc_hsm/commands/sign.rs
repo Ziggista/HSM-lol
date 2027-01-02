@@ -87,7 +87,7 @@ pub fn handle(
     cmd: &ApduCommand<'_>,
 ) -> ApduResponse {
     // Require PIN authentication
-    if !state.pin_verified {
+    if !state.may_use(cmd.p1) {
         return ApduResponse::err(SW_SECURITY_STATUS);
     }
     // SC-HSM encodes the key reference in P1 and the algorithm in P2 directly

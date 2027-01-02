@@ -72,6 +72,8 @@ struct Person {
     refuses: bool,
     armed: bool,
     screens: StdVec<String>,
+    /// Turns DIP switch 7 on before the first key.
+    moves: bool,
 }
 
 impl Desk for Person {
@@ -98,6 +100,9 @@ impl Desk for Person {
         }
         match self.ms % 60 {
             30 => {
+                if core::mem::take(&mut self.moves) {
+                    crate::protocol::sc_hsm::w72_pin::tests::SWITCH.with(|s| s.set(true));
+                }
                 self.wires.closed = self.todo.pop_front().map_or(0, |c| {
                     let is = |k| match c {
                         '<' => k == Key::Back,
@@ -752,4 +757,87 @@ fn an_older_store_is_opened_and_accepted_by_the_officer_at_the_box() {
     assert!(r.ok("HL").contains("works"));
     // What could not be written before is in the log now.
     assert!(r.ok("LG").contains("here  OD"));
+}
+
+/// DIP switch 7 on: the PIN, and what it opens, are the W72's.
+#[cfg(feature = "w72")]
+mod w72 {
+    use super::*;
+    use crate::protocol::sc_hsm::w72_pin::tests::SWITCH;
+    use crate::secure_chip::{vault_tests::Shared, w72};
+    const W72_PIN: &str = "975310";
+
+    fn switch(on: bool) {
+        SWITCH.with(|s| s.set(on));
+    }
+
+    #[test]
+    fn an_issuing_ca_in_the_w72_under_a_root_in_the_main_chip() {
+        let _chip = Shared::fitted();
+        w72::sim(false);
+        w72::with(|c| c.unwrap().port.chip.enclave.lifecycle = 0x1F);
+        let mut r = Rig::user();
+        r.ok("GK 1 ML-DSA-87");
+        r.ok(ROOT);
+
+        // The officer ties it to the box and gives it a PIN.
+        assert!(r.ok("WS").contains("isn't tied to a box yet"));
+        r.no("WP", "LI OFFICER");
+        r.at_box(&[SO_PIN]).ok("LI OFFICER");
+        r.ok("WP");
+        assert!(r.asked().contains("TIE W72 TO BOX?"), "{}", r.asked());
+        r.no("WP", "tied already");
+        assert!(r.ok("WS").contains("tied to this box"));
+        switch(true);
+        r.no("LI USER", "not allowed");
+        assert!(r.asked().contains("NO W72 PIN YET"), "{}", r.asked());
+        r.at_box(&[W72_PIN, W72_PIN]).ok("NP");
+        assert!(r.asked().contains("NEW W72 PIN"), "{}", r.asked());
+        r.ok("LO");
+
+        let out = r.at_box(&[USER_PIN]).no("LI USER", "wrong PIN, 9 tries");
+        assert!(!out.contains(W72_PIN));
+        let out = r.at_box(&[W72_PIN]).ok("LI USER");
+        assert!(out.ends_with("W72 user> "), "{out}");
+        let out = r.ok("GK 2");
+        assert!(out.contains("NOT be backed up"));
+        assert!(r.asked().contains("NEW KEY IN W72"), "{}", r.asked());
+        assert!(r.ok("LK").contains("  2  ML-DSA-87 in W72"));
+        assert!(r.ok("ST").contains("the user's PIN is the W72's"));
+        r.no("RC 2 \"CN=X\"", "never a root in the W72");
+        r.no("BK 2", "can't be backed up");
+        r.no("DK 1", "switch 7 off");
+        let out = r.ok("MR 2 \"CN=Issuing 1\"");
+        let request = block(&out, "CERTIFICATE REQUEST");
+
+        // The root signs with the other PIN.
+        switch(false);
+        r.no("MR 2 \"CN=X\"", "LI USER");
+        r.at_box(&[USER_PIN]).ok("LI USER");
+        r.no("MR 2 \"CN=X\"", "switch 7 on");
+        let out = r.ok(&format!("SR 1 1000 0\r{request}"));
+        let certificate = block(&out, "CERTIFICATE");
+
+        // The W72's key issues under it.
+        switch(true);
+        r.at_box(&[W72_PIN]).ok("LI USER");
+        r.ok(&format!("IC\r{certificate}\rNONE\rNONE"));
+        r.ok("RL 2 30");
+        assert!(r.ok("LK").contains("sub CA CN=Issuing 1"));
+        r.ok("DK 2\rDELETE");
+        switch(false);
+    }
+
+    #[test]
+    fn moving_the_switch_while_typing_costs_no_try() {
+        let _chip = Shared::fitted();
+        w72::sim(true);
+        let mut r = Rig::new();
+        r.at_box(&[USER_PIN]);
+        r.p.moves = true;
+        r.no("LI USER", "cancelled");
+        assert!(r.asked().contains("SWITCH 7 MOVED"), "{}", r.asked());
+        switch(false);
+        assert!(r.ok("ST").contains("User's PIN     set, 10 tries left"));
+    }
 }

@@ -200,6 +200,12 @@ pub fn handle(
         if let Err(sw) = user {
             return ApduResponse::err(sw);
         }
+        // The W72's keys go below, and its PIN with them.
+        if cfg!(feature = "w72") {
+            if let Err(sw) = vault::erase(Gate::W72) {
+                return ApduResponse::err(sw);
+            }
+        }
     }
 
     // The new SO-PIN, so the wipe can write it with SC-HSM's new epoch.
@@ -296,6 +302,7 @@ pub fn handle(
     state.initialized = true;
     state.creds_locked = false;
     state.vault = Vault::default();
+    state.w72 = Default::default();
     state.key_index.clear();
     // INITIALIZE wiped the SC-HSM objects boot could not index too.
     state.skipped_at_boot = 0;

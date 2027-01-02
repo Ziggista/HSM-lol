@@ -85,6 +85,17 @@ only = "stm32h7s3"
 lose = "The box can't sign with its shares of M-of-N keys."
 
 [[module]]
+id = "w72"
+code = 0x07
+feature = "w72"
+name = "Signing keys in the W72"
+group = "Keys"
+about = "ML-DSA-87 keys for issuing CAs, made and kept by the board's second signing chip, under a PIN of their own (DIP switch 7)."
+note = "These keys can't be backed up. No real W72 has run this yet: throwaway keys only."
+only = "stm32h7s3"
+lose = "The box can't use its keys in the W72."
+
+[[module]]
 id = "approved"
 code = 0x10
 feature = "approved-mode"

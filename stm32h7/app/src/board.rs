@@ -13,7 +13,7 @@
 //! | Clock crystal | PC14, PC15 |
 //! | Panel | see `panel` |
 //! | Serial port | USART1: PA9 out, PA10 in, see `serial` |
-//! | W72 (not driven here) | PM11 to PM14, PA8, PA11, PM8 |
+//! | W72 | PM11 to PM14, PA8, PA11, PM8, see `w72` |
 
 use core::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use embassy_stm32::gpio::{Flex, Input, Level, Output, Pull, Speed};
@@ -371,6 +371,7 @@ pub fn init() -> (Parts, Option<UsbPins>) {
         rows: [p.PA1.into(), p.PA2.into(), p.PA3.into(), p.PB0.into()],
         columns: [p.PC0.into(), p.PC1.into(), p.PA0.into()],
         w72_switch: p.PB8,
+        pin_switch: p.PB4,
         lock_switch: p.PB9,
         i2c: p.I2C1,
         scl: p.PB6,
@@ -436,6 +437,13 @@ pub fn init() -> (Parts, Option<UsbPins>) {
             secure_chip: ChipWires(s),
             big: FlashWires(G.init(Big(xspi::Flash::open()))),
             boot_keys: &KEYS,
+            #[cfg(feature = "w72")]
+            w72: Some(crate::w72::init(crate::w72::Pins {
+                ready: p.PA8,
+                reset: p.PA11,
+                boot: p.PM8,
+                select: p.PM12,
+            })),
             hardware_key: has_key.then_some(hardware_key),
         },
         fast.then_some(UsbPins {

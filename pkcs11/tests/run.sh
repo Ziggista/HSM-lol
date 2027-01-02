@@ -85,7 +85,7 @@ if [ -n "${NOPRESS:-}" ]; then
 fi
 cas="one older"
 if [ -n "${W72:-}" ]; then
-    PICO2HSM_NEW_KEYS=w72 ok "make a key in the W72" gen 04 chip ML-DSA-65; cas="one older chip"
+    PICO2HSM_NEW_KEYS=w72 ok "make a key in the W72" gen 04 chip ML-DSA-87; cas="one older chip"
 fi
 
 printf 'basicConstraints=critical,CA:TRUE,pathlen:0\nkeyUsage=critical,keyCertSign,cRLSign\n' > ca.ext

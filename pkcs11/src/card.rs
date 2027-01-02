@@ -243,6 +243,19 @@ impl Commands<'_> {
         Ok(refs.map(|c| c[1]).collect())
     }
 
+    /// Those that the PIN opens.  A W72 has a PIN of its own for the keys in
+    /// it, and DIP switch 7 says which of the two was asked for.
+    pub fn open_keys(&self) -> Rv<Vec<u8>> {
+        let mut keys = self.keys()?;
+        // Firmware without a W72 refuses the question.
+        if let (0x9000, r) = self.send(0x80, 0x54, 0x69, 2, &[])? {
+            if let [_, _, _, open, in_w72 @ ..] = &r[..] {
+                keys.retain(|k| in_w72.contains(k) == (*open != 0));
+            }
+        }
+        Ok(keys)
+    }
+
     /// The public key, or `None` for a key that is not post-quantum.
     pub fn public_key(&self, key: u8) -> Rv<Option<(Kind, Vec<u8>)>> {
         match self.send(0x80, 0x54, 0x60, key, &[])? {
@@ -252,10 +265,10 @@ impl Commands<'_> {
         }
     }
 
-    /// `w72`: a key in the W72, which has ML-DSA-65 only.
+    /// `w72`: a key in the W72, which makes ML-DSA-87 only.
     pub fn generate(&self, key: u8, kind: Kind, w72: bool, allow_hash: bool) -> Rv<Vec<u8>> {
         let algorithm = kind.algorithm();
-        let mut data = vec![0x5F, 0x29, 1, if w72 { 0xD7 } else { algorithm }];
+        let mut data = vec![0x5F, 0x29, 1, if w72 { 0xDC } else { algorithm }];
         if allow_hash {
             data.extend([0x91, 2, algorithm, algorithm + 1]);
         }

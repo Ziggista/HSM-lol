@@ -505,7 +505,9 @@ fn an_initialize_can_be_cut_anywhere() {
             }
             chip.answers(calls);
             let cut = d.init(SO, NEW) != 0x9000;
-            assert_eq!(cut, calls < if first { 3 } else { 4 });
+            // A W72's PIN is one more to erase.
+            let needs = 3 + usize::from(!first) + Gate::ALL.len() - 2;
+            assert_eq!(cut, (calls as usize) < needs);
             chip.silent(false);
             d.replug();
             if cut {
@@ -525,20 +527,180 @@ fn an_initialize_can_be_cut_anywhere() {
 fn a_wipe_leaves_nothing_in_the_chip() {
     let c = Shared::fitted();
     assert!(!vault::answered());
-    for (gate, pin) in [(Gate::User, USER), (Gate::SecurityOfficer, SO)] {
+    for &gate in Gate::ALL {
+        let pin = USER;
         assert!(vault::seal(gate, pin, &[9; 16], 3, &Secret::new([5; 32])).is_ok());
     }
     assert!(vault::answered());
-    // Two erases, two looks: the link fails at any of them.
-    for calls in 0..4 {
+    // An erase and a look for each: the link fails at any of them.
+    for calls in 0..2 * Gate::ALL.len() {
         c.answers(calls);
         assert_eq!(vault::wipe(), Err(ChipError::Link), "{calls}");
     }
     c.silent(false);
     assert_eq!(vault::wipe(), Ok(()));
-    for gate in [Gate::User, Gate::SecurityOfficer] {
+    for &gate in Gate::ALL {
         let left = c.clone().open(gate, &[0; PIN_KEY_LEN]);
         assert_eq!(left.unwrap_err(), ChipError::Empty);
     }
     assert_eq!(vault::wipe(), Ok(()), "a blank chip is fine too");
+}
+
+/// DIP switch 7 points the user PIN at the W72: a PIN of its own, which
+/// opens that chip's keys and no other.
+#[cfg(feature = "w72")]
+mod w72_pin {
+    use super::*;
+    use crate::protocol::sc_hsm::w72_pin::tests::SWITCH;
+    const W72: &[u8] = b"975310";
+    const MAIN_KEY: u8 = 0xD8;
+    const W72_KEY: u8 = 0xDC;
+    const LOCKED: u16 = 0x6982;
+
+    fn switch(to_w72: bool) {
+        SWITCH.with(|s| s.set(to_w72));
+    }
+    impl Device {
+        fn make(&mut self, key: u8, algo: u8) -> u16 {
+            self.send(0x46, key, 0, &[0x5F, 0x29, 1, algo]).0
+        }
+        fn use_key(&mut self, key: u8) -> u16 {
+            match self.send(0x68, key, 0xD8, b"a message").0 {
+                0x6100..=0x61FF => 0x9000, // and the rest of the signature
+                sw => sw,
+            }
+        }
+        fn delete(&mut self, key: u8) -> u16 {
+            self.send(0xE4, 2, 0, &[0xCC, key]).0
+        }
+        /// The officer sets the PIN that the switch points at.
+        fn set_pin(&mut self, pin: &[u8]) -> u16 {
+            assert_eq!(self.send(0x20, 0, 0x88, SO).0, 0x9000);
+            let sw = self.send(0x2C, 2, 0x81, pin).0;
+            self.replug();
+            sw
+        }
+    }
+    fn board() -> (Shared, Device) {
+        let c = Shared::fitted();
+        w72::sim(true);
+        switch(false);
+        let mut d = Device::new();
+        assert_eq!(d.init(SO, USER), 0x9000);
+        (c, d)
+    }
+
+    #[test]
+    fn each_pin_opens_its_own_chip() {
+        let (_c, mut d) = board();
+        assert_eq!((d.user(USER), d.make(1, MAIN_KEY)), (0x9000, 0x9000));
+        assert_eq!(d.make(2, W72_KEY), LOCKED, "not with this PIN");
+
+        switch(true);
+        assert_eq!(d.use_key(1), LOCKED, "moving it ends the login");
+        // Nobody has set a PIN; asking and trying cost nothing.
+        for _ in 0..5 {
+            assert_eq!(d.user(USER), LOCKED);
+        }
+        assert_eq!(d.send(0x2C, 2, 0x81, W72).0, LOCKED, "officers only");
+        assert_eq!(d.set_pin(W72), 0x9000);
+        assert_eq!(d.send(0x20, 0, 0x81, &[]).0, 0x63C3);
+        assert_eq!(d.user(USER), 0x63C2, "the box's PIN is not it");
+        assert_eq!(d.user(W72), 0x9000);
+        assert_eq!((d.make(2, W72_KEY), d.use_key(2)), (0x9000, 0x9000));
+        // The stored key is full to the last byte.
+        let full = crate::security::key_management::MAX_OBJECT_DATA_SIZE;
+        assert_eq!(d.stored(2), full);
+        // No hold on the main chip's keys.
+        for r in [
+            d.use_key(1),
+            d.make(3, MAIN_KEY),
+            d.make(1, W72_KEY),
+            d.delete(1),
+        ] {
+            assert_eq!(r, LOCKED);
+        }
+        // Certificates can be stored.
+        assert_eq!(
+            d.send(0xD7, 0xCE, 2, &[0x54, 2, 0, 0, 0x53, 1, 9]).0,
+            0x9000
+        );
+
+        switch(false);
+        assert_eq!((d.use_key(2), d.user(W72)), (LOCKED, 0x63C2));
+        assert_eq!((d.user(USER), d.use_key(1)), (0x9000, 0x9000));
+        for r in [d.use_key(2), d.make(2, MAIN_KEY), d.delete(2)] {
+            assert_eq!(r, LOCKED);
+        }
+        switch(true);
+        d.replug();
+        assert_eq!((d.use_key(2), d.user(W72)), (LOCKED, 0x9000));
+        assert_eq!((d.use_key(2), d.delete(2)), (0x9000, 0x9000));
+        switch(false);
+    }
+
+    #[test]
+    fn wrong_pins_block_it_and_the_officer_sets_a_new_one() {
+        let (c, mut d) = board();
+        switch(true);
+        assert_eq!(d.set_pin(W72), 0x9000);
+        assert_eq!((d.user(W72), d.make(1, W72_KEY)), (0x9000, 0x9000));
+        // A chip that says nothing costs no try, and opens nothing.
+        c.silent(true);
+        assert_eq!((d.user(W72), d.use_key(1)), (vault::SW_CHIP, LOCKED));
+        c.silent(false);
+
+        assert_eq!(d.change(0x81, USER, NEW), 0x63C2);
+        assert_eq!(d.change(0x81, W72, NEW), 0x9000);
+        // Across power cuts, and not by clearing the count on flash alone.
+        for sw in [0x63C2, 0x63C1, 0x6983, 0x6983] {
+            d.replug();
+            assert_eq!(d.user(W72), sw);
+        }
+        assert_eq!(d.user(NEW), 0x6983);
+        // The box's own PIN is another matter.
+        switch(false);
+        assert_eq!(d.user(USER), 0x9000);
+        switch(true);
+        // Forgotten or blocked: the keys are still there.
+        assert_eq!(d.set_pin(USER), 0x9000, "the same as the box's will do");
+        assert_eq!((d.user(USER), d.use_key(1)), (0x9000, 0x9000));
+        switch(false);
+    }
+
+    #[test]
+    fn a_new_start_takes_the_pin_and_its_keys() {
+        let (c, mut d) = board();
+        switch(true);
+        assert_eq!(d.set_pin(W72), 0x9000);
+        assert_eq!((d.user(W72), d.make(1, W72_KEY)), (0x9000, 0x9000));
+        assert_eq!(d.init(SO, USER), 0x9000);
+        assert_eq!((d.user(W72), d.use_key(1)), (LOCKED, LOCKED));
+        let mut chip = c.clone();
+        let left = chip.open(Gate::W72, &[0; PIN_KEY_LEN]).unwrap_err();
+        assert_eq!(left, ChipError::Empty);
+        assert_eq!(d.set_pin(W72), 0x9000);
+        assert_eq!((d.user(W72), d.use_key(1)), (0x9000, LOCKED));
+        assert_eq!(d.make(1, W72_KEY), 0x9000, "the number is free again");
+        switch(false);
+    }
+
+    /// Cut the secure chip off after every number of calls: afterwards the
+    /// PIN is the old one, or the officer can set it again.
+    #[test]
+    fn setting_it_can_be_cut_short() {
+        let (c, mut d) = board();
+        switch(true);
+        for calls in 0..3 {
+            assert_eq!(d.send(0x20, 0, 0x88, SO).0, 0x9000);
+            c.answers(calls);
+            let sw = d.send(0x2C, 2, 0x81, W72).0;
+            c.silent(false);
+            d.replug();
+            assert_eq!(d.user(W72) == 0x9000, sw == 0x9000, "{calls}");
+            assert_eq!(d.set_pin(W72), 0x9000);
+            assert_eq!(d.user(W72), 0x9000);
+        }
+        switch(false);
+    }
 }

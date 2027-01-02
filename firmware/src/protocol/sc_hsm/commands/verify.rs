@@ -133,6 +133,10 @@ pub fn handle(state: &mut ScHsmState, cmd: &ApduCommand<'_>) -> ApduResponse {
         }
 
         P2_SESSION_PIN => {
+            // It stands in for the box's user PIN, not for the W72's.
+            if state.w72.chosen() {
+                return ApduResponse::err(SW_CONDITIONS_NOT_SATISFIED);
+            }
             // Session PIN must be exactly 8 bytes
             if cmd.data.len() != 8 {
                 return ApduResponse::err(SW_WRONG_LENGTH);

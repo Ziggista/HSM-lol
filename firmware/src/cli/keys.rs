@@ -2,7 +2,7 @@
 
 use super::paper::{self, SHARE};
 use super::records;
-use super::status::kind_name;
+use super::status::{in_w72, kind_name};
 use super::term::{approve, say, send, Hex};
 use super::x509::{day, Certificate};
 use super::{line16, question, Cli, Env, No, Yes};
@@ -120,6 +120,17 @@ impl Cli {
         Ok(())
     }
 
+    /// The PIN that is verified has to be the one for the chip with the key.
+    pub(super) fn right_chip(&self, env: &Env<'_>, m: &KeyMeta) -> Yes {
+        match (in_w72(m.algo), env.w72()) {
+            (true, false) => Err(No::Say("that key is in the W72: switch 7 on, then LI")),
+            (false, true) => Err(No::Say(
+                "that key is in the main chip: switch 7 off, then LI",
+            )),
+            _ => Ok(()),
+        }
+    }
+
     pub(super) fn change_pin(&mut self, env: &mut Env<'_>) -> Yes {
         let p2 = self.input.choose(
             env,
@@ -167,6 +178,9 @@ impl Cli {
 
     pub(super) fn make_key(&mut self, env: &mut Env<'_>) -> Yes {
         let n = self.free_number(env)?;
+        if env.w72() {
+            return self.make_w72_key(env, n);
+        }
         let kind = self.input.choose(
             env,
             "Kind: ML-DSA-87 or -65 to sign, ML-KEM-1024 or -768 to decrypt",
@@ -195,8 +209,37 @@ impl Cli {
         Ok(())
     }
 
+    fn make_w72_key(&mut self, env: &mut Env<'_>, n: u8) -> Yes {
+        say!(
+            env,
+            "Switch 7 is on, so key {n} is made in the W72, as ML-DSA-87."
+        );
+        say!(
+            env,
+            "It can NOT be backed up: for a CA that issues, never for a root."
+        );
+        self.forget_last();
+        self.link.fill([0, 0x46, n, 0], &[0x5F, 0x29, 1, 0xDC])?;
+        say!(env, "Look at the box. If it asks, press APPROVE.");
+        self.link
+            .run(env, Some(&mut self.out))
+            .map_err(|no| match no {
+                No::Sw(0x6581) => No::Say("no room: the box holds 4 keys of the W72"),
+                No::Sw(0x6F10) => No::Say("the W72 doesn't answer (WS)"),
+                No::Sw(0x6985) => No::Say("the W72 refuses: not tied to this box, or open (WS)"),
+                no => no,
+            })?;
+        say!(
+            env,
+            "Key {n} is there. Each use of it needs the APPROVE press (KP)."
+        );
+        say!(env, "MR makes the request for the CA above it.");
+        Ok(())
+    }
+
     pub(super) fn delete_key(&mut self, env: &mut Env<'_>) -> Yes {
         let m = self.ask_key(env)?;
+        self.right_chip(env, &m)?;
         let n = m.key_id as u8;
         let kind = kind_name(m.key_type, m.algo);
         say!(env, "Key {n}, {kind}, goes for good, with its certificate.");
@@ -402,6 +445,9 @@ impl Cli {
     pub(super) fn back_up(&mut self, env: &mut Env<'_>) -> Yes {
         let m = self.ask_key(env)?;
         let n = m.key_id as u8;
+        if in_w72(m.algo) {
+            return Err(No::Say("a key in the W72 can't be backed up"));
+        }
         if !env.d.sc_hsm.state.dkek.is_ready() {
             return Err(No::Say("no backup key yet: LI OFFICER, then SP"));
         }

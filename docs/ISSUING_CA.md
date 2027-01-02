@@ -11,7 +11,7 @@ were tested with throwaway keys on a simulated board, never on real hardware.
 
 | Keys | Driver |
 |---|---|
-| ML-DSA-87 and -65, ML-KEM-1024 and -768; ML-DSA-65 in board version 4's W72 | this project's `pkcs11/` |
+| ML-DSA-87 and -65, ML-KEM-1024 and -768; ML-DSA-87 in the ball board's W72 | this project's `pkcs11/` |
 | RSA, P-384, P-521 | OpenSC's own `opensc-pkcs11`, unchanged |
 
 Commands, settings and limits: [pkcs11/README.md](../pkcs11/README.md).
@@ -58,9 +58,11 @@ mldsa-ca.py issue --key 2 --ca issuing.pem --public-key files.pub --cn "Lab File
 - **ML-DSA-87 or -65?** 87 is the default and the one to use past 2030. Its
   certificates are about 2 KB larger. ML-DSA-65 keys made earlier go on working,
   and an ML-DSA-87 root can sign for them.
-- **Main chip or W72?** `keygen --in-chip` makes the key in board version 4's
-  W72. It never leaves that chip, so there is no backup. If the board breaks,
-  the CA needs a new key and a new certificate from the root. It is ML-DSA-65.
+- **Main chip or W72?** `keygen --in-chip` makes the key in the ball board's W72.
+  It never leaves that chip, so there is no backup. If the board breaks, the CA
+  needs a new key and a new certificate from the root. So `root` refuses such a
+  key. It has a PIN of its own, for which DIP switch 7 has to be on
+  ([how](STM32H7.md#the-w72-and-switch-7)).
 - **Will you revoke more than about 100 certificates?** The board signs up to
   about 4,000 bytes itself. A longer revocation list needs a key made with
   `--allow-hash`, and then the board can't tell what it signs. W72 keys can't
@@ -77,4 +79,4 @@ mldsa-ca.py issue --key 2 --ca issuing.pem --public-key files.pub --cn "Lab File
 - Only one program can use the board at a time. While OpenBao runs, the other
   tools can't reach it.
 - EJBCA's free edition can't use an HSM at all.
-- The W72 parts ran against a stand-in for the chip.
+- The W72 parts ran against a stand-in for the chip's enclave, never a real one.

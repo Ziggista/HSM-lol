@@ -584,6 +584,7 @@ impl Dispatcher {
         sc.pin_verified = false;
         sc.so_pin_verified = false;
         sc.lock_vault();
+        sc.w72.lock();
         sc.session_pin = None;
         sc.challenge = None;
         sc.current_key_id = None;
@@ -647,6 +648,7 @@ impl Dispatcher {
             // a prior session — HIGH-1 security audit finding.
             self.sc_hsm.state.so_pin_verified = false;
             self.sc_hsm.state.pin_verified = false;
+            self.sc_hsm.state.w72.lock();
             // Nor the right to certify a peer served earlier (another
             // client of a shared reader may be the one selecting).
             self.sc_hsm.state.exchanged_peer = None;
@@ -945,7 +947,7 @@ impl Dispatcher {
         let mut a = 0u8;
         let one = self.display_oneshot();
         let mut blk = 0u8;
-        if sc.pin_verified {
+        if sc.pin_verified || sc.w72.is_open() {
             a |= auth::HSM_USER;
         }
         if sc.so_pin_verified {
@@ -1048,7 +1050,7 @@ fn km_algo_to_core_key_type(
         AlgorithmId::Ed25519 => CoreKeyType::Ed25519,
         AlgorithmId::X25519 => CoreKeyType::X25519,
         AlgorithmId::MlDsa65 => CoreKeyType::MlDsa65,
-        AlgorithmId::MlDsa87 => CoreKeyType::MlDsa87,
+        AlgorithmId::MlDsa87 | AlgorithmId::MlDsa87Chip => CoreKeyType::MlDsa87,
         AlgorithmId::MlKem768 => CoreKeyType::MlKem768,
         AlgorithmId::MlKem1024 => CoreKeyType::MlKem1024,
     }

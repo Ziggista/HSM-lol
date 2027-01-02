@@ -41,9 +41,20 @@ pub enum ChipError {
 pub enum Gate {
     User = 0,
     SecurityOfficer = 1,
+    /// The W72's own PIN (`sc_hsm::w72_pin`).
+    W72 = 2,
 }
 
-pub const GATES: usize = 2;
+impl Gate {
+    /// Those that this build uses.
+    pub const ALL: &[Self] = if cfg!(feature = "w72") {
+        &[Self::User, Self::SecurityOfficer, Self::W72]
+    } else {
+        &[Self::User, Self::SecurityOfficer]
+    };
+}
+
+pub const GATES: usize = 3;
 /// What the chip compares: derived from the PIN, never the PIN itself.
 pub const PIN_KEY_LEN: usize = 16;
 pub type PinKey = Zeroizing<[u8; PIN_KEY_LEN]>;
@@ -266,6 +277,8 @@ pub const fn mode(answers: bool, set_up: bool) -> Mode {
 
 pub mod se05x;
 pub mod vault;
+#[cfg(feature = "w72")]
+pub mod w72;
 
 #[cfg(test)]
 pub(crate) mod mock;
@@ -330,7 +343,7 @@ pub(crate) mod contract {
         }
     }
 
-    fn signer(s: &mut dyn MlDsaSigner) {
+    pub(crate) fn signer(s: &mut dyn MlDsaSigner) {
         use pico2hsm_pqc::mldsa::{verify, Message, Set, MAX_PK_LEN, MAX_SIG_LEN};
         // The firmware can't check 44: it would need vectors of its own.
         for (set, check) in [

@@ -17,6 +17,8 @@ pub struct Switches {
     pub backup_lock: bool,
     /// The W72 has power.
     pub w72_on: bool,
+    /// The user PIN is the W72's own (`sc_hsm::w72_pin`).
+    pub pin_to_w72: bool,
 }
 
 /// The debug lights, one bit each: what is wrong.  Never anything that

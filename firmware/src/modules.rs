@@ -43,6 +43,7 @@ pub const MODULES: &[Module] = modules! {
     0x04 "applet-openpgp"
     0x05 "applet-openpgp-curve25519"
     0x06 "threshold"
+    0x07 "w72"
     0x10 "approved-mode"
     0x11 "deprecated-algorithms"
 };

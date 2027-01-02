@@ -10,6 +10,7 @@ The firmware is a fixed core plus modules. Leave out what you don't need, and a 
 | `openpgp` | OpenPGP card with P-384, P-521 and RSA | about 16 KB |
 | `curve25519` | Ed25519 and X25519 for OpenPGP. Needs `openpgp` and `deprecated`. **Switched off** | about 17 KB |
 | `threshold` | M-of-N signing with ML-DSA-87, such as 3 of 5: [what it is](../threshold/README.md). **Only on the ball board** (STM32H7S3), which has no ready-made images yet. Throwaway keys only | |
+| `w72` | Issuing CA keys in the W72, the second signing chip, under a PIN of their own: [what it is](../w72/README.md). **Only on the ball board.** No real W72 has run it: throwaway keys only | |
 | `approved` | Also refuses RSA decryption and key shares in clear. Release images only. Excludes `deprecated` | |
 | `deprecated` | P-256, secp256k1, SHA-1, 3DES and SmartCard-HSM backups. **Switched off** | |
 

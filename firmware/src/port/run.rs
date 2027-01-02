@@ -93,6 +93,9 @@ pub struct Parts {
     /// A big memory chip that the firmware doesn't use, for the wipe.
     #[cfg(not(feature = "stm32h7s3"))]
     pub bulk: Option<&'static mut (dyn zeroise::Bulk + Send)>,
+    /// The wires to the W72.
+    #[cfg(feature = "w72")]
+    pub w72: Option<crate::secure_chip::w72::Wires>,
     /// What the storage key is made from: a value only this chip can
     /// compute (once locked).  `None`: the hardware failed.
     pub hardware_key: Option<Zeroizing<[u8; 32]>>,
@@ -158,7 +161,7 @@ pub struct Device {
 ///
 /// Not inlined: in `main` its variables would stay on the stack for good.
 #[inline(never)]
-pub fn boot(parts: Parts) -> Device {
+pub fn boot(#[allow(unused_mut)] mut parts: Parts) -> Device {
     use super::{chip, Light};
     let report = watchdog::boot_init();
     defmt::info!(
@@ -181,6 +184,8 @@ pub fn boot(parts: Parts) -> Device {
     crate::allocator::init();
 
     let flash = parts.flash;
+    #[cfg(feature = "w72")]
+    let w72 = parts.w72.take();
     let (mut memories, secure_chip, hardware_key) = home::memories(parts);
     let key = storage_key(hardware_key);
     let key_present = key.is_some();
@@ -197,6 +202,11 @@ pub fn boot(parts: Parts) -> Device {
             )),
             pin_secret,
         );
+        #[cfg(feature = "w72")]
+        if let Some(wires) = w72 {
+            // An open W72 is for an open box only.
+            crate::secure_chip::w72::install(wires, key, !super::storage_key_is_secret());
+        }
     }
     if let Some(job) = zeroise::requested(flash) {
         wipe_and_restart(job, flash, &mut memories);
@@ -244,6 +254,25 @@ fn clear_stack() {
     }
 }
 
+/// The keys are gone; have the W72 forget this box too.
+fn forget_w72() -> zeroise::W72 {
+    use zeroise::W72;
+    #[cfg(feature = "w72")]
+    return match crate::secure_chip::w72::with(|c| c.map(|c| c.forget())) {
+        Some(Ok(())) => W72::Nothing,
+        r => {
+            defmt::warn!("zeroise: W72: {}", defmt::Debug2Format(&r));
+            W72::NotReached
+        }
+    };
+    #[cfg(not(feature = "w72"))]
+    if panel::switches().is_some_and(|s| s.w72_on) {
+        W72::Untouched
+    } else {
+        W72::Nothing
+    }
+}
+
 /// Carry a confirmed wipe through, before anything else has started.
 #[inline(never)]
 fn wipe_and_restart(
@@ -275,13 +304,17 @@ fn wipe_and_restart(
                 panel::show(lines);
             },
         );
+        let w72 = if report.complete() {
+            forget_w72()
+        } else {
+            zeroise::W72::Nothing
+        };
         let done = report.complete() && zeroise::finish(flash);
         defmt::warn!("zeroise: {}", defmt::Debug2Format(&report));
         chip().light(Light::Red, !done);
         chip().light(Light::Green, done);
         if done {
-            let w72_on = panel::switches().is_some_and(|s| s.w72_on);
-            let text = report.text(w72_on);
+            let text = report.text(w72);
             while panel::armed() {
                 panel::show(&text);
                 pause();
@@ -298,7 +331,7 @@ fn wipe_and_restart(
                 "APPROVE: retry",
             ])
         } else {
-            report.text(false)
+            report.text(w72)
         };
         let mut press = crate::presence::Press::default();
         // The lock going off is as good as a press, if it is all that is
@@ -433,7 +466,7 @@ impl Front {
             ([true, false], _) => "Backup B fault",
             _ => "Backups fault",
         };
-        let lines = screen::lines([
+        let mut lines = screen::lines([
             match (broken, up) {
                 (true, _) => "SELF-TEST FAILED",
                 (_, false) => "KEY STORE FAULT",
@@ -447,6 +480,19 @@ impl Front {
                 ""
             },
         ]);
+        // Switch 7 is easily forgotten, and then no PIN seems to fit.
+        #[cfg(feature = "w72")]
+        if let Some(s) = panel::switches().filter(|s| s.pin_to_w72) {
+            if let Some(l) = lines.iter_mut().find(|l| l.is_empty()) {
+                let _ = l.push_str(if s.w72_on {
+                    "PIN is for W72"
+                } else {
+                    "W72 has no power"
+                });
+            }
+        }
+        #[cfg(not(feature = "w72"))]
+        let _ = &mut lines;
         if RESULT_UNTIL.load(SeqCst).wrapping_sub(now_u32()) as i32 > 0 {
             self.said = screen::Lines::default();
             return;

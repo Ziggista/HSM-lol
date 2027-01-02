@@ -10,7 +10,7 @@ Any terminal program at **115200 baud, 8N1, no flow control**. On Linux: `tio /d
 
 A command is two letters, in capitals or not, then its details. What you leave out is asked for. Put a name with spaces in `"`. Ctrl-C stops a command.
 
-Each ends with `OK`, or with `NO:` and the reason. The prompt says who is logged in: `>`, `user>`, `officer>` or `user+officer>`.
+Each ends with `OK`, or with `NO:` and the reason. The prompt says who is logged in: `>`, `user>`, `officer>` or `user+officer>`. With `W72` in front, the user typed [the W72's PIN](#keys-in-the-w72).
 
 Four things never happen on the terminal:
 
@@ -23,7 +23,7 @@ Four things never happen on the terminal:
 
 The first command here that changes something, or a login, takes the box from the PC. The PC is refused with `6985` until `LO`, or until nothing was typed for 10 minutes. Neither side ever gets the other's login.
 
-`HE ST CK LG LK VW XC HL` need no login and leave the PC alone.
+`HE ST CK LG LK VW XC HL WS` need no login and leave the PC alone.
 
 ## Commands
 
@@ -55,6 +55,19 @@ The first command here that changes something, or a login, takes the box from th
 | `BK 1` | Print key 1's encrypted backup | User |
 | `RS PAPER`, `RS FILES` | Put the backup key back from its shares | Officer |
 | `IK 1` | Bring key 1 in from its backup, after `RS`. Paste the backup | User |
+
+### Keys in the W72
+
+Only on the ball board, and never run on a real one. With DIP switch 7 on, the user PIN is the W72's own: [how it works](STM32H7.md#the-w72-and-switch-7).
+
+| Command | What it does | Login |
+| --- | --- | --- |
+| `WS` | The W72's power, PIN, tie to this box, debug port and firmware | |
+| `WP` | Tie a new W72 to this box, once. Lock the W72 first | Officer |
+| `NP`, switch 7 on | Give the W72 a PIN, or a new one | Officer |
+| `GK 2`, switch 7 on | Make key 2 in the W72. Always ML-DSA-87. **It has no backup** | User |
+
+`MR`, `IC`, `IS`, `SR`, `RL` and `DK` work with such a key as with any other, while switch 7 is on. `RC` and `BK` refuse it: a root belongs in the main chip, and there is nothing to back up.
 
 ### Certificates
 
@@ -162,6 +175,7 @@ On the build for "Large" it adds 77 KB of flash (628,396 bytes instead of 550,97
 | Encrypted shares and backups with `mldsa-ca.py` | Yes | Yes, both ways | No |
 | `HL`, `RP`, `OD`, `AS`, `FS` | Yes, with a made-up store | `HL`, `RP`, `FS` | No |
 | Serial port at 115200 baud | No | Yes, a stand-in at that speed | No |
+| Keys in the W72 | Yes, up to a revocation list | `WS`, `WP`, `NP`, `GK` and `MR` on the [model of the ball board](STM32H7.md#what-was-tested-where) | No |
 | Clock with a battery, secure chip | No | `CK`, `SU`, `LI` and `HL` on the [model of the ball board](STM32H7.md#what-was-tested-where) | No |
 
 ```sh

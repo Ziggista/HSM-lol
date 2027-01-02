@@ -378,7 +378,7 @@ def test_bad_addresses(url):
         ca.address(url)
 
 
-def run(monkeypatch, *args, answer="yes", pairing=1):
+def run(monkeypatch, *args, answer="yes", pairing=1, w72=b"\0\1\5\0\3"):
     """The command line against a device that records what it is sent."""
     sent = []
 
@@ -386,6 +386,8 @@ def run(monkeypatch, *args, answer="yes", pairing=1):
         sent.append(bytes(apdu))
         if apdu[1] == 0x46:
             return soft(KINDS.get(apdu[10], ca.ALGORITHMS["ml-dsa-65"]), "pub"), 0x9000
+        if apdu[1:4] == b"\x54\x69\2":
+            return w72, 0x9000
         if apdu[1:3] == b"\x54\x69":
             now = 1 if any(x[1:4] == b"\x54\x69\1" for x in sent) else pairing
             return bytes([now, 0x1F, 1, 0]), 0x9000
@@ -408,7 +410,7 @@ def test_keys_in_the_signing_chip(tmp_path, monkeypatch, capsys):
     sent, refused = run(monkeypatch, *keygen, answer="no")
     assert refused and not sent
     sent, refused = run(monkeypatch, *keygen)
-    assert not refused and sent[-1][1:4] == b"\x46\x03\0" and sent[-1][7:-2] == bytes.fromhex("5F2901D7")
+    assert not refused and sent[-1][1:4] == b"\x46\x03\0" and sent[-1][7:-2] == bytes.fromhex("5F2901DC")
     assert "no backup" in capsys.readouterr().out
     sent, refused = run(monkeypatch, "keygen", "--key", "4", "--pub", str(tmp_path / "main.pub"))
     assert not refused and sent[-1][7:-2] == bytes.fromhex("5F2901D8")
@@ -417,9 +419,15 @@ def test_keys_in_the_signing_chip(tmp_path, monkeypatch, capsys):
                             "--pub", str(tmp_path / f"{name}.pub"))
         assert not refused and sent[-1][7:-2] == bytes.fromhex(sends)
     # The W72 has one kind of key, and an ML-KEM key has nothing to hash.
-    for bad in (("--in-chip", "--algorithm", "ml-dsa-87"), ("--allow-hash", "--algorithm", "ml-kem-768")):
+    for bad in (("--in-chip", "--algorithm", "ml-dsa-65"), ("--allow-hash", "--algorithm", "ml-kem-768")):
         sent, refused = run(monkeypatch, "keygen", "--key", "4", "--pub", str(tmp_path / "x"), *bad)
         assert refused and not sent
+
+
+def test_no_root_in_the_signing_chip(tmp_path, monkeypatch):
+    root = ("root", "--cn", "Lab Root", "--out", str(tmp_path / "root.pem"), "--key")
+    sent, refused = run(monkeypatch, *root, "3")
+    assert "in the W72" in refused and not any(s[1] == 0x68 for s in sent)
 
 
 def test_issue_wants_a_request_or_a_key_with_a_name(monkeypatch):
@@ -430,8 +438,9 @@ def test_issue_wants_a_request_or_a_key_with_a_name(monkeypatch):
 
 def test_signing_chip_pairing(monkeypatch, capsys):
     sent, refused = run(monkeypatch, "signing-chip")
-    assert not refused and [s[1:4] for s in sent] == [b"\x54\x69\0"]      # looks only, no PIN
-    assert "paired" in capsys.readouterr().out
+    assert not refused and [s[1:4] for s in sent] == [b"\x54\x69\0", b"\x54\x69\2"]      # looks only, no PIN
+    out = capsys.readouterr().out
+    assert "paired" in out and "set, 5 tries left" in out and "the main chip's" in out and "keys: 3" in out
     assert run(monkeypatch, "signing-chip", pairing=0)[1]
     sent, refused = run(monkeypatch, "signing-chip", "--pair")
     assert refused == "already paired" and [s[1:4] for s in sent] == [b"\x54\x69\0"]
@@ -440,7 +449,7 @@ def test_signing_chip_pairing(monkeypatch, capsys):
     sent, refused = run(monkeypatch, "signing-chip", "--pair", pairing=0)
     assert not refused
     sent.pop(1)     # "do you have keys to type the PIN on?"
-    assert [s[1:4] for s in sent] == [b"\x54\x69\0", b"\x20\0\x88", b"\x54\x69\1", b"\x54\x69\0"]
+    assert [s[1:4] for s in sent] == [b"\x54\x69\0", b"\x20\0\x88", b"\x54\x69\1", b"\x54\x69\0", b"\x54\x69\2"]
 
 
 def test_a_refusal_is_explained():

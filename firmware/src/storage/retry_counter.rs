@@ -100,6 +100,8 @@ pub enum Credential {
     ScHsmSoPin = 0x02,
     /// SC-HSM PUK.
     ScHsmPuk = 0x03,
+    /// The W72's PIN (`sc_hsm::w72_pin`).
+    W72Pin = 0x04,
     /// PIV PIN.
     PivPin = 0x11,
     /// PIV PUK.
@@ -115,7 +117,7 @@ pub const MAX_CREDENTIALS: usize = 8;
 
 impl Credential {
     /// Every credential, in index order.
-    pub const ALL: [Credential; 7] = [
+    pub const ALL: [Credential; 8] = [
         Credential::ScHsmUserPin,
         Credential::ScHsmSoPin,
         Credential::ScHsmPuk,
@@ -123,6 +125,7 @@ impl Credential {
         Credential::PivPuk,
         Credential::OpenPgpPw1,
         Credential::OpenPgpPw3,
+        Credential::W72Pin,
     ];
 
     /// The credential with on-flash id `id`.

@@ -314,7 +314,7 @@ pub fn wipe() -> Result<(), ChipError> {
     with(|f| {
         // First, as this alone makes every copy of an outside store useless.
         f.chip.forget_store_keys()?;
-        for gate in [Gate::User, Gate::SecurityOfficer] {
+        for &gate in Gate::ALL {
             f.chip.erase(gate)?;
             match f.chip.open(gate, &[0; PIN_KEY_LEN]) {
                 Err(ChipError::Empty) => {}
@@ -370,7 +370,9 @@ const DKEK_REF: u8 = 0xFD;
 /// keys.  Files, certificates and other records are not: they have to be readable without a PIN.
 fn is_guarded(id: u32) -> bool {
     let (rest, r) = (id & 0x00FF_FF00, id as u8);
-    if id & !0xFF == crate::domain::records::threshold_share(0).0 {
+    if id & !0xFF == crate::domain::records::threshold_share(0).0
+        || id == crate::protocol::sc_hsm::w72_pin::SECRET.0
+    {
         return true;
     }
     rest == 0 && (r < RESERVED_KEY_REF_MIN || r == DEVICE_KEY_REF || r == DKEK_REF)
@@ -380,7 +382,7 @@ const VERSION: u8 = 1;
 const NONCE_LEN: usize = 12;
 const TAG_LEN: usize = 16;
 /// What [`Guarded`] adds to a private key.
-const OVERHEAD: usize = 1 + NONCE_LEN + TAG_LEN;
+pub(crate) const OVERHEAD: usize = 1 + NONCE_LEN + TAG_LEN;
 /// RSA-4096 private keys take up to 2,350 bytes.
 const _: () = assert!(MAX_PRIVATE_KEY_SIZE < 2350 || 2350 + OVERHEAD <= MAX_OBJECT_DATA_SIZE);
 
@@ -396,7 +398,13 @@ fn header(o: &KeyObject) -> [u8; 7] {
     [i[0], i[1], i[2], i[3], t, a, o.key_flags]
 }
 
-fn lock(secret: &Secret, o: &mut KeyObject) -> Result<(), CryptoError> {
+/// W72 keys are under the W72 PIN's secret, not the box's: their own code
+/// does it (`commands/chip_key.rs`).
+fn is_chip_key(o: &KeyObject) -> bool {
+    o.key_type == crate::security::key_management::KeyType::MlDsaChip
+}
+
+pub(crate) fn lock(secret: &Secret, o: &mut KeyObject) -> Result<(), CryptoError> {
     let mut nonce = [0u8; NONCE_LEN];
     FwRng.fill_bytes(&mut nonce);
     let aad = header(o);
@@ -411,7 +419,7 @@ fn lock(secret: &Secret, o: &mut KeyObject) -> Result<(), CryptoError> {
         .map_err(|_| CryptoError::EncryptFailure)
 }
 
-fn unlock(secret: &Secret, o: &mut KeyObject) -> Result<(), CryptoError> {
+pub(crate) fn unlock(secret: &Secret, o: &mut KeyObject) -> Result<(), CryptoError> {
     let bad = || CryptoError::DecryptFailure;
     let n = o.private_key.len().checked_sub(OVERHEAD).ok_or_else(bad)?;
     let aad = header(o);
@@ -455,7 +463,7 @@ impl<'a> Guarded<'a> {
 impl KeyStore for Guarded<'_> {
     #[inline(never)]
     fn save_key(&mut self, obj: &KeyObject) -> Result<(), HsmError> {
-        if !is_guarded(obj.key_id) {
+        if !is_guarded(obj.key_id) || is_chip_key(obj) {
             return self.store.save_key(obj);
         }
         let secret = self.secret.as_ref().ok_or(HsmError::NotSupported)?;
@@ -469,7 +477,7 @@ impl KeyStore for Guarded<'_> {
         let Some(mut o) = self.store.fetch_key(id)? else {
             return Ok(None);
         };
-        if is_guarded(id.0) {
+        if is_guarded(id.0) && !is_chip_key(&o) {
             match &self.secret {
                 Some(s) => unlock(s, &mut o).map_err(HsmError::Crypto)?,
                 None => o.private_key.zeroize(),

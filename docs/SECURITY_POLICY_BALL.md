@@ -28,7 +28,7 @@ Target: FIPS 140-3 Level 1. This page describes the **approved release** only. T
 | W25Q512JVEIQ, 64 MB | U7 | Firmware and key store. Not trusted |
 | M95P32, 4 MB, two | U3, U4 | A copy of both. Not trusted |
 | APS256XXN-OB9-BG, 32 MB | U13 | Working memory for the program code. No keys |
-| MCXW727 | U10 | Fitted, but the firmware doesn't talk to it. No keys |
+| MCXW727 | U10 | Fitted, but this build (`approved-release`) has no code for it and lets go of its wires. No keys |
 | CH340C | U8 | Serial port. Sees text only |
 | TCA9555 | U12 | Lights, and the DIP switches |
 
@@ -64,7 +64,7 @@ None has a NIST algorithm certificate yet.
 | `SERIAL USB`, USB-C | Two-letter commands, text blocks | Text. No power to the board |
 | Keys and `OK` | PINs, paper share digits | |
 | `APPROVE` | Consent to one action | |
-| DIP switches | Keys on, wipe (5), W72 power (6), backup lock (8) | |
+| DIP switches | Keys on, wipe (5), W72 power (6), backup lock (8). 7 does nothing in this build | |
 | Screen and lights | | What is being approved, status, errors |
 | `RESET`, `BOOT` | Restart. ST's own loader on an open chip | |
 | Debug rows for both processors | Shut on a closed chip. Absent on a production board | |

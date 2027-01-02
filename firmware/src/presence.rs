@@ -221,9 +221,9 @@ mod hw {
 }
 
 #[cfg(all(feature = "approve-button", test))]
-fn pressed(_: Option<&crate::port::screen::Lines>) -> bool {
+fn pressed(text: Option<&crate::port::screen::Lines>) -> bool {
     mock::PRESSES.with(|p| p.set(p.get() + 1));
-    mock::note(crate::port::panel::asking());
+    mock::note(text.cloned().or_else(crate::port::panel::asking));
     mock::ANSWER.with(|a| a.get())
 }
 

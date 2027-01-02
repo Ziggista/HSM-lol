@@ -94,7 +94,7 @@ pub fn handle(
     cmd: &ApduCommand<'_>,
 ) -> ApduResponse {
     // Security requirement: reject if no PIN session is active.
-    if !state.pin_verified && !state.so_pin_verified {
+    if !state.logged_in() {
         return ApduResponse::err(SW_SECURITY_STATUS);
     }
 

@@ -5,11 +5,11 @@
 //! | Lights beside both APPROVE buttons, on when high | PA12 |
 //! | APPROVE, to ground | PB1 (read in `board`) |
 //! | Keys | rows PA1, PA2, PA3, PB0; columns PC0, PC1, PA0 |
-//! | Switch 6, W72 power; 8, backup lock | PB8, PB9, low when on |
+//! | Switch 6, W72 power; 7, PIN for the W72; 8, backup lock | PB8, PB4, PB9, low when on |
 //! | Screen, debug light chip TCA9555 | I2C1: PB6 clock, PB7 data |
 //!
 //! DIP switch 5 (ZEROISE ARM) is a key place that no key can reach: column
-//! 3 to row 4, through a diode of its own.  Switch 7 (PB4) is a spare.
+//! 3 to row 4, through a diode of its own.
 
 use embassy_stm32::gpio::{AnyPin, Flex, Input, Level, Output, Pull, Speed};
 use embassy_stm32::i2c::{self, I2c};
@@ -28,14 +28,13 @@ pub struct Pins {
     pub rows: [Peri<'static, AnyPin>; 4],
     pub columns: [Peri<'static, AnyPin>; 3],
     pub w72_switch: Peri<'static, peripherals::PB8>,
+    pub pin_switch: Peri<'static, peripherals::PB4>,
     pub lock_switch: Peri<'static, peripherals::PB9>,
     pub i2c: Peri<'static, peripherals::I2C1>,
     pub scl: Peri<'static, peripherals::PB6>,
     pub sda: Peri<'static, peripherals::PB7>,
 }
 
-/// Drives nothing on the W72's wires: its power may be off (switch 6), and
-/// a wire held high would feed it.
 struct Front {
     rows: [Flex<'static>; 4],
     columns: [Flex<'static>; 3],
@@ -44,8 +43,9 @@ struct Front {
     errors: u8,
     /// The lights beside both APPROVE buttons, on when high.
     approve: Output<'static>,
-    /// DIP switches 6 and 8, on when low.
+    /// DIP switches 6 to 8, on when low.
     w72: Input<'static>,
+    pin: Input<'static>,
     lock: Input<'static>,
     /// The light chip took these debug lights, at that time.
     light: Option<(u8, Instant)>,
@@ -108,6 +108,7 @@ impl Panel for Front {
         // Straight to the main chip, so they can always be read.
         Some(Switches {
             w72_on: self.w72.is_low(),
+            pin_to_w72: self.pin.is_low(),
             backup_lock: self.lock.is_low(),
         })
     }
@@ -184,8 +185,9 @@ pub fn init(p: Pins) {
         i2c: I2c::new_blocking(p.i2c, p.scl, p.sda, c),
         errors: 0,
         approve: Output::new(p.approve_lights, Level::Low, Speed::Low),
-        // Both have pull-ups on the board.
+        // 6 and 8 have pull-ups on the board, 7 has none.
         w72: Input::new(p.w72_switch, Pull::None),
+        pin: Input::new(p.pin_switch, Pull::Up),
         lock: Input::new(p.lock_switch, Pull::None),
         light: None,
         shown: None,

@@ -22,6 +22,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   2 to 5 boxes share an ML-DSA-87 key and, for example, any 3 of 5 sign
   certificates with `mofn-ca.py`. Those 3 can also replace a lost box. New method, not reviewed by others: throwaway
   keys only. Run in emulators, never on a real board.
+- **Issuing CA keys in the W72** of the family 6 ball board (module `w72`): the
+  main chip now talks to it, over an encrypted link. ML-DSA-87, never a root, no
+  backup. **DIP switch 7 says whose PIN the user PIN is**: the box's, or the
+  W72's own, which opens its keys and no others. Serial commands `WS` and `WP`,
+  `mldsa-ca.py signing-chip` and `keygen --in-chip`, and a wipe reaches it. Run
+  against its own code with a pretend enclave, never on a real W72.
 - **Modules.** `firmware/modules.toml` lists the optional parts;
   `tools/modules.py` builds and tests every combination for the two custom
   boards, and `picker/` is a web page to choose and download one

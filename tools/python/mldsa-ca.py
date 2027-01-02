@@ -3,7 +3,7 @@
 
   mldsa-ca.py keygen  --key 1 --pub ca.pub
   mldsa-ca.py root    --key 1 --cn "Lab Root" --days 3650 --out root.pem
-  mldsa-ca.py keygen  --key 3 --pub chip.pub --in-chip    (board version 4: made in the W72)
+  mldsa-ca.py keygen  --key 3 --pub chip.pub --in-chip    (ball version: made in the W72)
   mldsa-ca.py csr     --key 2 --cn "Lab Issuing CA" --out issuing.csr
   mldsa-ca.py intermediate --key 1 --ca root.pem --csr issuing.csr --out issuing.pem \\
               --crl-url http://pki.lab/root.crl --issuer-url http://pki.lab/root.cer
@@ -37,9 +37,12 @@
   mldsa-ca.py boards                                     (the boards plugged in, with serial numbers)
   mldsa-ca.py --serial E66141040396962A status           (or HSM_SERIAL=...: this board and no other)
 
-New keys are ML-DSA-87 unless --algorithm says otherwise; keys of the W72
-signing chip are ML-DSA-65, the only one it has.  Keys that exist go on
-working, whichever they are.
+New keys are ML-DSA-87 unless --algorithm says otherwise, and always in the W72
+signing chip.  Keys that exist go on working, whichever they are.
+
+Keys in the W72 are for issuing CAs: they have no backup, so `root` refuses
+them.  With DIP switch 7 on, the user PIN is the W72's own, which opens its keys
+and no others; `new-user-pin` then sets that one.
 
 An ML-KEM key opens what others encrypt for it: `decapsulate` gives the 32
 bytes that both sides then use as a key.  It can't sign, so it can't ask for a
@@ -114,7 +117,7 @@ ALGORITHMS = {a.name.lower(): a for a in (
     Algorithm("ML-DSA-65", 0xD5, 1952, 3309, 0x040312, True),
     Algorithm("ML-KEM-1024", 0xDB, 1568, 1568, 0x040403, False),
     Algorithm("ML-KEM-768", 0xDA, 1184, 1088, 0x040402, False))}
-DEFAULT, IN_CHIP = "ml-dsa-87", 0xD7
+DEFAULT, IN_CHIP = "ml-dsa-87", 0xDC
 # Largest message one command can carry; longer ones go as µ.
 MAX_MESSAGE = 4000
 
@@ -655,6 +658,11 @@ class Hsm:
             raise SystemExit("no signing chip (W72) that works and is paired; try `signing-chip`")
         if sw in PIN_PAD_SAYS:
             raise SystemExit(PIN_PAD_SAYS[sw])
+        if sw == 0x6982 and ins == 0x20:
+            raise SystemExit("there is no such PIN yet: with switch 7 on it is the W72's, which `new-user-pin` sets")
+        if sw == 0x6982:
+            raise SystemExit("that needs another login.  On a board with a W72, switch 7 says whose PIN it is: "
+                             "its keys need it on, all others off")
         if sw == 0x6400:
             raise SystemExit("the secure chip did not answer; no PIN attempt was used up by this")
         if sw != 0x9000:
@@ -732,6 +740,12 @@ class Hsm:
 
     def public_key(self, key):
         return self.command(0x80, 0x54, 0x60, key)
+
+    def w72_pin(self):
+        """(switch 7 on, a PIN is set, tries left, verified) and the keys in
+        the W72; None for firmware without it."""
+        out, sw = self._transmit(bytes([0x80, 0x54, 0x69, 2, 0, 0, 0]))
+        return (tuple(out[:4]), list(out[4:])) if sw == 0x9000 and len(out) >= 4 else None
 
     def sign(self, key, pk, message):
         kind = algorithm(pk)
@@ -1026,8 +1040,8 @@ def main():
         ("--allow-hash", {"action": "store_true",
                           "help": "let the key sign a hash too, which the device can't check"}),
         ("--in-chip", {"action": "store_true",
-                       "help": "make the key in the W72 signing chip (board version 4): "
-                               "it can't be backed up"}))
+                       "help": "make the key in the W72 signing chip (ball version), for an "
+                               "issuing CA: it can't be backed up"}))
     many = lambda flag, **kw: (flag, {"action": "append", "default": [], **kw})
     where = (many("--crl-url", metavar="URL", help="where the CA signing this publishes its CRL"),
              many("--issuer-url", metavar="URL", help="where that CA's own certificate is (DER)"),
@@ -1155,12 +1169,12 @@ def main():
     if a.cmd == "issue" and (bool(a.csr) == bool(a.public_key) or bool(a.public_key) != bool(a.cn)):
         raise SystemExit("give --csr FILE, or for an ML-KEM key --public-key FILE and --cn NAME")
     if a.cmd == "keygen":
-        kind = ALGORITHMS[a.algorithm or ("ml-dsa-65" if a.in_chip else DEFAULT)]
+        kind = ALGORITHMS[a.algorithm or DEFAULT]
         if a.allow_hash and not kind.signs:
             raise SystemExit("--allow-hash is for keys that sign")
     if a.cmd == "keygen" and a.in_chip:
-        if kind.name != "ML-DSA-65":
-            raise SystemExit("the signing chip makes ML-DSA-65 keys only")
+        if kind.name != "ML-DSA-87":
+            raise SystemExit("the signing chip makes ML-DSA-87 keys only")
         if a.allow_hash:
             raise SystemExit("keys in the signing chip never sign a hash: leave out --allow-hash")
         print("This key exists only in this board's signing chip.  There is no backup: if the board\n"
@@ -1182,6 +1196,11 @@ def main():
             hsm.command(0x80, 0x54, 0x69, 1)
         text, ready = signing_chip(hsm.command(0x80, 0x54, 0x69, 0))
         print(text)
+        if pin := hsm.w72_pin():
+            (chosen, is_set, tries, _), keys = pin
+            print(f"  its PIN: {f'set, {tries} tries left' if is_set else 'not set (new-user-pin, with switch 7 on)'}\n"
+                  f"  switch 7: the user PIN is {'its own' if chosen else 'the main chip' + chr(39) + 's'}\n"
+                  f"  keys: {', '.join(map(str, keys)) or 'none'}")
         if not ready:
             raise SystemExit(1)
         return
@@ -1256,6 +1275,8 @@ def main():
     elif a.cmd == "decapsulate":
         write(a.out, hsm.decapsulate(a.key, read(a.ciphertext)), secret=True)
     elif a.cmd == "root":
+        if a.key in (hsm.w72_pin() or ((), []))[1]:
+            raise SystemExit(f"key {a.key} is in the W72 and has no backup: a root belongs in the main chip")
         write(a.out, root(hsm, a.key, a.cn, a.days, a.path_len).public_bytes(pem))
     elif a.cmd == "csr":
         write(a.out, request(hsm, a.key, a.cn).public_bytes(pem))

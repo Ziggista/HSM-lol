@@ -55,7 +55,7 @@ In this order. Stop at the first failure, and don't close a chip before step 9.
 | P2 | `BOOT` is tied so that the chip always starts its own flash. `BOOT`, `RESET` and lights 0 to 7 aren't fitted | The same |
 | P3 | Switches for the keys become fixed links. **Wipe (5) and backup lock (8) stay** reachable, or get parts of their own | The same |
 | P4 | No test points on the wires of the SE052F, the memories or the processor's reset | The same |
-| P5 | The W72 isn't fitted unless the firmware uses it, tests it and can wipe it | Parts list |
+| P5 | The W72 isn't fitted unless the firmware uses it, tests it and can wipe it. `approved-release` doesn't use it; the other builds do | Parts list |
 | P6 | Any other change from the dev board needs its tests of section 2 again | Change record |
 
 Without debug rows, the first firmware goes in over `SERIAL USB`, through ST's loader in the open chip. **So P2 needs one hidden way to start ST's loader once in the factory:** a bare pad under the case is enough. After closing, it leads nowhere.

@@ -2,7 +2,7 @@
 
 use super::der::{self, Writer};
 use super::records::{self, Issued, KeyCode, NO_END, URL};
-use super::status::kind_name;
+use super::status::{in_w72, kind_name};
 use super::term::{say, send, Hex, Out};
 use super::time::{DAY, LIMIT};
 use super::x509::{
@@ -10,6 +10,7 @@ use super::x509::{
     Safe, SIGNS_CERTIFICATES, SIGNS_LISTS,
 };
 use super::{line16, question, Buf, Cli, Env, No, Port, Yes};
+use crate::protocol::sc_hsm::KeyMeta;
 use crate::security::pq;
 use core::fmt::Write;
 use heapless::Vec;
@@ -156,6 +157,14 @@ fn code16(code: &KeyCode) -> crate::port::screen::Line {
     line16(format_args!("{}", Hex(code, 0)))
 }
 
+/// What a post-quantum key does, in whichever chip it is.
+fn kind(m: &KeyMeta) -> Option<pq::Kind> {
+    if in_w72(m.algo) {
+        return Some(pq::Kind::Sign(mldsa::Set::MlDsa87));
+    }
+    pq::Kind::from_algo(m.algo).filter(|_| KeyType::is_post_quantum(m.key_type))
+}
+
 /// A CA on this box: its key, and the certificate in [`Cli::issuer`].
 #[derive(Clone, Copy)]
 struct Ca {
@@ -169,16 +178,13 @@ impl Cli {
     fn signing_key(&mut self, env: &mut Env<'_>, question: &str) -> Yes<(u8, mldsa::Set)> {
         let usual = self
             .keys(env)
-            .find(|m| {
-                matches!(pq::Kind::from_algo(m.algo), Some(pq::Kind::Sign(_)))
-                    && KeyType::is_post_quantum(m.key_type)
-            })
+            .find(|m| matches!(kind(m), Some(pq::Kind::Sign(_))) && in_w72(m.algo) == env.w72())
             .map(|m| m.key_id & 0xFF);
         let n = self.input.number(env, question, usual, 1..=251)? as u8;
         self.note.0 = n;
         let m = self.key(env, n)?;
-        match pq::Kind::from_algo(m.algo).filter(|_| KeyType::is_post_quantum(m.key_type)) {
-            Some(pq::Kind::Sign(set)) => Ok((n, set)),
+        match kind(&m) {
+            Some(pq::Kind::Sign(set)) => self.right_chip(env, &m).map(|()| (n, set)),
             _ => {
                 say!(env, "Key {n} is {}.", kind_name(m.key_type, m.algo));
                 Err(No::Say("only ML-DSA keys sign certificates here"))
@@ -312,6 +318,11 @@ impl Cli {
     pub(super) fn root(&mut self, env: &mut Env<'_>) -> Yes {
         let now = env.now()?;
         let (key, set) = self.signing_key(env, "Key")?;
+        if env.w72() {
+            return Err(No::Say(
+                "never a root in the W72, as it has no backup: MR makes a request",
+            ));
+        }
         self.may_replace(env, key)?;
         let name = self.name(env)?;
         let to = self.end(env, 3650, now)?;
@@ -614,12 +625,15 @@ impl Cli {
         self.label = None;
         let mut owner = None;
         for m in self.keys(env) {
-            let same = match (pq::Kind::from_algo(m.algo), c.key.kind) {
+            if in_w72(m.algo) != env.w72() {
+                continue;
+            }
+            let same = match (kind(&m), c.key.kind) {
                 (Some(pq::Kind::Sign(a)), Kind::MlDsa(b)) => a == b,
                 (Some(pq::Kind::Kem(a)), Kind::MlKem(b)) => a == b,
                 _ => false,
             };
-            if same && KeyType::is_post_quantum(m.key_type) {
+            if same {
                 self.link.public(env, m.key_id as u8, &mut self.out)?;
                 if self.out[..] == *c.key.bits {
                     owner = Some(m.key_id as u8);
@@ -627,7 +641,9 @@ impl Cli {
                 }
             }
         }
-        let key = owner.ok_or(No::Say("it isn't for a post-quantum key on this box"))?;
+        let key = owner.ok_or(No::Say(
+            "it isn't for a post-quantum key of this login (switch 7: whose PIN)",
+        ))?;
         self.note.0 = key;
         if c.issuer == c.subject && !c.self_signed() {
             return Err(No::Say("its signature is wrong"));

@@ -163,6 +163,8 @@ impl Panel for Front {
         (s & switch::NO_EXPANDER == 0).then_some(Switches {
             backup_lock: s & switch::LOCK != 0,
             w72_on: s & switch::W72 != 0,
+            // No W72 is emulated here (tests/whole.py has one).
+            pin_to_w72: false,
         })
     }
     fn approve_light(&mut self, on: bool) -> bool {
@@ -558,6 +560,8 @@ fn main() -> ! {
         boot_keys: &KEYS,
         secure_chip: ChipWires(S.init(Secure)),
         hardware_key: Some(key),
+        #[cfg(feature = "w72")]
+        w72: None,
     });
     hold().by_watchdog = 0;
     drain();

@@ -36,6 +36,8 @@ pub enum AppletId {
     /// The serial command line's records: certificates, the register of
     /// issued ones, the log.  Never a key.
     Console = 0x11,
+    /// What belongs to keys in the board's W72, and to that chip's PIN.
+    SigningChip = 0x12,
 }
 
 impl Zeroize for AppletId {
