@@ -1,8 +1,40 @@
-# Ordering family 6 from JLCPCB
+# Ordering family 6
 
-For 5 boxes with the 100-leg board. JLCPCB buys the parts, makes the boards and fits everything it can, pin rows included. Prices and stock were read on 2 January 2027. Nothing has been ordered.
+For 5 boxes with the 100-leg board. Nothing has been ordered.
 
-## 1. Buy the scarce parts
+| | [PCBWay](#pcbway-one-order) | [JLCPCB](#jlcpcb-parts-first-then-boards) |
+| --- | --- | --- |
+| Least for you to do | **Yes.** Upload once, answer its questions, pay its quote | You buy 7 kinds of part first, wait, then order the boards |
+| Buys all the parts | Yes, after you approve them | Yes, in two places on its site |
+| Key board header on the back | Yes | Yes |
+| Can also fit the screen and join the boards | It offers box building. Ask for a price | No |
+| Estimate for 5, before the key board and pin rows were added | A$974 | A$803 |
+
+## PCBWay: one order
+
+1. Open [PCBWay's assembly page](https://www.pcbway.com/quotesmt.aspx) and choose **Turnkey**, where PCBWay supplies the parts.
+2. Order 5 of each board with these files:
+
+| | Main board | Key board |
+| --- | --- | --- |
+| Board files | [HSM6-gerbers.zip](fab/HSM6-gerbers.zip) | [HSM5c-keys-gerbers.zip](../hsm-board-v5c/fab/HSM5c-keys-gerbers.zip) |
+| Parts list | [bom-pcbway.csv](fab/bom-pcbway.csv) | [keys-bom-pcbway.csv](../hsm-board-v5c/fab/keys-bom-pcbway.csv) |
+| Placement | [cpl-pcbway.csv](fab/cpl-pcbway.csv) | [keys-cpl-pcbway.csv](../hsm-board-v5c/fab/keys-cpl-pcbway.csv) |
+| Layers, finish | 4, gold (ENIG) | 2, the cheapest |
+| Assembly sides | Top | Both |
+
+3. Paste this in the notes: *Please supply and fit all parts, including through-hole. Ask before replacing any part, except the plain pin headers and sockets. Please also quote for supplying a 1.3 inch SH1106 I2C 128x64 screen with 4 pins, in the order GND, VCC, SCL, SDA (not VCC first), fitting it in J3, joining each main board to a key board with M2.5 spacers, and supplying keycaps.*
+4. Check its quote, then pay.
+
+- PCBWay buys from sellers such as Digi-Key and Mouser, and says sourcing usually takes 5 to 10 working days. Fitting starts after that.
+- Don't use its firmware loading. This board's firmware isn't finished, and keys must never be sent.
+- Its files use KiCad's own angles. Don't swap them with JLCPCB's.
+
+## JLCPCB: parts first, then boards
+
+Prices and stock were read on 2 January 2027. JLCPCB buys the parts, makes the boards and fits everything it can, pin rows included.
+
+### 1. Buy the scarce parts
 
 Do this first. JLCPCB keeps them for your boards. The W72 takes 8 to 18 working days. Pre-orders showed about 15 days.
 
@@ -19,7 +51,7 @@ Do this first. JLCPCB keeps them for your boards. The W72 takes 8 to 18 working 
 
 Global sourcing can add US$20 for each kind of switch or connector, and may charge for baking chips that take up damp.
 
-## 2. Order the boards
+### 2. Order the boards
 
 Once the parts show in your JLCPCB parts list, order both boards in one cart:
 
@@ -37,9 +69,9 @@ Once the parts show in your JLCPCB parts list, order both boards in one cart:
 - Look at the placement preview before paying. Check the [angles on the main board](README.md#angles-to-check), the coin holder `BT1`, the switches, and the light `D1`. None of these has been seen in the preview.
 - **Cheaper key board:** untick `J1`. All parts are then on one side, which saves about US$74 in JLCPCB's published fees. You solder one 12-pin row to the back of each key board.
 
-## 3. What's left for you
+## What's left for you with either factory
 
-- Plug in a 1.3 inch I2C screen with 4 pins. JLCPCB can't fit it.
+- Plug in a 1.3 inch SH1106 I2C screen with 4 pins, in the order `GND VCC SCL SDA`. Many are sold with `VCC` first, and those would be powered backwards. JLCPCB can't fit it.
 - Clip in a CR2032 cell.
 - Plug the two boards together, with two M2.5 spacers.
 - Push on keycaps, and print a case if you want one.
