@@ -40,6 +40,7 @@ img{display:block;max-width:100%;height:auto;border-radius:12px}
 .story li>div{display:grid;gap:10px}.story h3{font-size:26px}.ver{font-weight:600;color:var(--soft)}
 .story img{width:100%;aspect-ratio:4/3;object-fit:contain;background:#2c4a3b}.story #v5a img,.story #v5b img,.story #v5c img,.story #v6 img{object-fit:cover}
 .why{background:var(--panel);border-radius:10px;padding:14px 16px}.why>b:first-child{display:block}
+.map{margin:28px 0 0}.map a{display:block}.map figcaption{margin-top:12px;color:var(--soft);max-width:62ch}
 .more a{display:inline-flex;align-items:center;min-height:44px}
 .scroll{overflow-x:auto;margin-top:24px}table{border-collapse:collapse;width:100%;min-width:620px}th,td{text-align:left;padding:12px 16px 12px 0;border-bottom:1px solid var(--line)}tbody th{font-weight:600}th:first-child,td:first-child{padding-left:12px}
 .cur{background:#f5d523;color:#1c2219}.small{font-size:16px;margin-top:14px}
@@ -55,13 +56,14 @@ img{display:block;max-width:100%;height:auto;border-radius:12px}
 <p>It began as a tiny USB board. Six versions later it is a small box with its own screen and keys.</p>
 <p>Each version fixed something the last one got wrong. This page shows what is inside now, and how we got here.</p>
 <nav class="go" aria-label="On this page"><a href="#now">The design now</a><a href="#story">How we got here</a></nav></div>
-<img src="img/now.webp" width="1400" height="970" alt="Computer drawing of the current board: a green circuit board with a coin cell, a small screen and two USB sockets">
+<img src="img/now.webp" width="1400" height="969" alt="Computer drawing of the current board: a green circuit board with a coin cell, a small screen, two USB sockets and a white socket for the key cable">
 </div></div></header>
 <div class="note"><p class="wide" style="max-width:1240px">No version has been ordered or built. Every picture here is a computer drawing, and the firmware has run only on pretend boards.</p></div>
 <main>
 <div class="band wide" id="now"><h2>The design now</h2><p class="lead">This is version 6 with solder balls. What each part does, and why it is there:</p>
 <dl class="parts"><div><dt>Main chip</dt><dd>Does the work: checks who you are, makes keys and signs.</dd><dd>In its family, only this chip has the wider, 16-wire road to a big outside memory. Its maker, ST, also sells a test board very close to ours.</dd></div><div><dt>Working memory, 32 MB</dt><dd>Holds the program while the box runs.</dd><dd>The program is too big for the chip. Each piece is copied in and checked before it runs, so a changed piece is refused. Your keys never go out there unlocked.</dd></div><div><dt>Storage, 64 MB</dt><dd>Keeps your locked keys and the program when the power is off.</dd><dd>Room to grow. Nobody can read the keys from it without the box.</dd></div><div><dt>Two backup chips</dt><dd>Each holds another full copy of the keys and the program.</dd><dd>Any two of the three copies can die and the box should still start with its keys. A switch locks the backups against changes.</dd></div><div><dt>Security chip</dt><dd>Counts wrong PINs, and holds the secret that locks the storage.</dd><dd>It is the one part with a full NIST security certificate. If someone puts an old copy of the storage back, it notices.</dd></div><div><dt>Second signing chip</dt><dd>Nothing yet. It is wired up, and the program doesn’t use it.</dd><dd>It can make post-quantum signatures by itself, so the key would never pass through the main chip.</dd></div><div><dt>Screen, keys and APPROVE</dt><dd>You type the PIN here, and press before each signature.</dd><dd>A virus on your computer can’t see the PIN or press the button.</dd></div></dl>
-<p class="lead"><a href="https://github.com/Ziggista/HSM-lol/blob/main/hsm-board-v6/ball/how-it-runs.md">See how it runs, with a map of every path</a></p></div>
+<figure class="map"><a href="img/paths.webp"><img src="img/paths.webp" width="1900" height="1957" alt="Map of the board from above. Every wire is coloured by what it carries, with 14 numbered groups: memory, storage, backups, security chip, USB, keys, power and more" loading="lazy"></a><figcaption>Every wire on the board, coloured by what it carries. The white and red wires at the bottom go to the socket for the key cable. Open the picture to zoom in.</figcaption></figure>
+<p class="lead"><a href="https://github.com/Ziggista/HSM-lol/blob/main/hsm-board-v6/ball/how-it-runs.md">See how the board runs</a></p></div>
 <div class="dark"><div class="band wide"><h2>Four ideas that stuck</h2><ul class="rules">
 <li><h3>A key you can’t back up is a key you will lose</h3><p>This is why version 4’s signing chip isn’t in charge. Back up your main keys, and any two of three shares bring them back.</p></li>
 <li><h3>Nothing signs without a press</h3><p>The button arrived in version 2 and never left. The PIN moved off the computer in version 5a.</p></li>
