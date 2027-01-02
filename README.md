@@ -23,7 +23,7 @@ A home-built hardware security module on the RP2350/RP2354A, with ML-DSA-65 cert
 | [hsm-board-v7/](hsm-board-v7/) | Version 7, research only: chips that would keep all memory inside, with stock and prices. **No chip chosen** |
 | [hsm-board/](hsm-board/), [hsm-board-v2/](hsm-board-v2/) | Versions 1 and 2, superseded and kept for reference |
 | [hsm-case/](hsm-case/) | 3D-printed case for version 3. Version 4's is in its own folder |
-| [hsm-tools/](hsm-tools/) | Scripts that made board version 3 |
+| [hsm-tools/](hsm-tools/) | Scripts that made board version 3, and [check_boards.py](hsm-tools/check_boards.py), which checks every board |
 | [mldsa-firmware/](mldsa-firmware/) | Firmware images, patch, certificate tool and emulator changes |
 | [firmware-picker/](firmware-picker/) | Web page to choose and download ready-built firmware for board versions 3 and 5, [published here](https://ziggista.github.io/HSM-lol/firmware-picker/) |
 | [containers/](containers/) | Two emulated HSMs in Docker, one as a CA and one for other software through PKCS#11. No hardware needed |
