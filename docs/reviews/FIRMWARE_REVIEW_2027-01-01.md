@@ -1,8 +1,8 @@
 # Firmware review, 2027-01-01
 
-Reviewed commit: `fc2ef62` on `firmware`. All line numbers refer to it. Nothing has run on a real chip, and every finding below comes from reading the code, not from hardware.
+Reviewed commit: `a7bac82` on `firmware`. All line numbers refer to it. Nothing has run on a real chip, and every finding below comes from reading the code, not from hardware.
 
-The branch moved to `09109d6` (pull requests 53, 55 and 56) during the review. That tip was **not built or tested**. What was compared against it is noted at the end.
+The branch moved to `be79d53` (pull requests 53, 55 and 56) during the review. That tip was **not built or tested**. What was compared against it is noted at the end.
 
 No firmware code was changed.
 
@@ -35,7 +35,7 @@ Not run: `pkcs11/tests/run.sh`, `test_sign_release.py`, `test_verify.py`, `tests
 - With features `rsa,applet-piv`: 6 failed.
 - With features `rsa,applet-piv,serial-cli`: 6 passed.
 
-Fix: `test_cli.py` should skip when the build has no serial command line, or `modules.py` should add `serial-cli` to the emulator. `stm32u5/app` has no `serial-cli` feature, so this affects the tests, not a released STM32U5 image. `tools/modules.py` is unchanged on `09109d6`.
+Fix: `test_cli.py` should skip when the build has no serial command line, or `modules.py` should add `serial-cli` to the emulator. `stm32u5/app` has no `serial-cli` feature, so this affects the tests, not a released STM32U5 image. `tools/modules.py` is unchanged on `be79d53`.
 
 ### Cause 2, load; mechanism not traced
 
@@ -141,7 +141,7 @@ Rust and Python lines, including comments and blanks, split by file name, so in-
 
 Outside tests and vendored code this is about 110,000 lines.
 
-## Compared with `09109d6`
+## Compared with `be79d53`
 
 - `tools/modules.py`, `stm32h7/hw/src/locks.rs` and `mpu.rs` are unchanged, and the guide still doesn't mention `OEM_PROVD` or `DBG_AUTH`.
 - S1 (`make_ours`) and S2 (the wipe job's condition) read the same. S3 was not re-read, and `vouched.rs` has changed.

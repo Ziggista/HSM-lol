@@ -14,7 +14,7 @@ cd "$(dirname "$0")"
 here=$PWD
 repo=$(git rev-parse --show-toplevel)
 remote=${REMOTE:-origin}
-commit=5bbe8b69025e00d19d449e0696c56350eab5c6a7 # claude/project-thread-up144y
+commit=4089940ca7e567144672586fb6edc2d246303d5e # claude/project-thread-up144y
 work=${WORK:-/tmp/hsm-threshold} # outside the repository, whose cargo settings would apply
 target=thumbv8m.main-none-eabihf
 git -C "$repo" cat-file -e "$commit" 2>/dev/null || git -C "$repo" fetch -q "$remote" claude/project-thread-up144y
