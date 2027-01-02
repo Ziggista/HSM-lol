@@ -242,6 +242,10 @@ fn key_type_of(algo: u8) -> Option<CoreKeyType> {
         #[cfg(feature = "rsa")]
         0x07 => Some(CoreKeyType::RsaPrivate4096), // RSA-4096
         #[cfg(feature = "mldsa")]
+        // ML-DSA-87 in the W72
+        #[cfg(feature = "w72")]
+        super::chip_key::ALGO => Some(CoreKeyType::MlDsa87),
+        #[cfg(feature = "mldsa")]
         _ => crate::security::pq::Kind::from_algo(algo).map(|k| k.core_type()),
         #[cfg(not(feature = "mldsa"))]
         _ => None,
@@ -569,7 +573,7 @@ pub fn handle(
 ) -> ApduResponse {
     crate::cdc_log!("SC-HSM GENERATE KEY PAIR start");
     // Require PIN authentication
-    if !state.pin_verified {
+    if !state.pin_verified && !state.w72.is_open() {
         return ApduResponse::err(SW_SECURITY_STATUS);
     }
 
@@ -652,11 +656,27 @@ pub fn handle(
     // counter, 91 algorithm list, 92 key domain.  Parsed strictly (a
     // malformed request is refused, never stored without its policy) and
     // before the key is generated.
+    // Each chip's keys are made with its own PIN.
+    #[cfg(feature = "w72")]
+    let allowed = match algo {
+        super::chip_key::ALGO => state.w72.is_open(),
+        _ => state.pin_verified,
+    };
+    #[cfg(not(feature = "w72"))]
+    let allowed = state.pin_verified;
+    if !allowed {
+        return ApduResponse::err(SW_SECURITY_STATUS);
+    }
+
     let policy = match crate::security::key_policy::KeyPolicy::from_creation_tlvs(cmd.data) {
         Ok(p) => p,
         Err(sw) => return ApduResponse::err(sw),
     };
 
+    #[cfg(feature = "w72")]
+    if algo == super::chip_key::ALGO {
+        return super::chip_key::generate(state, store, key_id_proto, key_flags, policy);
+    }
     #[cfg(feature = "mldsa")]
     if let Some(kind) = crate::security::pq::Kind::from_algo(algo) {
         return super::pqc::generate(state, store, kind, key_id_proto, key_flags, policy);

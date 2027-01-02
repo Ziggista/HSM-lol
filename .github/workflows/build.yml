@@ -223,8 +223,11 @@ jobs:
         # docs/STM32H7.md, docs/STORAGE_HEALTH.md
         run: |
           cargo test -p pico2hsm-firmware --lib --no-default-features \
-            --features stm32h7s3,serial-cli,rsa \
+            --features stm32h7s3,serial-cli,rsa,w72 \
             --target x86_64-unknown-linux-gnu
+      - name: The W72's own code, with a pretend enclave (host)
+        # w72/README.md; NXP's part is not in this repository
+        run: cargo test -p w72-host --target x86_64-unknown-linux-gnu
       - name: Build
         working-directory: stm32h7
         # One at a time: the loaders must not get the firmware's features.

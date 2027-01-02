@@ -30,7 +30,7 @@ pub fn handle(
     store: &mut dyn crate::storage::KeyStore,
     cmd: &ApduCommand<'_>,
 ) -> ApduResponse {
-    if !state.pin_verified && !state.so_pin_verified {
+    if !state.logged_in() {
         return ApduResponse::err(SW_SECURITY_STATUS);
     }
 
@@ -69,6 +69,12 @@ pub fn handle(
                 .is_err()
             {
                 return ApduResponse::err(pico2hsm_core::apdu::SW_MEMORY_FAILURE);
+            }
+            #[cfg(feature = "w72")]
+            if super::chip_key::is_chip_key(state, lo) {
+                // The key is gone already; what is left is erased with the
+                // next chip key if it can't be now.
+                let _ = super::chip_key::erase_parts(store, lo);
             }
             state.key_index.retain(|m| m.key_id != full_key_id);
         }

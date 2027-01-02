@@ -134,6 +134,33 @@ If the SE052F doesn't answer, or has never held this box's key, the screen says 
 
 **The switch alone protects nothing.** It only holds a setting that the firmware has to make, so a new chip isn't protected by it.
 
+## The W72 and switch 7
+
+The NXP W72 is a second chip that makes and uses ML-DSA-87 keys of its own, for issuing CAs. What it is, how the two chips talk and how to load it: [w72/README.md](../w72/README.md). **No real W72 has run any of this.**
+
+| Switch | Off | On |
+| --- | --- | --- |
+| 6 | The W72 has no power, and the main chip lets go of all its wires | It has power |
+| 7 ("7 SPARE" on the first boards) | The user PIN is the box's. It opens the keys in the main chip | The user PIN is the W72's own. It opens the W72's keys and no others |
+
+- **Switch 7 only chooses whose PIN the box asks for. It protects nothing by itself.** Each PIN opens a secret of its own in the SE052F, which counts the wrong ones, and what is stored of a W72 key is encrypted under the W72's secret.
+- Moving it ends the user's login. Moving it while a PIN is typed cancels that, and costs no try. The screen says `PIN is for W72` while it is on.
+- PC programs need to know nothing about it: for them there is one user PIN.
+- The officer sets the W72's PIN, also when it was forgotten: switch 7 on, then `NP` or `mldsa-ca.py new-user-pin`.
+- A box without an SE052F that works has no W72 PIN, and so no keys there.
+
+| To do | On the serial port | From a PC |
+| --- | --- | --- |
+| See how it is | `WS` | `mldsa-ca.py signing-chip` |
+| Tie a new W72 to the box, once | `WP`, as officer | `mldsa-ca.py signing-chip --pair` |
+| Make a key, switch 7 on | `GK 2` | `mldsa-ca.py keygen --key 2 --in-chip --pub issuing.pub` |
+| Ask for its certificate, switch 7 on | `MR 2 "CN=Lab Issuing"` | `mldsa-ca.py csr` |
+| Sign that with the root, switch 7 off | `SR 1` | `mldsa-ca.py intermediate` |
+
+A wipe makes the W72 forget the box, after all else is gone. The last screen says `W72 NOT wiped` if it has no power, and `W72 not reached` if it doesn't answer. Either way its keys are lost: what was stored of them is wiped, and the W72 itself keeps none.
+
+`approved-release` leaves all of this out, since NXP's ML-DSA in the W72 has no certificate that we know of.
+
 ## Setting up a new board
 
 You need both USB cables (`PC` gives power, `SERIAL USB` carries the data), the board's RESET and BOOT buttons, and no probe.
@@ -183,7 +210,7 @@ Closing a chip has never been tried. The loader expects these option bytes:
 - **An SE052F can't move to another main chip.** It stays paired with the first.
 - **Each start writes once** to the three memories and the SE052F.
 - **Updates wait for all three memories.** With the backups locked, an update is refused.
-- **Nothing talks to the W72**, and a wipe doesn't reach it.
+- **Keys in the W72 have no backup**, and its PIN is only as far from the officer as the firmware keeps it: [the W72](#the-w72-and-switch-7).
 
 ## Differences from the specification
 
@@ -215,6 +242,7 @@ Closing a chip has never been tried. The loader expects these option bytes:
 | Keys, serial port, battery clock | Keys | No | Yes | No |
 | Closed chip: hidden loader, case switch | No | No | Yes, as the manual describes it | No |
 | A dead memory, SE052F or noise source | Yes | Yes | Yes | No |
+| The W72: its link, PIN, keys, wipe, and no feeding it through a wire | Yes, its own C code with a pretend enclave | No | Yes, the same | No |
 | Damaged loader, uncertified noise source, wrong hardware AES | Loader | No | Yes | No |
 | `approved-release` | Yes | No | Starts on a closed chip, and refuses a half-closed one | No |
 | Pieces and constants changed in the working memory; no code outside the code memory | The core's check | No | Yes, with the chip's memory protection | No |

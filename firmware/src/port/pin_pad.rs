@@ -18,6 +18,7 @@ use crate::protocol::sc_hsm::commands::{
     puk_auth::INS_PUK_AUTH, reset_retry::INS_RESET_RETRY as RESET, session_pin::INS_SESSION_PIN,
     verify::INS_VERIFY as VERIFY,
 };
+use crate::protocol::sc_hsm::w72_pin;
 use crate::storage::retry_counter::ValueId;
 use crate::storage::{KeyStore, StoreState};
 use core::fmt::Write;
@@ -131,6 +132,8 @@ const fn kind(name: &'static str, min: usize, max: usize, form: Form) -> Kind {
     }
 }
 const USER: Kind = kind("USER PIN", 6, 16, Form::Plain);
+/// With DIP switch 7 on: the user PIN is the W72's own.
+const W72: Kind = kind("W72 PIN", 6, 16, Form::Plain);
 const SO: Kind = kind("SO PIN", 16, 16, Form::Hex);
 const PIV: Kind = kind("PIV PIN", 6, 8, Form::PaddedDigits);
 const PIV_PUK: Kind = kind("PIV PUK", 6, 8, Form::Padded);
@@ -514,10 +517,12 @@ fn type_pins(
     out: &mut ResponseBytes,
 ) -> Result<&'static str, u16> {
     let [cla, ins, _, p2] = head;
+    let for_w72 = w72_pin::switch();
     let kind = match (applet, p2) {
         _ if cla != 0 && cla != 0x80 => return Err(SW_WRONG_DATA),
         (Applet::Hsm, 0) if ins == INITIALIZE => USER,
         _ if !extra.is_empty() => return Err(SW_WRONG_DATA),
+        (Applet::Hsm, 0x81) if for_w72 => W72,
         (Applet::Hsm, 0x81) => USER,
         (Applet::Hsm, 0x88) if ins != RESET => SO,
         (Applet::Piv, 0x80) => PIV,
@@ -542,6 +547,15 @@ fn type_pins(
         _ => true,
     };
     if !officer {
+        return Err(SW_SECURITY_STATUS);
+    }
+    if for_w72 && kind.name == W72.name && ins != RESET && !d.sc_hsm.state.w72.set {
+        desk.say(&lines([
+            "NO W72 PIN YET",
+            "The officer sets",
+            "it. Or turn",
+            "switch 7 off",
+        ]));
         return Err(SW_SECURITY_STATUS);
     }
     let mut start = |ins: u8, p1: u8| {
@@ -605,6 +619,12 @@ fn type_pins(
         _ => return Err(SW_INS_NOT_SUPPORTED),
     };
     apdu[4] = (apdu.len() - 5) as u8;
+    // Or this PIN would cost the other one a try.
+    if w72_pin::switch() != for_w72 {
+        apdu.zeroize();
+        desk.say(&lines(["SWITCH 7 MOVED", "No try used up", "", ""]));
+        return Err(SW_CANCELLED);
+    }
     Ok(done)
 }
 

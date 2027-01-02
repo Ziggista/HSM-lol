@@ -250,7 +250,7 @@ impl Slot {
         let mut seen = self.seen;
         let keys = self.device()?.run(|c| {
             let mut keys = Vec::new();
-            for number in c.keys()? {
+            for number in c.open_keys()? {
                 if let Some(k) = known.iter().find(|k| k.number == number) {
                     keys.push(k.clone());
                 } else if let Some((kind, public)) = c.public_key(number)? {
@@ -1273,8 +1273,8 @@ pub unsafe extern "C" fn C_GenerateKeyPair(
         };
         let signs = matches!(kind, Kind::Sign(_));
         let allow_hash = signs && option("PICO2HSM_ALLOW_HASH").is_some_and(|v| v != "0");
-        if w72 && (allow_hash || kind != Kind::Sign(MlDsa65)) {
-            return Err(CKR_TEMPLATE_INCONSISTENT); // the W72 has ML-DSA-65, and signs no hash
+        if w72 && (allow_hash || kind != Kind::Sign(MlDsa87)) {
+            return Err(CKR_TEMPLATE_INCONSISTENT); // the W72 makes ML-DSA-87, and signs no hash
         }
         m.device(slot, |s| {
             s.look()?;

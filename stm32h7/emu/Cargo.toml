@@ -7,9 +7,11 @@ license.workspace = true
 [features]
 # As the board's own program (app/).
 default = ["all-modules"]
-all-modules = ["rsa", "applet-piv", "applet-openpgp", "threshold"]
+all-modules = ["rsa", "applet-piv", "applet-openpgp", "threshold", "w72"]
 rsa = ["pico2hsm-firmware/rsa"]
 threshold = ["pico2hsm-firmware/threshold"]
+# There is none here (tests/whole.py has one): each use says that it is silent.
+w72 = ["pico2hsm-firmware/w72"]
 applet-piv = ["pico2hsm-firmware/applet-piv"]
 applet-openpgp = ["pico2hsm-firmware/applet-openpgp"]
 applet-openpgp-curve25519 = ["pico2hsm-firmware/applet-openpgp-curve25519"]

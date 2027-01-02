@@ -131,11 +131,12 @@ fn every_text_fits() {
                 bulk: Some(bit(3)),
                 unreadable: bit(4),
             };
-            for w72 in [false, true] {
+            for w72 in [W72::Nothing, W72::Untouched, W72::NotReached] {
                 let t = r.text(w72);
                 assert_eq!(t[0] == "ALL KEYS WIPED", r.complete());
                 assert!(!t[2].is_empty() && !t[3].is_empty());
                 assert!(r.complete() || !t[1].is_empty());
+                assert!(!r.complete() || t[1].contains("W72") == (w72 != W72::Nothing));
                 assert!(r.complete() || t[2].contains("Switch 8") == backups.contains(&Locked));
                 assert!(t[0] != "KEYS DESTROYED" || r.secure_chip && r.unreadable);
                 assert!(!r.waits_for_lock() || t[0] == "KEYS DESTROYED");
@@ -333,7 +334,7 @@ fn a_copy_left_behind_is_never_called_done() {
         ([Wiped::Yes, Wiped::Locked], false)
     );
     assert!(!d.b.0.blank());
-    assert_eq!(r.text(false)[1], "B ");
+    assert_eq!(r.text(W72::Nothing)[1], "B ");
     // The switch goes off: the next try does it.
     d.b.0.w_low = false;
     assert!(d.wipe(true).complete() && d.b.0.blank());
@@ -366,7 +367,7 @@ fn locked_copies_wait_only_if_nobody_can_read_them() {
         unreadable: true,
     };
     assert!(good.waits_for_lock() && !good.complete());
-    assert_eq!(good.text(false)[0], "KEYS DESTROYED");
+    assert_eq!(good.text(W72::Nothing)[0], "KEYS DESTROYED");
     for r in [
         Report {
             internal: false,
@@ -405,7 +406,7 @@ fn locked_copies_wait_only_if_nobody_can_read_them() {
             ..good
         },
     ] {
-        assert_eq!(r.text(false)[0], "WIPE NOT DONE");
+        assert_eq!(r.text(W72::Nothing)[0], "WIPE NOT DONE");
     }
 }
 

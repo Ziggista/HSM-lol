@@ -6,6 +6,7 @@ members = [
     "pqc",
     "threshold",
     "u5boot",
+    "w72/host",
 
     "tests/integration",
 ]

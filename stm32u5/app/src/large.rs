@@ -149,6 +149,7 @@ impl Panel for Front {
         (v[1] & 0x80 == 0).then_some(Switches {
             w72_on: v[1] & 1 == 0,
             backup_lock: v[1] & 4 == 0,
+            pin_to_w72: false,
         })
     }
 

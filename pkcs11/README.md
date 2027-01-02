@@ -1,7 +1,7 @@
 # PKCS#11 driver for the post-quantum keys
 
 `pico2hsm_pkcs11` lets standard software use the board's ML-DSA signing
-keys and ML-KEM keys: those in the main chip, and those in board version 4's W72. Written for
+keys and ML-KEM keys: those in the main chip, and those in the W72 of the ball version. Written for
 running an issuing CA.
 
 | Keys | Driver |
@@ -94,7 +94,7 @@ program reads: the board keeps the key, the program gets the secret.
 
 | Variable | Effect |
 |---|---|
-| `PICO2HSM_NEW_KEYS=w72` | new keys are made in the W72: no backup exists, at most four, and it must be paired |
+| `PICO2HSM_NEW_KEYS=w72` | new keys are made in the W72: no backup exists, at most four, it must be paired, and DIP switch 7 on, which makes the PIN the W72's own |
 | `PICO2HSM_ALLOW_HASH=1` | new keys may sign a hash, for messages over 4,000 bytes; the board can't check what a hash stands for |
 | `PICO2HSM_PROMPT=0` / `1` | never / always say "press APPROVE" or "type the user PIN on the box" on standard error (default: only on a terminal) |
 
@@ -103,7 +103,7 @@ program reads: the board keeps the key, the program gets the secret.
 - ML-DSA is "pure", with an empty context: what certificates use.
 - A key made without `PICO2HSM_ALLOW_HASH=1` signs up to 4,000 bytes. That is
   enough for certificates, but a revocation list passes it at roughly 100
-  entries. Decide when making the key. W72 keys are ML-DSA-65 and can
+  entries. Decide when making the key. W72 keys are ML-DSA-87 and can
   never sign a hash.
 - A damaged ML-KEM ciphertext gives another secret and no error, as FIPS 203
   asks. The program notices when what it decrypts makes no sense.

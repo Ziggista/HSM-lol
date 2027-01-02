@@ -424,6 +424,7 @@ fn test_key_type_roundtrip() {
         (0x02u8, KeyType::Ec),
         (0x03u8, KeyType::Aes),
         (0x04u8, KeyType::Generic),
+        (0x07u8, KeyType::MlDsaChip),
     ];
     for (byte, expected) in types {
         let parsed = KeyType::from_u8(byte).expect("valid byte should parse");
@@ -436,7 +437,7 @@ fn test_key_type_roundtrip() {
 fn test_key_type_unknown_returns_none() {
     assert!(KeyType::from_u8(0x00).is_none());
     assert!(KeyType::from_u8(0xFF).is_none());
-    assert!(KeyType::from_u8(0x07).is_none());
+    assert!(KeyType::from_u8(0x08).is_none());
 }
 
 #[test]

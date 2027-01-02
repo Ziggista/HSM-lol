@@ -257,6 +257,20 @@ const MAIN_NAME: &str = if cfg!(feature = "stm32h7s3") {
     "Main "
 };
 
+/// What became of the NXP W72, which keeps no key itself: its keys are in the
+/// key store, encrypted by it, and gone with that.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum W72 {
+    /// It has forgotten this box too; or it has no power, and this firmware
+    /// never gave it anything.
+    Nothing,
+    /// It has power, and this firmware can't talk to it.
+    Untouched,
+    /// It has no power or didn't answer, so it may still know the key that
+    /// ties it to this box.
+    NotReached,
+}
+
 /// How it went.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Report {
@@ -297,12 +311,11 @@ impl Report {
                 .all(|b| matches!(b, Wiped::Yes | Wiped::Locked))
     }
 
-    /// `w72_on`: that chip has power, so it may hold keys of its own, which
-    /// this firmware can't reach.
-    pub fn text(&self, w72_on: bool) -> Lines {
+    pub fn text(&self, w72: W72) -> Lines {
         if self.complete() {
-            let note = match (w72_on, self.bulk, self.secure_chip) {
-                (true, ..) => "W72 NOT wiped",
+            let note = match (w72, self.bulk, self.secure_chip) {
+                (W72::Untouched, ..) => "W72 NOT wiped",
+                (W72::NotReached, ..) => "W72 not reached",
                 (_, Some(false), _) => "64 MB NOT blank",
                 (_, _, false) => "SE052F no answer",
                 _ => "",

@@ -532,7 +532,7 @@ impl<B: Bus> SecureChip for Se05x<B> {
 
     fn room(&mut self) -> Result<Option<Room>, ChipError> {
         let mut used = 0;
-        for gate in [Gate::User, Gate::SecurityOfficer] {
+        for &gate in Gate::ALL {
             // Numbers are never used twice, so the highest tells how many.
             used += self.numbers(gate)?.user.map_or(0, |n| n + 1) as u16;
         }

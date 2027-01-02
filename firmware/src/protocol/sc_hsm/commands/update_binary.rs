@@ -24,7 +24,7 @@ pub fn handle(
     store: &mut dyn KeyStore,
     cmd: &ApduCommand<'_>,
 ) -> ApduResponse {
-    if !state.pin_verified && !state.so_pin_verified {
+    if !state.logged_in() {
         return ApduResponse::err(SW_SECURITY_STATUS);
     }
 

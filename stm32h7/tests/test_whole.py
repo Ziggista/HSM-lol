@@ -19,6 +19,7 @@ import sys
 import tempfile
 
 import pytest
+from cryptography import x509
 
 from board import BUILD, FOR_USB, IMAGE_AT, KEY, STACK
 from whole import CLOSED, Board
@@ -391,3 +392,120 @@ def test_health_records(new, three):
     assert log.map()[1][1][hh.FIRST].extra > 0
     hl = b.say("HL")
     assert "Wear 64 MB flash 0% of its life used, 0 bad places" in hl and "REPLACE" not in hl
+
+
+# ─── The W72 ─────────────────────────────────────────────────────────────────
+
+W72_PIN = "975310"
+
+
+def types(b, title, pin):
+    b.run(lambda: title in b.screen.text())
+    b.press(pin + "\r")
+
+
+def ask(b, command, *pins, approve=False, **k):
+    """One command, with what it wants typed on the keys or approved."""
+    at = len(b.said)
+    b.typed += command.encode() + b"\r"
+    for title, pin in pins:
+        types(b, title, pin)
+    if approve:
+        b.run(lambda: b.drive("A", 12) == 1)
+        b.ok = True
+        b.run(lambda: b.drive("A", 12) != 1)
+        b.ok = False
+    b.run(lambda: b.restarts or b.said[at:].endswith(b"> "), **k)
+    assert not b.restarts, b.backup
+    return b.said[at:].decode().replace("\r\n", "\n")
+
+
+def good(b, command, *pins, **k):
+    out = ask(b, command, *pins, **k)
+    assert "\nOK\n" in out, out
+    return out
+
+
+@pytest.fixture
+def with_w72(new, three):
+    """A new box, its W72 tied to it and with a PIN, and switch 7 on."""
+    b = new(three)
+    w = b.fit_w72()
+    b.switch[6] = True
+    up(b)
+    assert not w.frames and not b.restarts
+    set_up(b)
+    assert "isn't tied to a box yet" in good(b, "WS")
+    w.close_life_cycle()
+    good(b, "WP", approve=True)
+    assert "tied to this box" in good(b, "WS")
+    b.switch[7] = True
+    good(b, "NP", ("NEW W72 PIN", W72_PIN), ("REPEAT W72 PIN", W72_PIN))
+    good(b, "LO")
+    return b
+
+
+def test_an_issuing_ca_in_the_w72(with_w72, three):
+    """The real programs of both chips, from the key to a signed request,
+    after a restart, and after a wipe."""
+    b = with_w72
+    b.run(lambda: "PIN is for W72" in b.screen.text())
+    assert "wrong PIN" in ask(b, "LI USER", ("ENTER W72 PIN", USER))
+    good(b, "LI USER", ("ENTER W72 PIN", W72_PIN))
+    started = b.us, b.faults["window"]
+    out = good(b, "GK 2", approve=True)
+    assert "NOT be backed up" in out
+    print(f"a key: {(b.us - started[0]) / 1e6:.1f} s, {b.faults['window'] - started[1]} pieces")
+    assert "ML-DSA-87 in W72" in good(b, "LK")
+    started = b.us, b.faults["window"]
+    out = good(b, 'MR 2 "CN=Issuing 1"', approve=True)
+    print(f"a request: {(b.us - started[0]) / 1e6:.1f} s, {b.faults['window'] - started[1]} pieces")
+    pem = out[out.index("-----BEGIN"):out.index("-----END CERTIFICATE REQUEST-----") + 33]
+    assert x509.load_pem_x509_csr(pem.encode()).is_signature_valid
+    print(f"deepest stack: {b.stack_used()} of {STACK} bytes")
+    assert b.stack_used() < STACK - FOR_USB
+
+    b.restart()
+    b.restarts.clear()
+    b.said = b""
+    up(b)
+    good(b, "LI USER", ("ENTER W72 PIN", W72_PIN))
+    good(b, 'MR 2 "CN=Issuing 1"', approve=True)
+    # The main chip's PIN opens none of it.
+    b.switch[7] = False
+    ask(b, "LI USER", ("ENTER USER PIN", USER))
+    assert "switch 7" in ask(b, 'MR 2 "CN=X"')
+
+
+def test_without_power_nothing_feeds_the_w72(with_w72):
+    b = with_w72
+    b.switch[6] = False
+    b.run(lambda: "W72 has no power" in b.screen.text())
+    assert "off (switch 6)" in ask(b, "WS")
+    end = b.us + 2_000_000
+    b.run(lambda: b.us > end)
+    b.switch[6] = True
+    b.run(lambda: "W72 has no power" not in b.screen.text())
+    assert "tied to this box" in good(b, "WS")
+
+
+def test_a_wipe_reaches_the_w72(with_w72, three):
+    b = with_w72
+    good(b, "LI USER", ("ENTER W72 PIN", W72_PIN))
+    good(b, "GK 2", approve=True)
+    b.switch[5] = True
+    reads(b, "Hold APPROVE to")
+    b.run(lambda: b.drive("A", 12) == 1)
+    b.ok = True
+    b.run(lambda: b.restarts)
+    b.ok = False
+    b.quick = address("board::Memory as", "SpiPort", "transfer")
+    b.restart()
+    b.run(lambda: "ALL KEYS WIPED" in b.screen.text(), limit_s=600, real_s=600)
+    b.switch[5] = b.switch[7] = False
+    b.restart()
+    b.restarts.clear()
+    b.said = b""
+    up(b)
+    set_up(b)
+    assert "isn't tied to a box yet" in good(b, "WS")

@@ -18,6 +18,7 @@
 
 pub mod commands;
 pub mod pkcs15_objects;
+pub mod w72_pin;
 
 use heapless::{String, Vec};
 use pico2hsm_core::{
@@ -49,6 +50,8 @@ enum RetryCounter {
     UserPin,
     SoPin,
     Puk,
+    /// The W72's own (`w72_pin`).
+    W72Pin,
 }
 
 impl RetryCounter {
@@ -62,6 +65,9 @@ impl RetryCounter {
         let n = cmd.data.len();
         match cmd.ins {
             verify::INS_VERIFY if cmd.p1 == 0x00 => match cmd.p2 {
+                verify::P2_USER_PIN if state.w72.chosen() => (state.w72.set
+                    && (verify::MIN_PIN_LEN..=16).contains(&n))
+                .then_some(Self::W72Pin),
                 verify::P2_USER_PIN if (verify::MIN_PIN_LEN..=16).contains(&n) => {
                     Some(Self::UserPin)
                 }
@@ -69,6 +75,7 @@ impl RetryCounter {
                 _ => None,
             },
             change_pin::INS_CHANGE_PIN if change_pin::compares_credential(cmd) => match cmd.p2 {
+                verify::P2_USER_PIN if state.w72.chosen() => state.w72.set.then_some(Self::W72Pin),
                 verify::P2_USER_PIN => Some(Self::UserPin),
                 verify::P2_SO_PIN => Some(Self::SoPin),
                 _ => None,
@@ -93,6 +100,7 @@ impl RetryCounter {
             Self::UserPin => &mut state.pin_retry_count,
             Self::SoPin => &mut state.so_pin_retry_count,
             Self::Puk => &mut state.puk_retry_count,
+            Self::W72Pin => &mut state.w72.tries,
         }
     }
 
@@ -102,10 +110,11 @@ impl RetryCounter {
             Self::UserPin => Credential::ScHsmUserPin,
             Self::SoPin => Credential::ScHsmSoPin,
             Self::Puk => Credential::ScHsmPuk,
+            Self::W72Pin => Credential::W72Pin,
         }
     }
 
-    const ALL: [Self; 3] = [Self::UserPin, Self::SoPin, Self::Puk];
+    const ALL: [Self; 4] = [Self::UserPin, Self::SoPin, Self::Puk, Self::W72Pin];
 }
 
 /// Wrong user PINs in a row, unless INITIALIZE says otherwise.
@@ -130,7 +139,7 @@ impl Change {
     /// each handler's own file addressing; a command it cannot address is
     /// left to the handler to refuse.
     fn of(cmd: &ApduCommand<'_>, state: &ScHsmState) -> Option<Self> {
-        if !state.pin_verified && !state.so_pin_verified {
+        if !state.logged_in() {
             return None;
         }
         let ef = |fid: u16| KeyId::sc_hsm_ef_checked(0, (fid >> 8) as u8, fid as u8);
@@ -650,6 +659,9 @@ pub struct ScHsmState {
 
     /// What this session has had out of the secure chip.
     pub vault: vault::Vault,
+
+    /// The W72's PIN, and which chip's PIN is asked for.
+    pub w72: w72_pin::W72Pin,
 }
 
 impl Default for ScHsmState {
@@ -712,6 +724,7 @@ impl ScHsmState {
             restore_key: None,
             ef_cache: Vec::new(),
             vault: vault::Vault::default(),
+            w72: w72_pin::W72Pin::default(),
         }
     }
 
@@ -807,6 +820,7 @@ impl ScHsmState {
             }
             addr_of_mut!((*dest).ef_cache).write(Vec::new());
             addr_of_mut!((*dest).vault).write(vault::Vault::default());
+            addr_of_mut!((*dest).w72).write(w72_pin::W72Pin::default());
         }
     }
 
@@ -905,6 +919,7 @@ impl ScHsm {
         if let Err(resp) = Self::validate_cla(cmd) {
             return resp;
         }
+        self.state.follow_switch();
         // INITIALIZE makes the storage secret, so it guards its keys itself.
         if !self.state.chip_bound() || cmd.ins == initialize::INS_INITIALIZE {
             let resp = self.dispatch_counted(cmd, store);
@@ -1015,6 +1030,19 @@ impl ScHsm {
     ) -> ApduResponse {
         use crate::domain::object_id;
 
+        // The PIN of one chip neither replaces nor deletes the other's keys.
+        let (id, officer) = match change {
+            Change::Key { key_ref: Some(r) } => (KeyId::sc_hsm(0, r), false),
+            Change::Delete { local } => (local, self.state.so_pin_verified),
+            _ => (KeyId(u32::MAX), false),
+        };
+        let mut index = self.state.key_index.iter();
+        if index.any(|m| m.key_id == id.0 && m.key_type != 16)
+            && !officer
+            && !self.state.may_use(id.proto_ref())
+        {
+            return ApduResponse::err(pico2hsm_core::apdu::SW_SECURITY_STATUS);
+        }
         if retry_counter::advance_lamport(store, self.state.lamport_seen).is_err() {
             return ApduResponse::err(SW_MEMORY_FAILURE);
         }
@@ -1147,6 +1175,7 @@ impl ScHsm {
             Self::restore_pin_record(&mut self.state, store);
             self.state.pin_verified = false;
             self.state.so_pin_verified = false;
+            self.state.w72.lock();
             return ApduResponse::err(SW_MEMORY_FAILURE);
         }
         resp
@@ -1167,6 +1196,10 @@ impl ScHsm {
         }
     }
 
+    fn w72_user_pin(&self, cmd: &ApduCommand<'_>) -> bool {
+        self.state.w72.chosen() && cmd.p2 == verify::P2_USER_PIN
+    }
+
     /// The handler for `cmd`.
     fn route_handler(
         &mut self,
@@ -1176,6 +1209,17 @@ impl ScHsm {
         match cmd.ins {
             initialize::INS_INITIALIZE => initialize::handle(&mut self.state, store, cmd),
             // Credential checks: persistence is handled by with_persisted_attempt.
+            // With the switch at the W72, the user PIN is the W72's.
+            verify::INS_VERIFY if self.w72_user_pin(cmd) && cmd.p1 == 0 => {
+                w72_pin::verify(&mut self.state, store, cmd)
+            }
+            change_pin::INS_CHANGE_PIN if self.w72_user_pin(cmd) => {
+                w72_pin::change(&mut self.state, store, cmd)
+            }
+            // Whatever its P2: there is only one PIN that it can set.
+            reset_retry::INS_RESET_RETRY if self.state.w72.chosen() => {
+                w72_pin::reset(&mut self.state, store, cmd)
+            }
             verify::INS_VERIFY => verify::handle(&mut self.state, cmd),
             puk_auth::INS_PUK_AUTH => puk_auth::handle(&mut self.state, cmd),
             generate_keypair::INS_GENERATE_KEYPAIR => {
@@ -1480,7 +1524,11 @@ impl ScHsm {
             (Credential::ScHsmUserPin, state.pin_retry_count),
             (Credential::ScHsmSoPin, state.so_pin_retry_count),
             (Credential::ScHsmPuk, state.puk_retry_count),
+            (Credential::W72Pin, state.w72.tries),
         ] {
+            if cred == Credential::W72Pin && !state.w72.set {
+                continue;
+            }
             if state.creds_locked && cred != Credential::ScHsmSoPin {
                 continue;
             }
@@ -1546,6 +1594,9 @@ impl ScHsm {
                 true
             }
         };
+        if !locked {
+            w72_pin::load(state, store);
+        }
         Self::apply_binding_so_pin(state, store, locked);
     }
 
@@ -1620,6 +1671,7 @@ impl ScHsm {
         state.puk_retry_count = 0;
         state.pin_verified = false;
         state.so_pin_verified = false;
+        state.w72 = w72_pin::W72Pin::default();
     }
 
     /// Decode a PIN record (149-byte PBKDF2+salt format) into `state`.
@@ -2672,6 +2724,8 @@ mod domain_tests;
 
 #[cfg(all(test, feature = "mldsa"))]
 mod mldsa_tests;
+#[cfg(all(test, feature = "w72"))]
+mod w72_tests;
 
 #[cfg(test)]
 mod store_recovery_tests;

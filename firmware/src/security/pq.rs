@@ -8,8 +8,8 @@
 //! | `DA` | ML-KEM-768 | - | 64-byte seed `d || z` |
 //! | `DB` | ML-KEM-1024 | - | 64-byte seed `d || z` |
 //!
-//! These are pico2hsm IDs, since CardContact defines none (`D7` is an ML-DSA
-//! key inside board version 4's W72).  One ID names the key generation, the
+//! These are pico2hsm IDs, since CardContact defines none (`DC` is an ML-DSA
+//! key inside the ball board's W72).  One ID names the key generation, the
 //! operation and the backup.
 
 use pico2hsm_core::key::KeyType as CoreKeyType;

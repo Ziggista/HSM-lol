@@ -5,6 +5,8 @@ use super::term::{approve, say, Hex, Out};
 use super::time::{Date, LIMIT};
 use super::{explain, line16, question, Cli, Env, Needs, No, Yes, COMMANDS};
 use crate::port::panel::switches;
+#[cfg(feature = "w72")]
+use crate::protocol::sc_hsm::commands::chip_key;
 use crate::secure_chip::vault;
 use crate::security::pq;
 use crate::storage::{StoreReport, StoreState};
@@ -56,6 +58,9 @@ impl fmt::Display for Tries {
 /// What a kind of key is called.
 pub(super) fn kind_name(key_type: u8, algo: u8) -> &'static str {
     use pq::Kind::{Kem, Sign};
+    if in_w72(algo) {
+        return "ML-DSA-87 in W72";
+    }
     if KeyType::is_post_quantum(key_type) {
         return match pq::Kind::from_algo(algo) {
             Some(Sign(s)) => s.name(),
@@ -78,6 +83,11 @@ pub(super) fn kind_name(key_type: u8, algo: u8) -> &'static str {
     .iter()
     .find(|k| k.0 as u8 == key_type)
     .map_or("another kind", |k| k.1)
+}
+
+/// A key that only the W72 can use.
+pub(super) fn in_w72(algo: u8) -> bool {
+    algo == crate::security::key_management::AlgorithmId::MlDsa87Chip as u8
 }
 
 /// An event, as a person wants to read it.
@@ -190,6 +200,8 @@ impl Cli {
         );
         say!(env, "Officer's PIN  {so}");
         say!(env, "User's PIN     {user}");
+        #[cfg(feature = "w72")]
+        w72_pin(env);
         let backup = env.d.sc_hsm.state.dkek.is_ready();
         say!(
             env,
@@ -208,6 +220,85 @@ impl Cli {
             }
         );
         Ok(())
+    }
+
+    /// Asking restarts the W72, which costs nothing: it keeps no session of
+    /// the host's.
+    pub(super) fn w72_status(&mut self, env: &mut Env<'_>) -> Yes {
+        #[cfg(not(feature = "w72"))]
+        {
+            let _ = env;
+            return Err(NO_W72);
+        }
+        #[cfg(feature = "w72")]
+        {
+            let on = switches().map_or(true, |s| s.w72_on);
+            say!(
+                env,
+                "Its power      {} (switch 6)",
+                if on { "on" } else { "off" }
+            );
+            w72_pin(env);
+            let r = chip_key::handle_extras(&env.d.sc_hsm.state, 0);
+            let &[pairing, cycle, a, b] = &r.data[..] else {
+                say!(env, "The chip       DOES NOT ANSWER");
+                return Ok(());
+            };
+            say!(
+                env,
+                "The chip       {}",
+                match pairing {
+                    0 => "answers, and isn't tied to a box yet: WP",
+                    1 => "answers, and is tied to this box or another",
+                    2 => "LOST its key for the link: it was locked after WP",
+                    _ => "BROKEN: its secure part doesn't start",
+                }
+            );
+            let locked = crate::secure_chip::w72::closed(cycle);
+            say!(
+                env,
+                "Its debug port {}",
+                if locked {
+                    "closed"
+                } else {
+                    "OPEN: for tests only"
+                }
+            );
+            say!(env, "Its firmware   {}", u16::from_be_bytes([a, b]));
+            Ok(())
+        }
+    }
+
+    pub(super) fn w72_pair(&mut self, env: &mut Env<'_>) -> Yes {
+        #[cfg(not(feature = "w72"))]
+        {
+            let _ = env;
+            return Err(NO_W72);
+        }
+        #[cfg(feature = "w72")]
+        {
+            say!(
+                env,
+                "This gives the W72 a key for the link, in clear on the board's own wires."
+            );
+            say!(
+                env,
+                "Lock the W72 first: locking it later loses the link and every key in it."
+            );
+            let l = question("TIE W72 TO BOX?", b"Once. Lock the", "W72 before this", "");
+            self.link
+                .ask(env, &l, [0x80, 0x54, 0x69, 1], &[], None)
+                .map_err(|no| match no {
+                    No::Sw(0x6985) => No::Say("that W72 is tied already, or not locked (WS)"),
+                    No::Sw(chip_key::SW_NO_CHIP) => No::Say("the W72 doesn't answer (WS)"),
+                    no => no,
+                })?;
+            say!(
+                env,
+                "Next: switch 7 on, and NP gives the W72 a PIN of its own."
+            );
+            Ok(())
+        }
     }
 
     pub(super) fn log_in(&mut self, env: &mut Env<'_>) -> Yes {
@@ -427,6 +518,25 @@ impl Cli {
             "a full wipe takes the ZEROISE switch and APPROVE on the box",
         ))
     }
+}
+
+#[cfg(not(feature = "w72"))]
+const NO_W72: No = No::Say("this firmware was built without the part for the W72");
+
+#[cfg(feature = "w72")]
+fn w72_pin(env: &mut Env<'_>) {
+    let s = &env.d.sc_hsm.state.w72;
+    let (tries, chosen) = (Tries(s.set, s.tries), s.chosen());
+    say!(env, "W72's PIN      {tries}");
+    say!(
+        env,
+        "Switch 7       {}",
+        if chosen {
+            "on: the user's PIN is the W72's"
+        } else {
+            "off: the user's PIN is the main chip's"
+        }
+    );
 }
 
 /// How worn the memories are, as last recorded.

@@ -72,7 +72,6 @@ check use the longer ones. These don't:
 | Where | What | Why |
 |---|---|---|
 | Start-up of RP2350 boards (versions 1 to 4) | secp256k1 signature | The boot ROM knows nothing else |
-| Keys in board version 4's W72 | ML-DSA-65 | The only set its firmware here has |
 | Random generator, key store, PIN records, check values of the DKEK | SHA-256 | Changing them would lose every stored key |
 | Backups of ML-DSA-65 keys, share keys of version 1 | SHA-256, ML-KEM-768 | So that those made earlier still open |
 

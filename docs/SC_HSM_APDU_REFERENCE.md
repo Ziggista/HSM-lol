@@ -1783,8 +1783,11 @@ has no private key descriptor (`C4xx` answers `6A82`).
 | `DB` | ML-KEM-1024 | 1568 bytes | 1568 bytes | |
 | `DA` | ML-KEM-768 | 1184 bytes | 1088 bytes | |
 
-Use `D8` and `DB` for new keys. `D7` makes an ML-DSA-65 key inside board
-version 4's W72.
+Use `D8` and `DB` for new keys. `DC` makes an ML-DSA-87 key inside the ball
+board's W72 (feature `w72`), which signs with `D8`. `D9` and WRAP are refused for
+it, and `80 54 60` needs the W72's PIN. With DIP switch 7 on, `81` in VERIFY,
+CHANGE REFERENCE DATA and RESET RETRY COUNTER means the W72's PIN
+([STM32H7.md](STM32H7.md#the-w72-and-switch-7)).
 
 | Command | Data | Auth | Response |
 |---|---|---|---|
@@ -1796,6 +1799,9 @@ version 4's W72.
 | `80 54 48 <check>` | — | none; PIN or SO-PIN for check 1 | state of the three storage copies; check 1 repairs first |
 | `80 54 64 00` | — | none | self-test status (`APPROVED_MODE.md`), then the SHA-256 of the release key |
 | `80 54 65 <ref>` | none, or `01` = no press needed, `00` = needed | SO-PIN | the setting; a change needs a press |
+| `80 54 69 00` | — | none | the W72: pairing (0 none, 1 paired, 2 unreadable, 3 enclave broken), life cycle, firmware version (2). `6F10`: no answer |
+| `80 54 69 01` | — | SO-PIN and a press | the same, after pairing a new W72, once |
+| `80 54 69 02` | — | none | switch 7 on, W72 PIN set, tries left, PIN verified; then the number of each key in the W72 |
 | `80 54 66 00` | — | SO-PIN and a press | — (restarts into BOOTSEL) |
 | `80 54 67 00` | — | none | boot keys: version `01`, flags (bit 0 secure boot, bit 1 layout must be signed), valid slots, invalid slots, slot that signed the running image or `FF`, rollback version, fingerprint 0, fingerprint 1 |
 | `80 54 67 <80+slot>` | that key's fingerprint, 32 bytes | SO-PIN and a press | the same, after retiring the key for good; `6985` unless the other key signed the running image, `6D00` without `retire-boot-key` |

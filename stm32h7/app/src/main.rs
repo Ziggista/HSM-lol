@@ -12,6 +12,8 @@ mod board;
 mod panel;
 #[cfg(feature = "serial-cli")]
 mod serial;
+#[cfg(feature = "w72")]
+mod w72;
 
 use cortex_m_rt::{entry, exception};
 use defmt_rtt as _;

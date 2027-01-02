@@ -74,15 +74,7 @@ pub(crate) fn generate(
     let seed = &mut seed[..kind.seed_len()];
     FwRng.fill_bytes(seed);
 
-    // 7F49 82 LLLL | 06 09 OID | 86 82 LLLL pk
-    let (oid, pk_len) = (kind.oid(), kind.public_key_len());
-    let inner = 2 + oid.len() + 4 + pk_len;
-    let mut resp = ApduResponse::ok(&[0x7F, 0x49, 0x82, (inner >> 8) as u8, inner as u8]);
-    let _ = resp.data.extend_from_slice(&[0x06, oid.len() as u8]);
-    let _ = resp.data.extend_from_slice(oid);
-    let _ = resp
-        .data
-        .extend_from_slice(&[0x86, 0x82, (pk_len >> 8) as u8, pk_len as u8]);
+    let mut resp = public_key_header(kind);
     let pk_at = resp.data.len();
     if !append_public_key(kind, seed, &mut resp) {
         return ApduResponse::err(SW_CONDITIONS_NOT_SATISFIED);
@@ -113,6 +105,19 @@ pub(crate) fn generate(
     if state.key_index.push(meta).is_err() {
         return ApduResponse::err(SW_CONDITIONS_NOT_SATISFIED);
     }
+    resp
+}
+
+/// `7F49 82 LLLL | 06 09 OID | 86 82 LLLL`; the public key goes behind it.
+pub(super) fn public_key_header(kind: Kind) -> ApduResponse {
+    let (oid, pk_len) = (kind.oid(), kind.public_key_len());
+    let inner = 2 + oid.len() + 4 + pk_len;
+    let mut resp = ApduResponse::ok(&[0x7F, 0x49, 0x82, (inner >> 8) as u8, inner as u8]);
+    let _ = resp.data.extend_from_slice(&[0x06, oid.len() as u8]);
+    let _ = resp.data.extend_from_slice(oid);
+    let _ = resp
+        .data
+        .extend_from_slice(&[0x86, 0x82, (pk_len >> 8) as u8, pk_len as u8]);
     resp
 }
 
@@ -231,6 +236,10 @@ pub(crate) fn sign(
     algo: u8,
     data: &[u8],
 ) -> ApduResponse {
+    #[cfg(feature = "w72")]
+    if super::chip_key::is_chip_key(state, key_ref) {
+        return super::chip_key::sign(state, store, key_ref, algo, data);
+    }
     let Some((set, hashed)) = signature(algo) else {
         return ApduResponse::err(SW_INCORRECT_P1P2);
     };
@@ -295,7 +304,7 @@ pub(crate) fn handle_extras(
     cmd: &ApduCommand<'_>,
 ) -> ApduResponse {
     let allowed = if cmd.p1 == P1_PUBLIC_KEY {
-        state.pin_verified
+        state.pin_verified || state.w72.is_open()
     } else {
         state.so_pin_verified
     };
@@ -303,6 +312,11 @@ pub(crate) fn handle_extras(
         return ApduResponse::err(SW_SECURITY_STATUS);
     }
     match cmd.p1 {
+        #[cfg(feature = "w72")]
+        P1_PUBLIC_KEY if super::chip_key::is_chip_key(state, cmd.p2) => {
+            super::chip_key::public_key(state, store, cmd.p2)
+        }
+        P1_PUBLIC_KEY if !state.pin_verified => ApduResponse::err(SW_SECURITY_STATUS),
         P1_PUBLIC_KEY => match fetch(state, store, cmd.p2) {
             Ok((kind, obj)) => {
                 let mut resp = ApduResponse::ok(&[]);

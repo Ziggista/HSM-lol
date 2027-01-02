@@ -54,6 +54,10 @@ stm32u5a5 = ["mirror", "approve-button", "secure-chip", "sha2/force-soft-compact
 # Board family 6, ball version (STM32H7S3L8H6H): the key store and the firmware
 # are on three memories outside the chip, and the secure chip vouches for them.
 stm32h7s3 = ["mirror", "approve-button", "secure-chip"]
+# The board's NXP MCX W72 makes and uses ML-DSA-87 keys in its own enclave
+# (secure_chip/w72.rs, w72/README.md).  Only the ball version of family 6
+# has the wires for it; also for host tests.
+w72 = ["mldsa", "secure-chip"]
 # Every key use waits for a press of a button on GPIO 16 (src/presence.rs).
 approve-button = []
 # A place for a secure chip (SE052F on I2C0) that guards the PINs and part of
@@ -207,6 +211,8 @@ critical-section = { version = "1", features = ["std"] }
 pico2hsm-u5boot = { path = "../u5boot", features = ["model"] }
 # The mock secure chip and the update tests sign with it, also without `mldsa`.
 pico2hsm-pqc = { path = "../pqc" }
+# The W72's firmware on the PC, for the tests of secure_chip/w72.rs.
+w72-host = { path = "../w72/host" }
 hex = { version = "0.4" }
 # The CCID transport against a made-up USB driver.
 embassy-usb = { version = "0.6" }

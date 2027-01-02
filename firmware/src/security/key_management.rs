@@ -173,6 +173,9 @@ pub enum KeyType {
     MlDsa = 0x05,
     /// ML-KEM; `private_key` is the 64-byte seed, `public_key` is empty.
     MlKem = 0x06,
+    /// ML-DSA in the board's W72; `private_key` is the start of a blob that
+    /// only that chip opens (`commands/chip_key.rs`).  Never backed up.
+    MlDsaChip = 0x07,
 }
 
 impl KeyType {
@@ -190,6 +193,7 @@ impl KeyType {
             0x04 => Some(KeyType::Generic),
             0x05 => Some(KeyType::MlDsa),
             0x06 => Some(KeyType::MlKem),
+            0x07 => Some(KeyType::MlDsaChip),
             _ => None,
         }
     }
@@ -235,6 +239,8 @@ pub enum AlgorithmId {
     MlDsa87 = 0xD8,
     MlKem768 = 0xDA,
     MlKem1024 = 0xDB,
+    /// ML-DSA-87 made and used in the W72.
+    MlDsa87Chip = 0xDC,
 }
 
 impl AlgorithmId {
@@ -266,6 +272,7 @@ impl AlgorithmId {
             0xD8 => Some(AlgorithmId::MlDsa87),
             0xDA => Some(AlgorithmId::MlKem768),
             0xDB => Some(AlgorithmId::MlKem1024),
+            0xDC => Some(AlgorithmId::MlDsa87Chip),
             _ => None,
         }
     }
@@ -695,6 +702,7 @@ impl KeyObject {
             0x02 => AppletId::OpenPgp,
             0x10 => AppletId::Domain,
             0x11 => AppletId::Console,
+            0x12 => AppletId::SigningChip,
             _ => AppletId::ScHsm,
         };
 
@@ -849,6 +857,7 @@ impl KeyObject {
             0x02 => AppletId::OpenPgp,
             0x10 => AppletId::Domain,
             0x11 => AppletId::Console,
+            0x12 => AppletId::SigningChip,
             _ => AppletId::ScHsm,
         };
 

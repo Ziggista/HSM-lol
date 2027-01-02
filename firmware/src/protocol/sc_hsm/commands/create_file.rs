@@ -18,7 +18,7 @@ pub const INS_CREATE_FILE: u8 = 0xE0;
 /// We only record the file ID as the current selected file.
 /// The actual EF entry is created lazily by UPDATE BINARY.
 pub fn handle(state: &mut ScHsmState, cmd: &ApduCommand<'_>) -> ApduResponse {
-    if !state.pin_verified && !state.so_pin_verified {
+    if !state.logged_in() {
         return ApduResponse::err(SW_SECURITY_STATUS);
     }
 
