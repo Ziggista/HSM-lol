@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Compares the self-test with the board's wiring.
+"""Compares the self-test with both boards' wiring.
 
-    python3 coverage.py           write coverage.md
-    python3 coverage.py --check   only check, and that coverage.md is up to date
+    python3 coverage.py           write coverage.md and coverage-100-leg.md
+    python3 coverage.py --check   only check, and that both are up to date
 
-Every wire and every part of the board has to appear in GROUPS once, so
+Every wire and every part of a board has to appear in its table once, so
 nothing can be forgotten silently, and every pin the program uses has to be
 the pin that the board connects."""
 import os
@@ -12,7 +12,11 @@ import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-KICAD = os.path.join(HERE, "..", "kicad", "HSM6B.kicad_")
+# Board: its KiCad files, its page, and its place among the lists in pins.rs.
+BOARDS = {
+    "HSM6B": (os.path.join(HERE, "..", "kicad", "HSM6B.kicad_"), "coverage.md", 1, "ball board"),
+    "HSM6": (os.path.join(HERE, "..", "..", "kicad", "HSM6.kicad_"), "coverage-100-leg.md", 2, "100-leg board"),
+}
 
 # (what, wires, parts, how, what stays unproven)
 # `how` is a test's name in the report, or:
@@ -27,8 +31,8 @@ GROUPS = [
     ("Main chip", "", "U1", "load memory own-flash random sha256", "Its other built-in units, and work at full speed"),
     ("24 MHz crystal", "OSC_IN OSC_OUT", "Y1 C9 C10", "main-crystal", ""),
     ("Clock crystal", "LSE_IN LSE_OUT", "Y2 C47 C48", "time-crystal", "Exact time: the limit is 200 ppm"),
-    ("32 MB memory's 1.8 V", "1V8", "U14", "ram-32mb meter", ""),
-    ("32 MB memory", r"M_CLK M_CS M_D\d+ M_DQS[01]", "U13 R66", "ram-32mb", "Its speed: tested at 50 MHz, far below its limit"),
+    ("32 MB memory's 1.8 V", "1V8", "U14", "big-ram meter", ""),
+    ("32 MB memory", r"M_CLK M_CS M_D\d+ M_DQS[01]", "U13 R66", "big-ram", "Its speed: tested at 50 MHz, far below its limit"),
     ("64 MB flash", r"F_\w+", "U7 R70", "flash-64mb", "Most of its cells, and its speed: 50 MHz"),
     ("Backup chip A", "A_CS A_MISO A_MOSI A_SCK U3_HOLD", "U3 R55 R57", "backup-a", "Most of its cells. R57 missing may not show"),
     ("Backup chip B", "B_CS B_MISO B_MOSI B_SCK U4_HOLD", "U4 R58 R60", "backup-b", "Most of its cells. R60 missing may not show"),
@@ -45,7 +49,7 @@ GROUPS = [
     ("Light by APPROVE", "AP_LIT LA", "D21 R114 R117", "approve-wire eye", ""),
     ("Key board's APPROVE light", "KEY_LED", "Q2 R115 R116", "eye", "Needs the key board. The test plug doesn't show it"),
     ("Power lights, ON and W72", "LP LW", "D19 D20 R109 R110", "eye", ""),
-    ("Screen", "SCR_SCL SCR_SDA SCR_P1 SCR_P2", "J3 JP1 JP2 R71 R72", "screen eye", "Needs a screen plugged in"),
+    ("Screen", "SCR_SCL SCR_SDA SCR_P1 SCR_P2", "J3 JP1 JP2 R71 R72", "screen eye", "The chip finds a missing screen, only the eye finds bad dots"),
     ("Keys and switches 1 to 4", r"COL[1-3] ROW[1-4] K1A K1B K2A K2B K3A KD3A KCOL[12] KBTN_OK", "J7 D5 D6 D7 SW4", "keys",
      "A surge part, D5 to D7, that is missing on a wire it only protects"),
     ("Switch 5, erase arm", "ZERO", "", "switches", ""),
@@ -67,11 +71,31 @@ GROUPS = [
     ("Screw holes", "", "H[1-4]", "none", ""),
 ]
 
+# What the 100-leg board has instead.  None: it has no such thing.
+LEGS = {
+    "Main chip's core supply": ("VCORE", "C11 C12 C35 C37", "core-supply", "Its exact voltage, and one missing capacitor of several"),
+    "32 MB memory's 1.8 V": None,
+    "32 MB memory": ("8 MB memory", r"M_CLK M_CS M_D\d+ M_DQS", "U13 R66", "big-ram", "Its speed: tested at 50 MHz, far below its limit"),
+    "64 MB flash": (r"F_\w+", "U7 R67 R68 R70", "flash-64mb", "Most of its cells, and its speed: 8 MHz. R67 or R68 missing may not show"),
+    "Keys and switches 1 to 4": (r"COL[1-3] ROW[1-4] K1A K1B K2A K2B K3A KD3A KCOL[12] KBTN_OK", "J7 J12 D5 D6 D7 SW4", "keys",
+                                 "A surge part, D5 to D7, that is missing on a wire it only protects. Through the key board and its cable it tests `J12`, through the test plug only the holes `J7`"),
+    "Key board's APPROVE light": ("KEY_LED", "Q2 R115 R116", "eye", "Needs the key board and its cable. The test plug doesn't show it"),
+    "Smoothing capacitors": ("", r"C1 C[2-5] C7 C8 C1[4-9] C2[0-5] C3[02-4] C36 C38 C39 C4[01345] C70 C8[123]", "none",
+                             "One missing out of many shows at most as an odd failure. The factory's camera finds it"),
+}
+
+
+def groups(board):
+    for g in GROUPS:
+        new = LEGS.get(g[0], g) if board == "HSM6" else g
+        if new is not None:
+            yield new if len(new) == 5 else (g[0], *new)
+
 
 def parse(name):
     """A KiCad file as nested lists."""
     st = [[]]
-    with open(KICAD + name, encoding="utf-8") as f:
+    with open(name, encoding="utf-8") as f:
         for m in re.finditer(r'"((?:[^"\\]|\\.)*)"|([()])|([^\s()"]+)', f.read()):
             if m[2] == "(":
                 st.append([])
@@ -87,13 +111,13 @@ def kids(n, k):
     return [x for x in n if isinstance(x, list) and x[:1] == [k]]
 
 
-def board():
+def wiring(kicad):
     """Wires, parts, and {wire: main chip's pin}."""
-    lib = kids(parse("sch"), "lib_symbols")[0]
-    chip = next(x for x in kids(lib, "symbol") if "H7S3L8" in x[1])
+    lib = kids(parse(kicad + "sch"), "lib_symbols")[0]
+    chip = next(x for x in kids(lib, "symbol") if "H7S3" in x[1])
     ball = {kids(p, "number")[0][1]: kids(p, "name")[0][1] for s in kids(chip, "symbol") for p in kids(s, "pin")}
     nets, parts, pins = set(), set(), {}
-    for f in kids(parse("pcb"), "footprint"):
+    for f in kids(parse(kicad + "pcb"), "footprint"):
         ref = next(p[2] for p in kids(f, "property") if p[1] == "Reference")
         parts.add(ref)
         for p in kids(f, "pad"):
@@ -112,21 +136,23 @@ def read(name):
         return f.read()
 
 
-def check():
+def check(name):
     bad = []
-    nets, parts, pins = board()
+    kicad, _, nth, _ = BOARDS[name]
+    table = list(groups(name))
+    nets, parts, pins = wiring(kicad)
     src = read("fw/src/pins.rs")
-    ours = dict(re.findall(r"(\w+) (P[A-P]\d+)", re.sub(r"//.*", "", src[src.index("\npins! {"):])))
+    ours = dict(re.findall(r"(\w+) (P[A-P]\d+)", re.sub(r"//.*", "", src.split("\npins! {")[nth].split("\n}")[0])))
     for n in sorted(set(ours) | set(pins)):
         # The crystals and the debug pins have fixed jobs.
         if ours.get(n) != pins.get(n) and n not in "OSC_IN OSC_OUT LSE_IN LSE_OUT SWDIO SWCLK SWO".split():
             bad.append(f"{n}: the program uses {ours.get(n)}, the board connects {pins.get(n)}")
     tests = re.findall(r'^    \w+ "([^"]+)" \d "', read("core/src/list.rs"), re.M)
-    used = {h for g in GROUPS for h in g[3].split()}
+    used = {h for g in table for h in g[3].split()}
     bad += [f"no such test: {h}" for h in used - set(tests) - {"load", "meter", "eye", "none"}]
     bad += [f"no wire or part says it needs the test {t}" for t in tests if t not in used]
     for kind, have, at in (("wire", nets, 1), ("part", parts, 2)):
-        every = [p for g in GROUPS for p in g[at].split()]
+        every = [p for g in table for p in g[at].split()]
         for x in sorted(have):
             n = sum(x == p or bool(re.fullmatch(p, x)) for p in every)
             if n != 1:
@@ -134,14 +160,14 @@ def check():
         for p in every:
             if p not in have and not any(re.fullmatch(p, x) for x in have):
                 bad.append(f"the board has no {kind} {p}")
-    bad += [f"{g[0]}: says nothing finds a fault, but not why" for g in GROUPS if g[3] == "none" and not g[4] and "holes" not in g[0]]
+    bad += [f"{g[0]}: says nothing finds a fault, but not why" for g in table if g[3] == "none" and not g[4] and "holes" not in g[0]]
     return bad, nets, parts, tests
 
 
-def page(nets, parts, tests):
+def page(name, nets, parts, tests):
     names = {"load": "the program loads and runs", "meter": "**meter**", "eye": "`lights-seen`, **by eye**", "none": "**not tested**"}
     out = [
-        "# What the factory test covers",
+        f"# What the factory test covers on the {BOARDS[name][3]}, {name}",
         "",
         f"Made by [`coverage.py`](coverage.py) from the board's own files. All {len(nets)} wires and {len(parts)} parts are in this table, "
         f"and the program's pins match the board's. The names are those of the {len(tests)} tests in the report.",
@@ -149,23 +175,26 @@ def page(nets, parts, tests):
         "| On the board | Tested by | What stays unproven |",
         "| --- | --- | --- |",
     ]
-    for what, _, _, how, rest in GROUPS:
+    for what, _, _, how, rest in groups(name):
         out.append(f"| {what} | {', '.join(names.get(h, f'`{h}`') for h in how.split())} | {rest} |")
     return "\n".join(out) + "\n"
 
 
 if __name__ == "__main__":
-    bad, *rest = check()
-    text = page(*rest)
-    if sys.argv[1:] == ["--check"]:
-        try:
-            if read("coverage.md") != text:
-                bad.append("coverage.md is out of date: run coverage.py")
-        except OSError:
-            bad.append("coverage.md is missing: run coverage.py")
-    if bad:
-        sys.exit("\n".join(bad))
-    if sys.argv[1:] != ["--check"]:
-        with open(os.path.join(HERE, "coverage.md"), "w", encoding="utf-8") as f:
-            f.write(text)
-    print(f"Wiring matches: {len(rest[0])} wires, {len(rest[1])} parts, {len(rest[2])} tests")
+    checking, wrong = sys.argv[1:] == ["--check"], False
+    for name, (_, out, _, _) in BOARDS.items():
+        bad, *rest = check(name)
+        text = page(name, *rest)
+        if checking:
+            try:
+                if read(out) != text:
+                    bad.append(f"{out} is out of date: run coverage.py")
+            except OSError:
+                bad.append(f"{out} is missing: run coverage.py")
+        elif not bad:
+            with open(os.path.join(HERE, out), "w", encoding="utf-8") as f:
+                f.write(text)
+        wrong = wrong or bool(bad)
+        print("\n".join(f"{name}: {b}" for b in bad) or
+              f"{name}: wiring matches, {len(rest[0])} wires, {len(rest[1])} parts, {len(rest[2])} tests")
+    sys.exit(wrong)

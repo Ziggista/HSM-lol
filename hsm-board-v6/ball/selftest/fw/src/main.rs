@@ -1,4 +1,5 @@
-//! Self-test of the ball board, HSM6B (STM32H7S3L8H6H).
+//! Self-test of the family 6 boards: the ball board HSM6B (STM32H7S3L8H6H) and,
+//! with the feature `legs`, the 100-leg board HSM6 (STM32H7S3V8T6).
 //!
 //! It runs by itself at every start, shows each group of tests on one of the
 //! eight debug lights and the verdict on the main one, asks the operator on
@@ -12,11 +13,15 @@
 #![no_std]
 #![no_main]
 
+#[cfg_attr(feature = "legs", path = "legs.rs")]
+#[cfg_attr(not(feature = "legs"), path = "ball.rs")]
+mod board;
 mod own;
 mod pins;
 mod rig;
 mod start;
 mod usb;
+mod window;
 
 use cortex_m_rt::{entry, exception};
 use rig::Rig;

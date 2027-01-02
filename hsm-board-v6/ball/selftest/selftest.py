@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Runs the factory test of a family 6 ball board (HSM6B) together with a PC.
+"""Runs the factory test of a family 6 board together with a PC: the ball board
+(HSM6B) or the 100-leg board (HSM6).
 
     python selftest.py --load     load the self-test first, through SERIAL USB
     python selftest.py            test: plug in both USB cables and follow the words
@@ -20,14 +21,15 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-IMAGE = os.path.join(HERE, "selftest.bin")
+# The name each board reports, and what it is called here.
+BOARDS = {"HSM6": "the 100-leg board", "HSM6B": "the ball board"}
 PC, CONSOLE = (0x1209, 0x0001), (0x1A86, 0x7523)
 # Every line the board has to report.  One that is missing is a failure.
-TESTS = """core-supply supply main-crystal time-crystal memory own-flash random sha256 ram-32mb flash-64mb
+TESTS = """core-supply supply main-crystal time-crystal memory own-flash random sha256 big-ram flash-64mb
 backup-a backup-b backup-lock se052f w72 light-chip approve-wire screen lights-seen keys switches case-switch
 reset-button serial-usb pc-usb coin-cell""".split()
 # What each light from 0 to 7 stands for, as on the board.
-LIGHTS = ["main chip and power", "32 MB memory", "64 MB flash", "backup chips", "SE052F", "W72",
+LIGHTS = ["main chip and power", "outside memory", "64 MB flash", "backup chips", "SE052F", "W72",
           "screen, lights, keys, switches", "USB and coin cell"]
 
 
@@ -39,7 +41,7 @@ class Watch:
     """Follows what the board says on SERIAL USB, whatever happens to it."""
 
     def __init__(self, chip=None, show=print):
-        self.chip, self.show = chip, show
+        self.chip, self.show, self.board = chip, show, None
         self.got, self.result, self.ask, self.log, self.rest = {}, None, None, [], b""
         self.changed = False
 
@@ -55,11 +57,11 @@ class Watch:
         t = text.split(None, 2)
         if t[0] == "SELFTEST" and len(t) == 3:
             what, chip = (t[2].split() + [""])[:2]
-            if what != "HSM6B" or t[1] != "2":
+            if what not in BOARDS or t[1] != "2":
                 raise Trouble("This board runs the self-test of another board or version: " + text)
             if self.chip and chip != self.chip:
                 raise Trouble("This is another board than the one the test started with.")
-            self.chip, self.got, self.result = chip, {}, None
+            self.chip, self.got, self.result, self.board = chip, {}, None, what
         elif not self.chip:
             return  # half of an older report
         elif t[0] in ("PASS", "FAIL", "SKIP") and len(t) > 1 and t[1] in TESTS:
@@ -183,7 +185,7 @@ class Run:
         now = datetime.datetime.now()
         name = os.path.join(folder, f"{self.watch.chip}-{now:%Y%m%d-%H%M%S}.txt")
         with open(name, "w", encoding="utf-8") as f:
-            f.write(f"HSM6B, chip {self.watch.chip}, {now:%Y-%m-%d %H:%M:%S}\n{self.verdict()}\n\n")
+            f.write(f"{self.watch.board}, chip {self.watch.chip}, {now:%Y-%m-%d %H:%M:%S}\n{self.verdict()}\n\n")
             f.writelines(f"{w} {n} {why}".rstrip() + "\n" for n, (w, why) in self.results().items())
             f.write("\nWhat the board said:\n" + "\n".join(self.watch.log) + "\n")
         return name
@@ -196,22 +198,36 @@ def cube():
     ) if os.path.exists(p)), None)
 
 
-def load_command(tool, device):
+def image(board):
+    return os.path.join(HERE, f"selftest-{board}.bin")
+
+
+def load_command(tool, device, board):
     """The chip's own loader, over SERIAL USB.  It always uses even parity."""
-    return [tool, "-c", f"port={device}", "br=115200", "P=EVEN", "-e", "all", "-d", IMAGE, "0x08000000", "-v"]
+    return [tool, "-c", f"port={device}", "br=115200", "P=EVEN", "-e", "all", "-d", image(board), "0x08000000", "-v"]
 
 
-def load(device):
-    if not os.path.exists(IMAGE):
-        raise Trouble("selftest.bin is missing. Build it with build.sh first.")
+def which_board(ask=input):
+    """A wrong answer does no harm: the screen then says WRONG TEST."""
+    while True:
+        a = ask("Look at U1, the main chip. Does it have legs along its edges? (y/n) ").strip().lower()
+        if a[:1] in ("y", "n"):
+            return "HSM6" if a[0] == "y" else "HSM6B"
+
+
+def load(device, board):
+    board = board or which_board()
+    if not os.path.exists(image(board)):
+        raise Trouble(f"selftest-{board}.bin is missing. Build it with build.sh first.")
     tool = cube()
     if not tool:
         raise Trouble("Install STM32CubeProgrammer first.")
+    print(f"Loading the test for {BOARDS[board]}, {board}.")
     print("This erases the main chip. Never do it on a box that holds keys.")
     print("Plug in SERIAL USB. Then hold BOOT, plug in PC, and let go of BOOT.")
     if input("Type ERASE to go on: ").strip() != "ERASE":
         raise Trouble("Nothing was loaded.")
-    if subprocess.call(load_command(tool, device())):
+    if subprocess.call(load_command(tool, device(), board)):
         raise Trouble("Loading failed. Unplug PC, hold BOOT while you plug it in again, and try once more.")
     input("Loaded. Unplug PC, plug it in again without BOOT, then press Enter. ")
 
@@ -251,6 +267,7 @@ class Real:
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("--load", action="store_true")
+    a.add_argument("--board", choices=list(BOARDS), help="which test to load, without being asked")
     a = a.parse_args()
     try:
         world = Real()
@@ -259,7 +276,7 @@ def main():
     run = Run(world)
     try:
         if a.load:
-            load(world.device)
+            load(world.device, a.board)
         print("The lights from 0 to 7: " + "; ".join(f"{i} {n}" for i, n in enumerate(LIGHTS)))
         run.follow()
     except KeyboardInterrupt:

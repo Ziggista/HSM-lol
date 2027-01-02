@@ -7,9 +7,12 @@ use embassy_stm32::pac::{self, rcc::vals::Rtcsel, PWR, RCC};
 use embassy_stm32::rcc::*;
 use embassy_stm32::time::Hertz;
 use embassy_stm32::Peripherals;
+use selftest_core::LEGS;
 
 pub struct Start {
     pub p: Peripherals,
+    /// This is the other kind of board than the program was built for.
+    pub other: bool,
     /// The 24 MHz crystal runs.
     pub hse: bool,
     /// The 32.768 kHz crystal runs.
@@ -70,6 +73,17 @@ pub fn hung(id: u32) -> bool {
 }
 pub fn forget_hangs() {
     set(Hung, 0);
+}
+
+/// Is this the chip with 100 legs?  `None`: neither board's chip, or ST left
+/// no note of it.
+fn package() -> Option<bool> {
+    // SAFETY: ST's package number, as its LL_GetPackageType reads it.
+    match unsafe { (0x08FF_F80C as *const u32).read_volatile() } >> 16 & 15 {
+        2 => Some(true),
+        12 | 13 => Some(false),
+        _ => None,
+    }
 }
 
 /// The clock's second of the day.
@@ -163,9 +177,11 @@ pub fn up() -> Start {
     c.rcc.apb4_pre = APBPrescaler::DIV2;
     c.rcc.apb5_pre = APBPrescaler::DIV2;
     c.rcc.voltage_scale = VoltageScale::LOW;
-    // The board joins the chip's linear regulator to the core supply, so
-    // only the switching one may run.
-    c.rcc.supply_config = SupplyConfig::DirectSMPS;
+    // The ball board joins the chip's linear regulator to the core supply, so
+    // only the switching one may run.  The 100-leg chip has only the linear
+    // one.  So this goes by the chip, whatever the program was built for.
+    let legs = package().unwrap_or(LEGS);
+    c.rcc.supply_config = if legs { SupplyConfig::LDO } else { SupplyConfig::DirectSMPS };
     c.rcc.mux.spi1sel = mux::Spi123sel::PLL1_Q;
     c.rcc.mux.adcsel = mux::Adcsel::PER;
     c.rcc.ls = if lse { ls } else { LsConfig::default_lsi() };
@@ -211,10 +227,10 @@ pub fn up() -> Start {
     outside(false);
     // SAFETY: start-up, nothing else uses it.
     unsafe { cortex_m::Peripherals::steal() }.SCB.enable_icache();
-    Start { p, hse, lse, cell, button }
+    Start { p, other: legs != LEGS, hse, lse, cell, button }
 }
 
-/// Lets the processor at the 32 MB memory's window, or keeps it out of all
+/// Lets the processor at the outside memory's window, or keeps it out of all
 /// outside memory.  It may otherwise read ahead there by itself, and that
 /// stops it for good while the port isn't set up.
 pub fn outside(open: bool) {
@@ -234,7 +250,7 @@ pub fn outside(open: bool) {
     set(0, 0x6000_0000, NO_CODE | SIZE(29));
     set(1, 0x8000_0000, NO_CODE | SIZE(29));
     // All access, normal memory, not cached.
-    set(2, 0x9000_0000, if open { NO_CODE | 3 << 24 | 1 << 19 | 1 << 18 | SIZE(25) } else { 0 });
+    set(2, 0x9000_0000, if open { NO_CODE | 3 << 24 | 1 << 19 | 1 << 18 | SIZE(if LEGS { 23 } else { 25 }) } else { 0 });
     // SAFETY: everything else keeps the processor's default map.
     unsafe { m.ctrl.write(0b101) };
     cortex_m::asm::dsb();

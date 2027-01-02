@@ -1,6 +1,6 @@
 //! Each check against a working model of its chip, then against the faults a
 //! factory makes: a missing chip, an open or shorted wire, two swapped ones.
-use selftest_core::{guide, keys, list::Test, memory, psram, quad, secure, w72, Delay, Fail, Outcome, Pass, Skip};
+use selftest_core::{guide, hyper, keys, list::Test, memory, psram, quad, secure, w72, Delay, Fail, Outcome, Pass, Skip};
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
 // ─── Backup chips ────────────────────────────────────────────────────────────
@@ -233,6 +233,7 @@ impl W25 {
     }
 }
 impl quad::Flash for W25 {
+    const FOUR: bool = true;
     fn command(&mut self, op: u8, addr: Option<u32>, dummy: u8, four: bool, data: quad::Data) -> bool {
         use quad::Data::*;
         if self.dead_bus {
@@ -283,6 +284,49 @@ impl quad::Flash for W25 {
             _ => panic!("unexpected command {op:02X}"),
         }
         true
+    }
+}
+
+/// The same chip on the 100-leg board: one data line each way.
+struct One(W25);
+impl Delay for One {
+    fn delay_us(&mut self, us: u32) {
+        self.0.delay_us(us);
+    }
+}
+impl quad::Flash for One {
+    const FOUR: bool = false;
+    fn command(&mut self, op: u8, addr: Option<u32>, dummy: u8, four: bool, data: quad::Data) -> bool {
+        assert!(!four && dummy == 0);
+        match (op, data) {
+            (0x12, quad::Data::Write(d)) => {
+                let (qe, stuck) = (self.0.qe, self.0.stuck);
+                // The model writes whole bytes here, whatever the other lines do.
+                (self.0.qe, self.0.stuck) = (true, stuck & 1);
+                let ok = self.0.command(0x34, addr, 0, true, quad::Data::Write(d));
+                (self.0.qe, self.0.stuck) = (qe, stuck);
+                ok
+            }
+            (0x34 | 0x6C, _) => panic!("four lines aren't there"),
+            (op, d) => self.0.command(op, addr, dummy, four, d),
+        }
+    }
+}
+#[test]
+fn flash_on_one_line() {
+    let go = |change: fn(&mut W25)| {
+        let mut f = One(w25());
+        change(&mut f.0);
+        quad::test(&mut f, 7, false)
+    };
+    assert_eq!(go(|_| ()), Ok(()));
+    // Lines 2 and 3 only have pull-ups there, and the IM version will do.
+    assert_eq!(go(|f| (f.id[1], f.qe) = (0x70, false)), Ok(()));
+    assert!(go(|f| f.stuck = 1).is_err() && go(|f| f.stuck = 2).is_err());
+    for lost in [1 << 20, 1 << 24, 1 << 25] {
+        let mut f = One(w25());
+        f.0.lost = lost;
+        assert_eq!(quad::test(&mut f, 7, false), Err("read back wrong data"));
     }
 }
 
@@ -749,6 +793,8 @@ impl psram::Ram for Aps {
         self.sixteen = sixteen;
         true
     }
+}
+impl psram::Mem for Aps {
     fn read(&mut self, at: u32, b: &mut psram::Block) -> bool {
         let a = (at & !self.lost) as usize;
         b.copy_from_slice(&self.mem[a..a + 64]);
@@ -779,6 +825,68 @@ fn ram(change: impl FnOnce(&mut Aps)) -> (Result<(), &'static str>, psram::Found
     assert_eq!(m.mode & 0x40, if m.stays8 { m.mode & 0x40 } else { 0 }, "left as after power-on");
     (r, f)
 }
+/// The 100-leg board's memory: the same cells behind other commands.
+struct Hyper {
+    m: Aps,
+    id: [[u8; 2]; 2],
+    open: bool,
+}
+impl Delay for Hyper {
+    fn delay_us(&mut self, us: u32) {
+        self.m.delay_us(us);
+    }
+}
+impl psram::Mem for Hyper {
+    fn read(&mut self, at: u32, b: &mut psram::Block) -> bool {
+        assert!(self.open);
+        self.m.read(at, b)
+    }
+    fn write(&mut self, at: u32, b: &psram::Block) -> bool {
+        assert!(self.open);
+        self.m.write(at, b)
+    }
+}
+impl hyper::Ram for Hyper {
+    fn register(&mut self, at: u32) -> Option<[u8; 2]> {
+        assert!(!self.open && at % 2 == 0);
+        let v = self.id[at as usize / 2].map(|x| self.m.wires(x.into()) as u8);
+        (!self.m.gone).then_some(v)
+    }
+    fn open(&mut self) -> bool {
+        self.open = true;
+        !self.m.dead_bus
+    }
+    fn close(&mut self) {
+        self.open = false;
+    }
+}
+fn hyper(size: u32, change: impl FnOnce(&mut Hyper)) -> (Result<(), &'static str>, psram::Found) {
+    let mut h = Hyper { m: aps(size), id: [[0x0C, 0x81], [0, 1]], open: false };
+    change(&mut h);
+    let mut f = psram::Found::default();
+    let r = hyper::test(&mut h, size, &mut f);
+    assert!(!h.open || h.m.dead_bus, "left closed");
+    (r, f)
+}
+#[test]
+fn hyper_ram() {
+    assert_eq!(hyper(hyper::SIZE, |_| ()), (Ok(()), psram::Found::default()));
+    assert_eq!(hyper(SMALL, |h| h.m.gone = true).0, Err("no answer"));
+    assert!(hyper(SMALL, |h| h.m.dead_bus = true).0.is_err());
+    // The 16 MB one, and an older 8 MB one.
+    assert!(hyper(SMALL, |h| h.id[0] = [0x0D, 0x81]).0.is_err());
+    assert!(hyper(SMALL, |h| h.id[1] = [0, 0]).0.is_err());
+    for i in 0..8 {
+        assert!(hyper(SMALL, |h| h.m.low = 1 << i).0.is_err(), "D{i} low");
+        assert!(hyper(SMALL, |h| h.m.high = 1 << i).0.is_err(), "D{i} high");
+    }
+    // One the ID happens not to show is named.
+    assert_eq!(hyper(SMALL, |h| h.m.low = 1 << 5), (Err("bad data wires"), psram::Found { wires: 1 << 5, at: None }));
+    assert!(hyper(SMALL, |h| h.m.lost = 1 << 12).0.is_err());
+    assert!(hyper(SMALL, |h| h.m.dead = Some(700_001)).0.is_err());
+    assert!(hyper(SMALL, |h| h.m.forgets = true).0.is_err());
+}
+
 #[test]
 fn good_ram_full_size() {
     let mut f = psram::Found::default();

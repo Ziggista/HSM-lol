@@ -3,3 +3,7 @@ name = "selftest-core"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
+
+[features]
+# The 100-leg board, HSM6, in place of the ball board, HSM6B.
+legs = []

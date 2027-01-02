@@ -1,4 +1,4 @@
-# What the factory test covers
+# What the factory test covers on the ball board, HSM6B
 
 Made by [`coverage.py`](coverage.py) from the board's own files. All 141 wires and 181 parts are in this table, and the program's pins match the board's. The names are those of the 26 tests in the report.
 
@@ -10,8 +10,8 @@ Made by [`coverage.py`](coverage.py) from the board's own files. All 141 wires a
 | Main chip | the program loads and runs, `memory`, `own-flash`, `random`, `sha256` | Its other built-in units, and work at full speed |
 | 24 MHz crystal | `main-crystal` |  |
 | Clock crystal | `time-crystal` | Exact time: the limit is 200 ppm |
-| 32 MB memory's 1.8 V | `ram-32mb`, **meter** |  |
-| 32 MB memory | `ram-32mb` | Its speed: tested at 50 MHz, far below its limit |
+| 32 MB memory's 1.8 V | `big-ram`, **meter** |  |
+| 32 MB memory | `big-ram` | Its speed: tested at 50 MHz, far below its limit |
 | 64 MB flash | `flash-64mb` | Most of its cells, and its speed: 50 MHz |
 | Backup chip A | `backup-a` | Most of its cells. R57 missing may not show |
 | Backup chip B | `backup-b` | Most of its cells. R60 missing may not show |
@@ -28,7 +28,7 @@ Made by [`coverage.py`](coverage.py) from the board's own files. All 141 wires a
 | Light by APPROVE | `approve-wire`, `lights-seen`, **by eye** |  |
 | Key board's APPROVE light | `lights-seen`, **by eye** | Needs the key board. The test plug doesn't show it |
 | Power lights, ON and W72 | `lights-seen`, **by eye** |  |
-| Screen | `screen`, `lights-seen`, **by eye** | Needs a screen plugged in |
+| Screen | `screen`, `lights-seen`, **by eye** | The chip finds a missing screen, only the eye finds bad dots |
 | Keys and switches 1 to 4 | `keys` | A surge part, D5 to D7, that is missing on a wire it only protects |
 | Switch 5, erase arm | `switches` |  |
 | Switch 7, spare | `switches` |  |
