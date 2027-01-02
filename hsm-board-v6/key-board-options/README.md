@@ -1,6 +1,6 @@
 # Key board options
 
-Five ways to make the key board for the HSM box, each priced for a set of 5. Nothing is drawn or ordered.
+Five ways to make the key board for the HSM box, each priced for a set of 5. Option 1 was chosen and is [now drawn](../soft-keys/README.md). Nothing is ordered.
 
 **Recommended: option 1, soft-click buttons fitted by the factory.** It is the cheapest at JLCPCB with proper-size keys, it arrives with every button soldered, and it is shorter than today's board.
 

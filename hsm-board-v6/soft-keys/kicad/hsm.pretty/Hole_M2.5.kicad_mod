@@ -1,0 +1,12 @@
+(footprint "Hole_M2.5"
+	(version 20241229)
+	(generator "footprint.py")
+	(layer "F.Cu")
+	(descr "2.7 mm hole for M2.5, with room for a 5 mm round screw head")
+	(property "Reference" "REF**" (at 0 -3.5 0) (layer "F.SilkS") (effects (font (size 1 1) (thickness 0.15))))
+	(property "Value" "Hole_M2.5" (at 0 3.5 0) (layer "F.Fab") (effects (font (size 1 1) (thickness 0.15))))
+	(attr exclude_from_pos_files exclude_from_bom)
+	(fp_circle (center 0 0) (end 2.5 0) (stroke (width 0.1) (type solid)) (fill no) (layer "F.Fab"))
+	(fp_circle (center 0 0) (end 2.6 0) (stroke (width 0.05) (type solid)) (fill no) (layer "F.CrtYd"))
+	(pad "" np_thru_hole circle (at 0 0) (size 2.7 2.7) (drill 2.7) (layers "*.Cu" "*.Mask"))
+)
