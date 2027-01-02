@@ -9,12 +9,8 @@ def at(r,turn=True):
 def save(n,rows):
     with open(D+'fab/'+n,'w',newline='',encoding='utf-8') as h: csv.writer(h).writerows(rows)
 name=lambda r:str(F[r].GetFPID().GetLibItemName())
-import os
-for kind,parts in(('ball',PARTS[:2]),('100-leg',PARTS)):   # the ball board takes the pin row J1, the 100-leg board takes the cable connector J2
-    os.makedirs(D+'fab/'+kind,exist_ok=True); refs=[r for p in parts for r in p[1]]
-    save(kind+'/bom-jlcpcb.csv',[['Comment','Designator','Footprint','JLCPCB Part #']]+[[m,','.join(r),name(r[0]),c] for m,r,c,_ in parts])
-    pcbway=[[','.join(r),len(r),m,name(r[0]),'factory',n] for m,r,c,n in parts]+([['J1',1,'1x12 pin row, 2.54 mm, 6 mm pins, 11.5 mm long over all','through hole','factory','PUT IT ON THE BACK, long pins pointing away from the board. Any plain brand']] if kind=='ball' else [])
-    save(kind+'/bom-pcbway.csv',[['Line','Designator','Qty per board','Manufacturer part','Package','Fitted by','Note']]+[[i+1]+l for i,l in enumerate(pcbway)])
-    for n in('jlcpcb','pcbway'): save(f'{kind}/cpl-{n}.csv',[['Designator','Mid X','Mid Y','Layer','Rotation']]+[at(r) for r in refs])
-    print(kind,len(refs),'surface parts a board')
-assert {r for p in PARTS for r in p[1]}=={r for r,f in F.items() if not f.IsExcludedFromBOM()}
+refs=[r for p in PARTS for r in p[1]]
+save('bom-jlcpcb.csv',[['Comment','Designator','Footprint','JLCPCB Part #']]+[[m,','.join(r),name(r[0]),c] for m,r,c,_ in PARTS])
+save('bom-pcbway.csv',[['Line','Designator','Qty per board','Manufacturer part','Package','Fitted by','Note']]+[[i+1,','.join(r),len(r),m,name(r[0]),'factory',n] for i,(m,r,c,n) in enumerate(PARTS)])
+for n in('jlcpcb','pcbway'): save(f'cpl-{n}.csv',[['Designator','Mid X','Mid Y','Layer','Rotation']]+[at(r) for r in refs])
+assert set(refs)=={r for r,f in F.items() if not f.IsExcludedFromBOM()}; print(len(refs),'parts a board')
