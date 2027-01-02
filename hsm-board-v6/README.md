@@ -26,7 +26,7 @@ This is ["Large" rev C](../hsm-board-v5c/README.md) with a faster main chip (STM
 
 1. **The memory encryption freezes the chip.** ST's block encryption of outside memory locks up the STM32H7S, and ST has published no fix. Stream encryption works, but is only safe for data that is written once. **The design never uses block encryption,** so [the freeze can be avoided](memory-encryption-freeze.md), in firmware that isn't written or tested. If stream encryption fails on this board too, the program can run without it at little loss.
 2. **The first-choice memory chip is out of stock.** Mouser had none of the APS6408L-3OBM-BA on 31 December 2026, and expects 7,894 on 19 February 2027. **The APS6408L-3OBMX-BA fits the same pads.** It is the wider-temperature version, and Mouser had 1,926 at US$4.99. The price below uses it.
-3. **Five kinds of chip and the key switches must be bought through JLCPCB first.** It holds them for your order, so you don't post anything. [How to order](order.md) lists them, with prices.
+3. **Six kinds of chip and the key switches must be bought through JLCPCB first.** It holds them for your order, so you don't post anything. [How to order](order.md) lists them, with prices.
 4. **JLCPCB has backup chips on the shelf for 5 boxes, not for 10.** On 1 January 2027 its page showed 11 of the M95P32-IXMNT/E (C5267629). 10 boxes need 20, so they need its pre-order, estimated at US$2.88 each. Mouser had 65,380 at US$1.30 for 10 or more. The 1 MB M95P08-IXMNT/E fits the same pads, but has no room for the [second and third copy of the firmware](storage.md).
 5. **Look at the factory's placement preview.** See [angles to check](#angles-to-check).
 
