@@ -22,3 +22,18 @@ Two traps:
 
 - A ground fill must be redone after the board file is reloaded, or KiCad's check reports false errors.
 - KiCad's part angles aren't JLCPCB's. Five chips on version 3 would have been a quarter turn out.
+
+## Check every board
+
+`check_boards.py` runs KiCad's layout and schematic checks on every board in the repository and prints the errors and warnings for each. It works on copies, so it never changes a board. It needs Python 3.9 or later and KiCad 9, the version the boards were made with. Saving a board in KiCad 10 would change its file format.
+
+On Windows, install KiCad for your own account, without admin rights, then run the check with KiCad's own Python:
+
+```powershell
+winget install --id KiCad.KiCad --version 9.0.8 -e --scope user
+& "$env:LOCALAPPDATA\Programs\KiCad\9.0\bin\python.exe" hsm-tools\check_boards.py
+```
+
+Add part of a path, such as `hsm-board-v6`, to check only those boards, and `--out FOLDER` to keep the full reports. It exits with 0 for no errors, 1 for errors and 2 if a check couldn't run.
+
+On 2 January 2027, KiCad 9.0.8 found no errors on any of the 15 boards. Most of the warnings say that a part differs from KiCad's library copy, or that its library isn't set up.
