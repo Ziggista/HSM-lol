@@ -20,9 +20,9 @@ This describes the merged code (`firmware` branch, commit [`d581920`](https://gi
 | | |
 | --- | --- |
 | ![From above, without the screen](renders/top.jpg)<br>From above, without the screen | ![From an angle, without the screen](renders/angle.jpg)<br>Without the screen, `SERIAL USB` in front |
-| ![Main chip, working memory and flash](renders/close-main-chip.jpg)<br>Main chip, 32 MB working memory, 64 MB flash and `PC` socket | ![The W72 corner](renders/close-w72.jpg)<br>The W72 second chip and its debug pins |
+| ![Main chip, working memory and flash](renders/close-main-chip.jpg)<br>Main chip, 32 MB working memory, 64 MB flash and `PC` socket | ![The W72 corner](renders/close-w72.jpg)<br>The W72 second chip, and the socket for the key cable |
 
-[The back](renders/back-rendered.jpg) has no parts on it. The pictures are drawn from the design files. KiCad has no 3D model of the main chip and the working memory, so those two are plain blocks of the right size. The lettering on the chips is a guess at the style.
+[The back](renders/back-rendered.jpg) has no parts on it. The pictures are drawn from the design files. KiCad has no usable 3D model of the main chip, the working memory and the two power coils, so those are plain blocks of the right size. The lettering on the chips is a guess at the style.
 
 ## Data paths
 
