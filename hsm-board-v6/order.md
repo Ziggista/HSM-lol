@@ -2,6 +2,8 @@
 
 For 5 boxes with the 100-leg board. Nothing has been ordered.
 
+**No key switches to solder:** use the [soft-click key board](soft-keys/README.md) in place of rev C's. Take all its files from that page. In the PCBWay note below, leave out the two sentences about the 21 switch places. You then print 21 small caps a box.
+
 | | [PCBWay](#pcbway-one-order) | [JLCPCB](#jlcpcb-parts-first-then-boards) |
 | --- | --- | --- |
 | Least for you to do | **Yes.** Upload once, answer its questions, pay its quote | You buy 6 kinds of chip first, wait, then order the boards |
@@ -84,7 +86,7 @@ The old 12-hole rows, `J7` and `J1`, are still there and wired the same, but sta
 
 ## What's left for you with either factory
 
-- Solder the key switches **before you join the boards**, because the main board covers the back of `APPROVE`. Each box needs 21 MX switches with 5 pins, so 105 for 5 boxes. Push each one flat against the board, then solder its two metal pins on the back.
+- Rev C's key board only: solder the key switches **before you join the boards**, because the main board covers the back of `APPROVE`. Each box needs 21 MX switches with 5 pins, so 105 for 5 boxes. Push each one flat against the board, then solder its two metal pins on the back.
 - Plug in a 1.3 inch SH1106 I2C screen with 4 pins, in the order `GND VCC SCL SDA`. Many are sold with `VCC` first, and those would be powered backwards. JLCPCB can't fit it.
 - Clip in a CR2032 cell.
 - Join the two boards with [the cable](#the-cable) and two 11 mm M2.5 spacers.

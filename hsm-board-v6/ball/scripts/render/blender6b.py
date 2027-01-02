@@ -1,8 +1,11 @@
 """Pictures of the family 6 ball board in Blender (Cycles), made like rev C's.
 Needs `pip install bpy`, export6b.sh's files and colour.json from colour6b.py, all in the folder W.
-Usage: python blender6b.py W view [samples] [scale%]     views: main back angle screen c-main c-power c-w72 c-usb"""
-import bpy,json,math,sys,re
+Usage: python blender6b.py W view [samples] [scale%], or blender -b -P blender6b.py -- W view ...  Set FONTS to the DejaVu folder if it isn't the Linux one.
+    views: main back angle screen c-main c-power c-w72 c-usb"""
+import bpy,json,math,sys,re,os
 from mathutils import Vector,Matrix
+if '--' in sys.argv: sys.argv=sys.argv[sys.argv.index('--'):]
+FONTS=os.environ.get('FONTS','/usr/share/fonts/truetype/dejavu')
 W=sys.argv[1].rstrip('/')+'/'; COL=json.load(open(W+'colour.json')); MOD=json.load(open(W+'models.json')); mm=.001; T0=1.6     # the export's zero is the bottom of the board
 D=bpy.data
 def mat(name,rgb,metal=0,rough=.5,alpha=1,emit=0,coat=0,trans=0,ior=1.5):
@@ -31,6 +34,8 @@ def library(o,ref,models):
     n=o.name.split(' ')[0].split('.')[0]; m=' '.join(models)
     old=o.data.materials[0]; c=tuple(old.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value)[:3] if old and old.use_nodes else (.5,.5,.5)
     r,g,b=c
+    if 'Keystone' in m and abs(r-.221)<.02: return mat('steel',(.62,.61,.60),1,.3)
+    if 'Hirose_FH12' in m: return mat('steel',(.62,.61,.60),1,.3) if .55<r<.72 and b>.5 else mat('flap',(.10,.055,.03),0,.45) if r-b>.1 and r<.5 else PLASTIC() if r<.05 else mat('white',(.80,.79,.75),0,.5)
     if 'LED_KT' in m:
         col=(.02,.85,.16) if 'G.step' in m else (.95,.03,.02)
         if n=='lens': return mat('lens'+m[-6],tuple(.12+.88*v for v in col),0,.12,.62)
@@ -90,7 +95,7 @@ FONT={}
 def font(p):
     if p not in FONT: FONT[p]=D.fonts.load(p)
     return FONT[p]
-def text(s,x,y,z,size,rot=0,m=None,f='/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',width=None):
+def text(s,x,y,z,size,rot=0,m=None,f=FONTS+'/DejaVuSans.ttf',width=None):
     c=D.curves.new('t','FONT'); c.body=s; c.size=size*mm; c.align_x='CENTER'; c.align_y='CENTER'; c.extrude=.00001; c.font=font(f); c.space_line=.9
     o=D.objects.new('text',c); bpy.context.collection.objects.link(o); o.data.materials.append(m or mat('laser',(.42,.42,.41),0,.7)); bpy.context.view_layer.update()
     if width and o.dimensions.x>width*mm: c.size*=width*mm/o.dimensions.x
@@ -100,6 +105,7 @@ MARK={'U1':('STM32H7S3\nL8H6H',1.5,1.15,10.5),'U13':('APS256XXN\nOB9',.9,1.2,5),
 def marks(n):
     out=[]
     block(n,'U1',13,13,.3,1.1); block(n,'U13',6,8,.3,1.15)
+    for r in('L1','L2'): coil(n,r)
     for r,(s,h,z,w) in MARK.items():
         p=MOD[n][r]; a=p['a']; 
         if r in('U3','U4','U8','U12'): a+=90
@@ -112,10 +118,14 @@ def block(n,r,w,h,z0,z1):
     v=o.modifiers.new('b','BEVEL'); v.width=.00008; v.segments=2; o.data.materials.append(PLASTIC())
     a=math.radians(p['a']); dx,dy=-w/2+1,h/2-1; x,y=dx*math.cos(a)-dy*math.sin(a),dx*math.sin(a)+dy*math.cos(a)
     bpy.ops.mesh.primitive_cylinder_add(radius=.35*mm,depth=.02*mm,location=((p['x']+x)*mm,(-p['y']+y)*mm,(T0+z1+.005)*mm)); bpy.context.object.data.materials.append(mat('mark',(.30,.30,.30),0,.7))
+def coil(n,r):
+    """KiCad's model of the two power coils (Sunlord SWPA3015S, 3 x 3 x 1.5 mm) comes out empty, so they are plain blocks of that size."""
+    p=MOD[n][r]; bpy.ops.mesh.primitive_cube_add(size=1,location=(p['x']*mm,-p['y']*mm,(T0+.77)*mm)); o=bpy.context.object; o.scale=(3*mm,3*mm,1.5*mm); bpy.ops.object.transform_apply(location=False,rotation=False)
+    v=o.modifiers.new('b','BEVEL'); v.width=.0003; v.segments=3; o.data.materials.append(mat('coil',(.06,.06,.065),0,.6))
 # as the firmware showed it on the emulated board
 def screen(n,dz=0):
     a=[o for o in D.objects if o.name.startswith('active_area')][-1]; P=[a.matrix_world@Vector(v) for v in a.bound_box]; c=sum(P,Vector())/8; z=max(p.z for p in P)/mm+.03
-    f='/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf'; g=mat('pix',(.55,.85,1),0,.5,1,3)
+    f=FONTS+'/DejaVuSansMono-Bold.ttf'; g=mat('pix',(.55,.85,1),0,.5,1,3)
     text('MAKE ROOT CA?\nLab root\nK1 to 2036-12-29\nEC121C03539E9442',c.x/mm,-c.y/mm,z,2.9,0,g,f,27)
 def world(bg=(.80,.82,.85),floor=None,size=.1):
     s=bpy.context.scene; w=D.worlds.new('w'); s.world=w; w.use_nodes=True; w.node_tree.nodes['Background'].inputs[0].default_value=(.75,.8,.9,1); w.node_tree.nodes['Background'].inputs[1].default_value=.35
@@ -135,16 +145,16 @@ def shot(out,cam,at,lens=70,res=(2400,1700),ortho=None,samples=160,up='Y',fstop=
     s.render.image_settings.file_format='PNG'; s.render.filepath=W+'b-'+out+'.png'; bpy.ops.render.render(write_still=True); print('done',out)
 V=sys.argv[2]; SAMP=int(sys.argv[3]) if len(sys.argv)>3 else 160; PCT=int(sys.argv[4]) if len(sys.argv)>4 else 100; EXP=-0.45
 bpy.ops.wm.read_factory_settings(use_empty=True)
-CENTRE=(.085,-.085); C=(85,-85); n='g_screen' if V=='screen' else 'g_main'; load(n); marks(n)
+CENTRE=(.085,-.0875); C=(85,-87.5); n='g_screen' if V=='screen' else 'g_main'; load(n); marks(n)
 if V=='screen': screen(n)
 if V=='back':
     world(floor=None); s=bpy.context.scene
     for l in [o for o in s.objects if o.type=='LIGHT']: l.location.z*=-1; l.rotation_euler=(Vector((*CENTRE,0))-l.location).to_track_quat('-Z','Y').to_euler()
     bpy.ops.mesh.primitive_plane_add(size=6,location=(*CENTRE,.0165)); bpy.context.object.data.materials.append(mat('floor',(.80,.82,.85),0,.6))
-    shot(V,(*C,-300),(*C,0),ortho=97,res=(2600,1560),samples=SAMP)
+    shot(V,(*C,-300),(*C,0),ortho=97,res=(2600,1700),samples=SAMP)
 else:
     world(floor=-3.2)
-    if V=='main': shot(V,(*C,300),(*C,0),ortho=97,res=(2600,1560),samples=SAMP)
+    if V=='main': shot(V,(*C,300),(*C,0),ortho=97,res=(2600,1700),samples=SAMP)
     if V in('angle','screen'): shot(V,(C[0]-62,C[1]-155,155),(C[0]-1,C[1]+1,2),lens=74,res=(2600,1800),samples=SAMP)
     close={'c-main':(101,83,1.35),'c-power':(114,78,1.1),'c-w72':(96,102,1.0),'c-usb':(122,77,1.1)}
     if V in close:
