@@ -1,7 +1,7 @@
 //! The board's wires put to use, and the order of the tests.
 
 use crate::start::{self, Cell, Keep, Start};
-use crate::{own, usb};
+use crate::{board::{fast, Big, Work}, own, usb};
 use embassy_stm32::adc::{self, Adc, SampleTime};
 use embassy_stm32::gpio::{AnyPin, Flex, Level, Output, Pull, Speed};
 use embassy_stm32::hash::{self, Algorithm, DataType, Hash};
@@ -12,7 +12,6 @@ use embassy_stm32::spi::{self, Spi};
 use embassy_stm32::time::Hertz;
 use embassy_stm32::usart::{self, Uart};
 use embassy_stm32::wdg::IndependentWatchdog;
-use embassy_stm32::xspi::{self, AddressSize, DummyCycles, TransferConfig, Xspi, XspiWidth};
 use embassy_stm32::{bind_interrupts, pac, peripherals, Peri};
 use embassy_time::{block_for, Duration, Instant};
 use guide::{Ask, Guide, Now};
@@ -41,7 +40,7 @@ impl Port {
 
 // ─── Wires ───────────────────────────────────────────────────────────────────
 
-struct Wait;
+pub struct Wait;
 impl Delay for Wait {
     fn delay_us(&mut self, us: u32) {
         block_for(Duration::from_micros(us.into()));
@@ -52,156 +51,15 @@ macro_rules! waits {
 }
 waits!(Backup, Big, Work, Se<'_>, W72<'_>);
 
-struct Backup {
-    spi: Spi<'static, Blocking, spi::mode::Master>,
-    cs: Output<'static>,
+pub struct Backup {
+    pub spi: Spi<'static, Blocking, spi::mode::Master>,
+    pub cs: Output<'static>,
 }
 impl memory::Spi for Backup {
     fn frame(&mut self, b: &mut [u8]) {
         self.cs.set_low();
         let _ = self.spi.blocking_transfer_in_place(b);
         self.cs.set_high();
-    }
-}
-
-struct Big(Xspi<'static, peripherals::XSPI2, Blocking>);
-impl quad::Flash for Big {
-    fn command(&mut self, op: u8, addr: Option<u32>, dummy: u8, four: bool, d: quad::Data) -> bool {
-        let t = TransferConfig {
-            iwidth: XspiWidth::SING,
-            instruction: Some(op.into()),
-            adwidth: if addr.is_some() { XspiWidth::SING } else { XspiWidth::NONE },
-            address: addr,
-            adsize: AddressSize::_32bit,
-            dwidth: match d {
-                quad::Data::None => XspiWidth::NONE,
-                _ if four => XspiWidth::QUAD,
-                _ => XspiWidth::SING,
-            },
-            dummy: if dummy == 8 { DummyCycles::_8 } else { DummyCycles::_0 },
-            ..Default::default()
-        };
-        match d {
-            quad::Data::None => self.0.blocking_command(&t),
-            quad::Data::Read(b) => self.0.blocking_read(b, t),
-            quad::Data::Write(b) => self.0.blocking_write(b, t),
-        }
-        .is_ok()
-    }
-}
-
-/// The 32 MB memory.
-///
-/// Registers and the eight-line data go as single commands.  On sixteen lines
-/// the memory counts in words, and ST's port translates for it in its "AP
-/// Memory 16 bits" mode.  ST's own code, and everybody else's that we found,
-/// uses that only through the window at 9000_0000h, so this does too.
-struct Work {
-    port: Xspi<'static, peripherals::XSPI1, Blocking>,
-    dog: &'static mut IndependentWatchdog<'static, peripherals::IWDG>,
-    window: bool,
-}
-const WINDOW: u32 = 0x9000_0000;
-impl Work {
-    fn command(op: u32, at: u32) -> TransferConfig {
-        TransferConfig {
-            iwidth: XspiWidth::OCTO,
-            instruction: Some(op),
-            adwidth: XspiWidth::OCTO,
-            address: Some(at),
-            adsize: AddressSize::_32bit,
-            addtr: true,
-            ..Default::default()
-        }
-    }
-    /// With data.  The memory starts with five waiting clocks for reading
-    /// and writing; the port counts one less.  Reads follow its strobes, so
-    /// they also fit when it needs longer.
-    fn data(op: u32, at: u32, width: XspiWidth) -> TransferConfig {
-        TransferConfig { dwidth: width, ddtr: true, dqse: true, dummy: DummyCycles::_4, ..Self::command(op, at) }
-    }
-    fn close(&mut self) {
-        if self.window {
-            cortex_m::asm::dsb();
-            start::outside(false);
-            // In the order of ST's driver: stop what runs, wait, then leave
-            // the mode.
-            let x = pac::XSPI1;
-            x.cr().modify(|w| w.set_abort(true));
-            let t = Instant::now();
-            while (x.sr().read().busy() || x.cr().read().abort()) && t.elapsed().as_millis() < 100 {}
-            x.fcr().write(|w| w.set_ctcf(true));
-            x.cr().modify(|w| {
-                w.set_tcen(false);
-                w.set_fmode(pac::xspi::vals::Fmode::B_0X0);
-            });
-            self.window = false;
-        }
-    }
-}
-impl psram::Ram for Work {
-    fn reset(&mut self) -> bool {
-        self.close();
-        let t = TransferConfig { addtr: false, ..Self::command(0xFF, 0) };
-        let ok = self.port.blocking_command(&t).is_ok();
-        Wait.delay_us(1000);
-        ok
-    }
-    fn register(&mut self, r: u32) -> Option<u8> {
-        let mut b = [0u8; 2];
-        self.port.blocking_read(&mut b, Self::data(0x40, r, XspiWidth::OCTO)).ok()?;
-        Some(b[0])
-    }
-    fn set_register(&mut self, r: u32, v: u8) -> bool {
-        // No waiting clocks and no strobes here.
-        let t = TransferConfig { dqse: false, dummy: DummyCycles::_0, ..Self::data(0xC0, r, XspiWidth::OCTO) };
-        self.port.blocking_write(&[v, v], t).is_ok()
-    }
-    fn lines(&mut self, sixteen: bool) -> bool {
-        self.close();
-        let kind: u8 = if sixteen { xspi::MemoryType::APMemory16Bits } else { xspi::MemoryType::APMemory }.into();
-        pac::XSPI1.cr().modify(|w| w.set_en(false));
-        pac::XSPI1.dcr1().modify(|w| w.set_mtyp(pac::xspi::vals::Mtyp::from_bits(kind)));
-        pac::XSPI1.cr().modify(|w| w.set_en(true));
-        if sixteen {
-            let (r, w) = (Self::data(0x20, 0, XspiWidth::HEXA), Self::data(0xA0, 0, XspiWidth::HEXA));
-            let only = |t| TransferConfig { address: None, ..t };
-            if self.port.enable_memory_mapped_mode(only(r), only(w)).is_err() {
-                return false;
-            }
-            // Lets the memory go after 32 idle clocks, so it can refresh.
-            pac::XSPI1.lptr().write(|w| w.set_timeout(32));
-            pac::XSPI1.cr().modify(|w| w.set_tcen(true));
-            self.window = true;
-            start::outside(true);
-        }
-        true
-    }
-    fn read(&mut self, at: u32, b: &mut psram::Block) -> bool {
-        if !self.window {
-            return self.port.blocking_read(&mut b[..], Self::data(0x20, at, XspiWidth::OCTO)).is_ok();
-        }
-        for (i, c) in b.chunks_exact_mut(8).enumerate() {
-            // SAFETY: inside the 32 MB window, which is open.
-            let v = unsafe { ((WINDOW + at) as *const u64).add(i).read_volatile() };
-            c.copy_from_slice(&v.to_le_bytes());
-        }
-        true
-    }
-    fn write(&mut self, at: u32, b: &psram::Block) -> bool {
-        if !self.window {
-            return self.port.blocking_write(&b[..], Self::data(0xA0, at, XspiWidth::OCTO)).is_ok();
-        }
-        for (i, c) in b.chunks_exact(8).enumerate() {
-            let v = u64::from_le_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]]);
-            // SAFETY: as above.
-            unsafe { ((WINDOW + at) as *mut u64).add(i).write_volatile(v) };
-        }
-        cortex_m::asm::dsb();
-        true
-    }
-    fn alive(&mut self) {
-        self.dog.pet();
     }
 }
 
@@ -355,6 +213,8 @@ impl expander::Regs for Lamps<'_> {
 pub struct Rig {
     pub uart: Port,
     dog: &'static mut IndependentWatchdog<'static, peripherals::IWDG>,
+    /// This is the other kind of board.
+    other: bool,
     hse: bool,
     lse: bool,
     cell: Cell,
@@ -416,27 +276,12 @@ impl Rig {
         let mut slow = spi::Config::default();
         slow.frequency = Hertz(8_000_000);
         let high = |p: Peri<'static, AnyPin>| Output::new(p, Level::High, Speed::Medium);
-        // 200 / 4 = 50 MHz for both fast ports: proves the wiring, not the
-        // speed.
-        let mut o = xspi::Config::default();
-        o.memory_type = xspi::MemoryType::Standard;
-        o.device_size = xspi::MemorySize::_64MiB;
-        o.chip_select_high_time = xspi::ChipSelectHighTime::_4Cycle;
-        o.clock_prescaler = 3;
-        o.sample_shifting = true;
-        let mut m = xspi::Config::default();
-        m.memory_type = xspi::MemoryType::APMemory;
-        m.device_size = xspi::MemorySize::_32MiB;
-        m.clock_prescaler = 3;
-        m.fifo_threshold = xspi::FIFOThresholdLevel::_2Bytes;
-        // The memory must be let go within a microsecond to refresh itself,
-        // and a run must not cross its 1 KB rows.
-        m.refresh = 45;
-        m.chip_select_boundary = 10;
+        let (big, work) = fast!(p, w, dog2);
 
         let mut r = Rig {
             uart: Port(u),
             dog,
+            other: s.other,
             hse: s.hse,
             lse: s.lse,
             cell: s.cell,
@@ -455,17 +300,8 @@ impl Rig {
                 spi: Spi::new_blocking(p.SPI3, w.B_SCK, w.B_MOSI, w.B_MISO, slow),
             },
             lock: Flex::new(w.BK_W),
-            big: Big(Xspi::new_blocking_quadspi(
-                p.XSPI2, w.F_SCK, w.F_MOSI, w.F_MISO, w.F_IO2, w.F_IO3, w.F_CS, o,
-            )),
-            work: Work {
-                port: Xspi::new_blocking_xspi_hexa_dqs_dual(
-                    p.XSPI1, w.M_CLK, w.M_D0, w.M_D1, w.M_D2, w.M_D3, w.M_D4, w.M_D5, w.M_D6, w.M_D7, w.M_D8, w.M_D9,
-                    w.M_D10, w.M_D11, w.M_D12, w.M_D13, w.M_D14, w.M_D15, w.M_CS, w.M_DQS0, w.M_DQS1, m,
-                ),
-                dog: dog2,
-                window: false,
-            },
+            big,
+            work,
             se: I2c::new_blocking(p.I2C2, w.SE_SCL, w.SE_SDA, i2c_config(100)),
             se_reset: Flex::new(w.SE_RST),
             w72: W72Pins {
@@ -581,6 +417,12 @@ impl Rig {
         if self.lse {
             start::set(Keep::Alive, start::second());
         }
+        if self.other {
+            // The light and the screen are on the same pins on both.
+            self.lamp(Lamp::Red);
+            let _ = self.draw(&panel::lines(["WRONG TEST", "", "LOAD THE", "OTHER ONE"]), false);
+            return block_for(Duration::from_millis(10));
+        }
         let on = ms % 1000 < 500;
         // After a failure the board is put aside, so nothing more is asked.
         let ask = if self.results.verdict() == Verdict::Fail { Ask::Nothing } else { self.guide.ask() };
@@ -693,7 +535,7 @@ impl Rig {
     }
 
     fn head(&mut self) {
-        self.uart.put(&[b"\r\nSELFTEST 2 HSM6B ", &uid(), b"\r\n"]);
+        self.uart.put(&[b"\r\nSELFTEST 2 ", BOARD.as_bytes(), b" ", &uid(), b"\r\n"]);
     }
 
     fn verdict(&mut self) {
@@ -718,16 +560,26 @@ impl Rig {
     /// All tests that need nobody, about 20 seconds.
     pub fn run(&mut self) {
         self.results = Results::default();
+        if self.other {
+            self.results.set(Test::CoreSupply, Fail("this self-test is for the other board: load the right one"));
+        }
         self.notes = [Note::default(); N];
         self.shown = (None, None);
         self.lamp(Lamp::Off);
         self.approve(false);
         self.eight(0);
-        // Says so itself if there is no screen.
+        // Its own test reports a missing screen.
         let _ = self.screen_on();
         let _ = self.draw(&panel::lines(["TESTING", "", "HANDS OFF", ""]), false);
         self.head();
-        self.step(Test::CoreSupply, |_, _| outcome(switcher()));
+        if self.other {
+            for t in ALL {
+                self.say(t);
+            }
+            self.verdict();
+            return;
+        }
+        self.step(Test::CoreSupply, |_, _| outcome(core_supply()));
         self.step(Test::Supply, Rig::supply);
         self.step(Test::MainCrystal, |r, _| if r.hse { Pass } else { Fail("24 MHz crystal doesn't start") });
         self.step(Test::TimeCrystal, Rig::crystals);
@@ -736,9 +588,9 @@ impl Rig {
         self.step(Test::OwnFlash, |_, _| outcome(own::test(seed)));
         self.step(Test::Random, Rig::random);
         self.step(Test::Sha256, Rig::sha);
-        self.step(Test::Ram32, |r, n| {
+        self.step(Test::BigRam, |r, n| {
             let mut f = psram::Found::default();
-            let o = psram::test(&mut r.work, psram::SIZE, &mut f);
+            let o = crate::board::test(&mut r.work, &mut f);
             for i in (0..16).filter(|i| f.wires >> i & 1 == 1) {
                 n.txt("D").num(i).txt(" ");
             }
@@ -997,7 +849,7 @@ impl Rig {
             return Fail("a screen wire is stuck low");
         }
         let Some(at) = [0x3C, 0x3D].into_iter().find(|&a| self.screen.blocking_write(a, &[0x00, 0xE3]).is_ok()) else {
-            return Skip("no screen plugged in");
+            return Fail(NO_SCREEN);
         };
         // Works for the SH1106 and the SSD1306: page mode, both charge pumps.
         const ON: [u8; 24] = [
@@ -1014,7 +866,7 @@ impl Rig {
     /// Four lines of text, or all white.  Only sends what changes.
     fn draw(&mut self, l: &Lines, white: bool) -> Outcome {
         let Some(at) = self.screen_at else {
-            return Skip("no screen plugged in");
+            return Fail(NO_SCREEN);
         };
         if self.shown.0 == Some((*l, white)) {
             return Pass;
@@ -1040,6 +892,7 @@ impl Rig {
     }
 }
 
+const NO_SCREEN: &str = "no screen answers";
 const LOCK_ON: &str = "DIP switch 8, the backup lock, is on: turn it off";
 
 fn uid() -> [u8; 24] {
@@ -1064,15 +917,16 @@ fn cycles() -> u32 {
     cortex_m::peripheral::DWT::cycle_count()
 }
 
-/// The core on its switching supply, which needs the coil L2.  A board with
-/// no coil never gets this far, and stays dark.
-fn switcher() -> Step {
+/// The ball board's core runs on the chip's switching supply, which needs the
+/// coil L2, and the 100-leg board's on the linear one.  A board with neither
+/// never gets this far, and stays dark.
+fn core_supply() -> Step {
     let v = pac::PWR.csr2().read();
-    if !v.sden() || v.ldoen() || v.bypass() {
+    if (v.sden(), v.ldoen(), v.bypass()) != (!LEGS, LEGS, false) {
         return Err("the core runs from the wrong supply");
     }
     if !pac::PWR.sr1().read().actvosrdy() {
-        return Err("the core supply isn't steady: check L2");
+        return Err("the core supply isn't steady");
     }
     Ok(())
 }

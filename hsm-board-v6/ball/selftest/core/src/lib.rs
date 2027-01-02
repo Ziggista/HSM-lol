@@ -1,11 +1,12 @@
-//! The checks of the ball board's (HSM6B) self-test, without any register: each one
-//! works through a small trait, so a PC can run it against good and faulty
+//! The checks of the family 6 self-test, for the ball board HSM6B and the 100-leg
+//! board HSM6, without any register: each one works through a small trait, so a PC can run it against good and faulty
 //! models of the chips (`tests/models.rs`).
 #![cfg_attr(not(test), no_std)]
 
 pub mod expander;
 pub mod font;
 pub mod guide;
+pub mod hyper;
 pub mod keys;
 pub mod list;
 pub mod memory;
@@ -15,6 +16,10 @@ pub mod psram;
 pub mod quad;
 pub mod secure;
 pub mod w72;
+
+/// Built for the 100-leg board?  Otherwise for the ball board.
+pub const LEGS: bool = cfg!(feature = "legs");
+pub const BOARD: &str = if LEGS { "HSM6" } else { "HSM6B" };
 
 /// What one check found.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

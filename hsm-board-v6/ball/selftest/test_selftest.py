@@ -170,6 +170,9 @@ class T(unittest.TestCase):
             w.feed(f"SELFTEST 2 HSM6B {'F' * 24}\r\n".encode())
         with self.assertRaises(s.Trouble):
             s.Watch().feed(f"SELFTEST 1 HSM5c {CHIP}\r\n".encode())
+        legs = s.Watch()
+        legs.feed(f"SELFTEST 2 HSM6 {CHIP}\r\n".encode())
+        self.assertEqual(legs.board, "HSM6")
 
     def test_silent_board(self):
         self.assertEqual(self.go(silent=True)[0], "FAIL")
@@ -180,7 +183,11 @@ class T(unittest.TestCase):
             self.assertEqual(re.findall(r'^    \w+ "([^"]+)" \d "', f.read(), re.M), s.TESTS)
 
     def test_loader(self):
-        c = s.load_command("tool", "COM7")
+        c = s.load_command("tool", "COM7", "HSM6")
+        self.assertTrue(c[8].endswith("selftest-HSM6.bin"), c)
+        answers = iter(["", "what", "N"])
+        self.assertEqual(s.which_board(lambda _: next(answers)), "HSM6B")
+        self.assertEqual(s.which_board(lambda _: "yes"), "HSM6")
         self.assertEqual(c[1:6], ["-c", "port=COM7", "br=115200", "P=EVEN", "-e"])
 
 

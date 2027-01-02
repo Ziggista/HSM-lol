@@ -1,4 +1,4 @@
-# The self-test for the ball board, HSM6B.  Build: ./build.sh
+# The self-test for both family 6 boards.  Build: ./build.sh
 [workspace]
 members = ["core", "fw"]
 resolver = "2"

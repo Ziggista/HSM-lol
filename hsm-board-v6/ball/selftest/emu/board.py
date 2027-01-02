@@ -1,4 +1,5 @@
-"""A pretend ball board for the finished selftest.bin: the real program runs on
+"""A pretend family 6 board, HSM6B (ball) or HSM6 (100 legs), for the finished
+selftest-*.bin: the real program runs on
 an emulated Cortex-M7 (Unicorn), and everything around the processor is made up
 here from the data sheets, as far as the self-test uses it.
 
@@ -21,11 +22,11 @@ GPIO = {0x58020000 + 0x400 * i: p for i, p in enumerate("ABCDEFGHIJKLMNOP")}
 TAMP = 0x58004400
 
 
-def pins():
+def pins(board):
     """{net: 'PA0'} as the firmware has them."""
     src = open(os.path.join(ROOT, "fw/src/pins.rs"), encoding="utf-8").read()
-    body = src[src.index("\npins! {"):]
-    body = re.sub(r"//.*", "", body)
+    body = src.split("\npins! {")[{"HSM6B": 1, "HSM6": 2}[board]]
+    body = re.sub(r"//.*", "", body.split("\n}")[0])
     return dict(re.findall(r"(\w+) (P[A-P]\d+)", body))
 
 
@@ -35,9 +36,9 @@ def font():
             for k, v in re.findall(r"b'(.)' => \[((?:0x\w\w(?:, )?){5})\]", src)}
 
 
-def symbols():
+def symbols(board):
     """{mangled name: address} from the built program."""
-    e = open(os.path.join(ROOT, "target/thumbv7em-none-eabihf/release/selftest-fw"), "rb").read()
+    e = open(os.path.join(ROOT, "target", board + ".elf"), "rb").read()
     shoff, = struct.unpack_from("<I", e, 32)
     size, n = struct.unpack_from("<2H", e, 46)
     sec = [struct.unpack_from("<10I", e, shoff + i * size) for i in range(n)]
@@ -51,8 +52,8 @@ def symbols():
     return out
 
 
-def symbol(*parts):
-    hits = [v for k, v in symbols().items() if all(p in k for p in parts)]
+def symbol(board, *parts):
+    hits = [v for k, v in symbols(board).items() if all(p in k for p in parts)]
     assert len(hits) == 1, (parts, hits)
     return hits[0]
 
@@ -146,6 +147,7 @@ class W25:
     def command(self, op, a, modes, n, data):
         i, ad, d = modes
         assert i == 1 and ad in (0, 1)
+        four = self.b.board == "HSM6B"
         if self.missing:
             return b"\xff" * n
         busy = self.busy > self.b.us
@@ -160,23 +162,83 @@ class W25:
         if op == 6:
             self.wel = True
         if op in (0x13, 0x6C):
-            assert d == (1 if op == 0x13 else 3) and self.b.xspi[2].dummy() == (0 if op == 0x13 else 8)
+            if four:
+                assert d == (1 if op == 0x13 else 3) and self.b.xspi[2].dummy() == (0 if op == 0x13 else 8)
             return bytes(self.mem.get(a + k, 0xFF) for k in range(n))
         if op == 0x21 and self.wel:
             for k in range(a & ~4095, (a & ~4095) + 4096):
                 self.mem.pop(k, None)
             self.wel, self.busy = False, self.b.us + 45_000
-        if op == 0x34 and self.wel:
-            assert d == 3 and len(data) == 256
+        if op == (0x34 if four else 0x12) and self.wel:
+            assert d == (3 if four else 1) and len(data) == 256
             for k, x in enumerate(data):
                 self.mem[a + k] = self.mem.get(a + k, 0xFF) & x
             self.wel, self.busy = False, self.b.us + 700
         return b"\0" * n
 
 
+class OneLine:
+    """That flash on a plain port, as on the 100-leg board."""
+
+    def __init__(self, chip):
+        self.chip, self.selected, self.got = chip, False, b""
+
+    def head(self):
+        return 5 if self.got[0] in (0x12, 0x13, 0x21) else 1
+
+    def select(self, on):
+        self.selected = on
+        g, self.got = self.got, b""
+        if g and not on and g[0] not in (5, 0x35, 0x9F, 0x13):
+            self.got = g
+            n, self.got = self.head(), b""
+            self.chip.command(g[0], int.from_bytes(g[1:n], "big"), (1, 0, 1), 0, g[n:])
+
+    def byte(self, x):
+        if not self.selected:
+            return 0xFF
+        self.got += bytes([x])
+        op, k = self.got[0], len(self.got) - self.head() - 1
+        if k < 0 or op not in (5, 0x35, 0x9F, 0x13):
+            return 0xFF
+        if op == 0x13:
+            return self.chip.command(op, int.from_bytes(self.got[1:5], "big") + k, (1, 1, 1), 1, b"")[0]
+        return self.chip.command(op, None, (1, 0, 1), k + 1, b"")[k]
+
+
+class Hyper:
+    """The 100-leg board's 8 MB memory: its registers.  Its cells are plain
+    memory to the processor (see `Xspi.window`)."""
+    SIZE = 8 << 20
+    REGS = {0: b"\x0C\x81", 2: b"\x00\x01", 0x1000: b"\x8F\x2F"}
+
+    def __init__(self, board):
+        self.b, self.reset, self.missing = board, False, False
+
+    def command(self, op, a, modes, n, data):
+        x = self.b.xspi[1]
+        assert x.r("dcr1") >> 24 & 7 == 5 and modes == (0, 4, 4) and n == 2 and not data, "reads one register"
+        self.check("ccr")
+        return None if self.missing else self.REGS[a]
+
+    def check(self, reg):
+        x, c = self.b.xspi[1], self.b.xspi[1].r(reg)
+        assert c == 4 << 8 | 1 << 11 | 3 << 12 | 4 << 24 | 1 << 27 | 1 << 29, f"{reg} {c:08X}"
+        # Twice seven clocks' wait, for writing too, as after power-on.
+        assert x.v.get(0x200) == 7 << 16 | 7 << 8 | 1, hex(x.v.get(0x200, 0))
+
+    def window(self, x):
+        assert not self.missing
+        self.check("ccr")
+        self.check("wccr")
+        assert x.r("dcr1") >> 24 & 7 == 4, "memory, not registers"
+        assert x.r("dcr1") >> 16 & 31 == 22, "8 MB"
+
+
 class Aps:
     """The 32 MB memory: registers and eight-line data.  On sixteen lines the
     processor sees it as plain memory (see `Xspi.window`)."""
+    SIZE = 32 << 20
 
     def __init__(self, board):
         self.b, self.mr, self.mem, self.reset, self.missing = board, {}, bytearray(1 << 16), False, False
@@ -205,6 +267,16 @@ class Aps:
             self.mem[a:a + n] = data
             return b""
         raise AssertionError(f"unexpected command {op:02X}")
+
+    def window(self, x):
+        """Memory-mapped on sixteen lines."""
+        for c in (x.r("ccr"), x.r("wccr")):
+            assert (c & 7, c >> 8 & 7, c >> 24 & 7) == (4, 4, 5) and c >> 11 & 1 and c >> 27 & 1 and c >> 29 & 1
+            assert c >> 12 & 3 == 3, "32-bit addresses"
+        assert (x.r("ir"), x.r("wir")) == (0x20, 0xA0)
+        assert (x.r("tcr") & 31, x.r("wtcr") & 31) == (4, 4)
+        assert x.r("dcr1") >> 24 & 7 == 6, "the mode that translates addresses"
+        assert self.mr.get(8, 0) & 0x40, "the memory itself is on sixteen lines"
 
 
 class Tca:
@@ -387,6 +459,13 @@ class Pwr(Unit):
         return {4: 3, 0x14: v | 2, 0xC: v | (v >> 24 & 1) << 26, 8: v | (v & 1) << 16}.get(off, v)
 
 
+    def write(self, off, size, v):
+        if off == 0xC:
+            # Bits 0 to 2: bypass, linear, switching.
+            assert v & 7 == (2 if self.b.board == "HSM6" else 4), "the board has no such core supply"
+        self.v[off] = v
+
+
 class Flash(Unit):
     def __init__(self, *a):
         super().__init__(*a)
@@ -527,20 +606,15 @@ class Xspi(Unit):
             self.tx = b""
             return
         d = self.chip.command(self.r("ir"), address, m, n if m[2] else 0, b"")
+        if d is None:
+            return  # no strobes: the port waits for ever
         if mode == 1 and m[2]:
             self.rx = bytes(d)
         self.tc = True
 
     def window(self):
-        """Memory-mapped on sixteen lines: check the set-up once."""
-        c, w = self.r("ccr"), self.r("wccr")
-        for x in (c, w):
-            assert (x & 7, x >> 8 & 7, x >> 24 & 7) == (4, 4, 5) and x >> 11 & 1 and x >> 27 & 1 and x >> 29 & 1
-            assert x >> 12 & 3 == 3, "32-bit addresses"
-        assert (self.r("ir"), self.r("wir")) == (0x20, 0xA0)
-        assert (self.r("tcr") & 31, self.r("wtcr") & 31) == (4, 4)
-        assert self.r("dcr1") >> 24 & 7 == 6, "the mode that translates addresses"
-        assert self.chip.mr.get(8, 0) & 0x40, "the memory itself is on sixteen lines"
+        """Memory-mapped: check the set-up once."""
+        self.chip.window(self)
         assert self.v.get(0x14) and self.r("cr") >> 3 & 1, "lets it refresh"
 
     def read(self, off, size):
@@ -695,10 +769,12 @@ class Dog(Unit):
 
 
 class Board:
-    def __init__(self, image=None, skip_march=True, **faults):
-        self.image = image or open(os.path.join(ROOT, "selftest.bin"), "rb").read()
+    def __init__(self, board="HSM6B", built=None, skip_march=True, **faults):
+        # What the board is, and which board its program was built for.
+        self.board, self.built = board, built or board
+        self.image = open(os.path.join(ROOT, f"selftest-{self.built}.bin"), "rb").read()
         assert len(self.image) <= 56 * 1024
-        self.pins = pins()
+        self.pins = pins(board)
         self.name = {p: n for n, p in self.pins.items()}
         self.us, self.skip_march = 0, skip_march
         self.no_hse = self.no_lse = self.no_rng = False
@@ -706,7 +782,8 @@ class Board:
         # DIP switches 1 to 8; 1 to 4 join the key board.
         self.switch = [True] * 4 + [False, True, False, False]
         self.keys, self.ok, self.case, self.plug = set(), False, False, False
-        self.a, self.bb, self.nxp, self.w25, self.aps = M95(self), M95(self), Nxp(self), W25(self), Aps(self)
+        self.a, self.bb, self.nxp, self.w25 = M95(self), M95(self), Nxp(self), W25(self)
+        self.ram, self.one = (Hyper if board == "HSM6" else Aps)(self), OneLine(self.w25)
         self.tca, self.screen, self.se = Tca(self), Screen(self), Se05x(self)
         self.unplug_lights = self.no_screen = self.no_se = False
         self.flash = bytearray(self.image.ljust(0x10000, b"\xff"))
@@ -725,7 +802,7 @@ class Board:
             if not self.cell:
                 self.backup, self.bdcr, self.clock0 = {}, 0, None
             self.tca, self.screen = Tca(self), Screen(self)
-            self.aps.reset = False
+            self.ram.reset = False
         uc = self.uc = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
         uc.ctl_set_cpu_model(A.UC_CPU_ARM_CORTEX_M7)
         uc.mem_map(0, 0x10000)
@@ -733,6 +810,7 @@ class Board:
         uc.mem_write(0x08000000, bytes(self.flash))
         rom = bytearray(0x1000)
         rom[0x800:0x80C] = UID
+        rom[0x80C:0x810] = struct.pack("<I", {"HSM6": 2, "HSM6B": 13}[self.board] << 16)
         rom[0x810:0x812] = struct.pack("<H", 1500)
         uc.mem_map(0x08FFF000, 0x1000)
         uc.mem_write(0x08FFF000, bytes(rom))
@@ -753,7 +831,11 @@ class Board:
         if not self.no_screen:
             one[0x3C] = self.screen
         add(0x40005400, I2c, one), add(0x40005800, I2c, {} if self.no_se else {0x48: self.se})
-        self.xspi = {1: add(0x52005000, Xspi, self.aps), 2: add(0x5200A000, Xspi, self.w25)}
+        self.xspi = {1: add(0x52005000, Xspi, self.ram)}
+        if self.board == "HSM6":
+            add(0x42003000, Spi, self.one)
+        else:
+            self.xspi[2] = add(0x5200A000, Xspi, self.w25)
         add(0x48020000, Rng), add(0x48020400, Hash), add(0x40022000, Adc), add(0x40000000, Tim)
         add(0x58004000, Rtc), add(0x58004800, Dog)
         self.tamp = add(TAMP, Unit)
@@ -766,7 +848,7 @@ class Board:
             uc.mmio_map(base, size, self.on_read, base, self.on_write, base)
         uc.hook_add(UC_HOOK_MEM_WRITE, self.on_flash, begin=0x08000000, end=0x0800FFFF)
         if self.skip_march:
-            at = symbol("psram", "4pass")
+            at = symbol(self.built, "psram", "4pass")
             uc.hook_add(UC_HOOK_CODE, self.no_march, begin=at, end=at)
         self.fault = None
         uc.hook_add(UC_HOOK_MEM_UNMAPPED, self.on_nothing)
@@ -845,7 +927,7 @@ class Board:
         self.guard(go)
 
     def no_march(self, uc, *_):
-        """Says 'fine' for one walk over the 32 MB, which takes this emulator
+        """Says 'fine' for one walk over the memory, which takes this emulator
         fifteen seconds.  One test does without this short cut."""
         uc.reg_write(A.UC_ARM_REG_R0, 0)
         uc.reg_write(A.UC_ARM_REG_PC, uc.reg_read(A.UC_ARM_REG_LR))
@@ -862,9 +944,9 @@ class Board:
     def set_window(self):
         on, self.want = self.want, None
         if on:
-            self.uc.mem_map(0x90000000, 32 << 20)
+            self.uc.mem_map(0x90000000, self.ram.SIZE)
         else:
-            self.uc.mem_unmap(0x90000000, 32 << 20)
+            self.uc.mem_unmap(0x90000000, self.ram.SIZE)
 
     # Wires
 
@@ -922,7 +1004,8 @@ class Board:
         return self.net(n) if n else 0
 
     def selects(self):
-        for chip, n in ((self.a, "A_CS"), (self.bb, "B_CS"), (self.nxp, "W_CS")):
+        plain = ((self.one, "F_CS"),) if self.board == "HSM6" else ()
+        for chip, n in ((self.a, "A_CS"), (self.bb, "B_CS"), (self.nxp, "W_CS"), *plain):
             on = self.drive(n) == 0
             if on != chip.selected:
                 chip.select(on)

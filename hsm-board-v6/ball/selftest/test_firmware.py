@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Runs the finished selftest.bin on a pretend board (emu/board.py), good and
-with one fault at a time, and looks at the lights an operator would see.
+"""Runs the finished selftest-HSM6B.bin and selftest-HSM6.bin on pretend boards
+(emu/board.py), good and with one fault at a time, and looks at the lights an
+operator would see.
 
     pip install unicorn
     python3 test_firmware.py            all, on every processor
     python3 test_firmware.py good w72   only these
+    python3 test_firmware.py HSM6 good  only on the 100-leg board
 """
 import multiprocessing
 import os
@@ -17,7 +19,7 @@ import selftest  # noqa: E402
 
 sys.path.insert(0, os.path.join(HERE, "emu"))
 try:
-    from board import Board, symbol
+    import board
 except ImportError:
     sys.exit("Run first: pip install unicorn")
 
@@ -25,6 +27,13 @@ src = open(os.path.join(HERE, "core/src/list.rs"), encoding="utf-8").read()
 LIST = [(n, int(l)) for n, l in re.findall(r'^    \w+ "([^"]+)" (\d) "', src, re.M)]
 LIGHT = dict(LIST)
 assert len(LIST) == 26
+
+
+KIND = "HSM6B"
+
+
+def Board(**k):
+    return board.Board(**{"board": KIND, **k})
 
 
 def results(b):
@@ -142,7 +151,7 @@ def computer(b, fast=True):
     """A PC has set up the other port, at high speed.  USB itself isn't
     emulated, so this writes where the program keeps that."""
     b.other[0x40040808] = 0 if fast else 2
-    b.uc.mem_write(symbol("usb", "CONFIGURED"), b"\1")
+    b.uc.mem_write(board.symbol(KIND, "usb", "CONFIGURED"), b"\1")
 
 
 # ─── Scenarios ───────────────────────────────────────────────────────────────
@@ -194,22 +203,22 @@ def good():
 
 
 def march():
-    """The whole 32 MB, every cell, without the emulator's short cut."""
+    """The whole outside memory, every cell, without the emulator's short cut."""
     b = Board(skip_march=False)
     got, _ = report(b)
-    assert got["ram-32mb"][0] == "PASS"
+    assert got["big-ram"][0] == "PASS"
 
 
 def march_bad():
-    """One dead bit near the end of the 32 MB."""
+    """One dead bit near the end of the outside memory."""
     from unicorn import UC_HOOK_MEM_READ
     b = Board(skip_march=False)
-    at = 0x91F00040
+    at = 0x90700040 if KIND == "HSM6" else 0x91F00040
     b.run(lambda: b.xspi[1].open, 30)
     # A cell that doesn't keep what is written.
     b.uc.hook_add(UC_HOOK_MEM_READ, lambda uc, _, a, *__: uc.mem_write(at, b"\x00") and None, begin=at, end=at + 7)
     got, v = report(b)
-    assert v == "FAIL" and got["ram-32mb"][0] == "FAIL" and "1F00040" in got["ram-32mb"][1].upper(), got["ram-32mb"]
+    assert v == "FAIL" and got["big-ram"][0] == "FAIL" and f"{at & 0xFFFFFFF:07X}" in got["big-ram"][1].upper(), got["big-ram"]
 
 
 def plug():
@@ -250,9 +259,9 @@ def says_no():
 
 def no_ram():
     b = Board()
-    b.aps.missing = True
-    got = expect(b, ["ram-32mb"])
-    assert "1.8 V" in got["ram-32mb"][1]
+    b.ram.missing = True
+    got = expect(b, ["big-ram"])
+    assert ("no answer" if KIND == "HSM6" else "1.8 V") in got["big-ram"][1]
 
 
 def no_flash():
@@ -312,13 +321,22 @@ def no_light_chip():
 
 
 def no_screen():
-    """Not a fault, since it plugs in, but never a pass either."""
+    """Every board has one, so a missing one is a fault like any other."""
     b = Board(no_screen=True)
     got, v = report(b)
-    assert got["screen"][0] == "SKIP" and v == "TODO"
-    press(b)  # the show of lights works without it
-    lights, main, _, _ = watch(b, 2)
-    assert lights == ["on"] * 6 + ["off"] * 2 and main == {"green", "off"}, (lights, main)
+    assert got["screen"] == ("FAIL", "no screen answers") and v == "FAIL", got["screen"]
+    lights, main, approve, _ = watch(b, 2)
+    assert lights == ["on"] * 6 + ["blinks", "off"] and main == {"red"} and approve == {False}, (lights, main)
+
+
+def wrong_program():
+    """The other board's self-test: it says so and tests nothing."""
+    b = Board(built={"HSM6": "HSM6B", "HSM6B": "HSM6"}[KIND])
+    got, v = report(b)
+    assert v == "FAIL" and "other board" in got["core-supply"][1], got
+    assert {w for n, (w, _) in got.items() if n != "core-supply"} == {"SKIP"}, got
+    _, main, _, screens = watch(b, 2)
+    assert main == {"red"} and screens == [["WRONG TEST", "", "LOAD THE", "OTHER ONE"]], (main, screens)
 
 
 def no_crystal():
@@ -399,22 +417,27 @@ def slow_usb():
 
 
 ALL = [f for n, f in list(globals().items()) if callable(f) and getattr(f, "__module__", "") == __name__
-       and n not in "results report ask_report watch wait until_screen press key hands computer expect".split()]
-assert os.path.exists(os.path.join(HERE, "selftest.bin")), "build it first: ./build.sh"
+       and n not in "results report ask_report watch wait until_screen press key hands computer expect Board one".split()]
+for k in ("HSM6", "HSM6B"):
+    assert os.path.exists(os.path.join(HERE, f"selftest-{k}.bin")), "build it first: ./build.sh"
 
 
-def one(f):
+def one(job):
+    global KIND
+    KIND, f = job
     try:
         f()
-        return f.__name__, None
+        return f"{KIND:5} {f.__name__}", None
     except (Exception, KeyboardInterrupt):  # noqa: BLE001
-        return f.__name__, traceback.format_exc()
+        return f"{KIND:5} {f.__name__}", traceback.format_exc()
 
 
 if __name__ == "__main__":
-    want = [f for f in ALL if not sys.argv[1:] or f.__name__ in sys.argv[1:]]
-    # The two long ones first.
-    want.sort(key=lambda f: "march" not in f.__name__)
+    names = [a for a in sys.argv[1:] if a[:4] != "HSM6"]
+    kinds = [a for a in sys.argv[1:] if a[:4] == "HSM6"] or ["HSM6", "HSM6B"]
+    want = [(k, f) for k in kinds for f in ALL if not names or f.__name__ in names]
+    # The long ones first.
+    want.sort(key=lambda j: "march" not in j[1].__name__)
     bad = 0
     with multiprocessing.Pool() as p:
         for name, e in p.imap_unordered(one, want):

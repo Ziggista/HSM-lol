@@ -62,7 +62,7 @@ async fn run(d: Driver, serial: &'static str) {
     // pid.codes' number for private tests.
     let mut c = embassy_usb::Config::new(0x1209, 0x0001);
     c.manufacturer = Some("DIY HSM");
-    c.product = Some("HSM6B self-test");
+    c.product = Some(if selftest_core::LEGS { "HSM6 self-test" } else { "HSM6B self-test" });
     c.serial_number = Some(serial);
     c.max_power = 200;
     let mut b = embassy_usb::Builder::new(d, c, config, bos, &mut [], control);

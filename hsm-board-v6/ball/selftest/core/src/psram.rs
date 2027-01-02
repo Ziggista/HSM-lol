@@ -10,7 +10,16 @@ pub const SIZE: u32 = 32 << 20;
 pub const BLOCK: usize = 64;
 pub type Block = [u8; BLOCK];
 
-pub trait Ram: Delay {
+/// Any outside memory, once it is set up.
+pub trait Mem: Delay {
+    /// `false`: the bus block in the main chip gave up.
+    fn read(&mut self, at: u32, b: &mut Block) -> bool;
+    fn write(&mut self, at: u32, b: &Block) -> bool;
+    /// Something happens: the watchdog may be fed.
+    fn alive(&mut self) {}
+}
+
+pub trait Ram: Mem {
     /// The memory's own reset command.  `false` from any of these: the bus
     /// block in the main chip gave up.
     fn reset(&mut self) -> bool;
@@ -18,24 +27,20 @@ pub trait Ram: Delay {
     fn set_register(&mut self, r: u32, v: u8) -> bool;
     /// From here on data uses 8 or 16 lines.
     fn lines(&mut self, sixteen: bool) -> bool;
-    fn read(&mut self, at: u32, b: &mut Block) -> bool;
-    fn write(&mut self, at: u32, b: &Block) -> bool;
-    /// Something happens: the watchdog may be fed.
-    fn alive(&mut self) {}
 }
 
-const BUS: &str = "main chip's memory port gives up";
+pub(crate) const BUS: &str = "main chip's memory port gives up";
 
-fn put(r: &mut impl Ram, at: u32, b: &Block) -> Step {
+fn put(r: &mut impl Mem, at: u32, b: &Block) -> Step {
     r.write(at, b).then_some(()).ok_or(BUS)
 }
-fn get(r: &mut impl Ram, at: u32) -> Step<Block> {
+fn get(r: &mut impl Mem, at: u32) -> Step<Block> {
     let mut b = [0; BLOCK];
     r.read(at, &mut b).then_some(b).ok_or(BUS)
 }
 
 /// Every wire alone high, then alone low.  Gives the wires that were wrong.
-fn walk(r: &mut impl Ram, lines: usize) -> Step<u16> {
+pub(crate) fn walk(r: &mut impl Mem, lines: usize) -> Step<u16> {
     let mut want = [0u8; BLOCK];
     for (i, c) in want.chunks_exact_mut(2).enumerate() {
         let w = match lines {
@@ -108,7 +113,10 @@ fn steps(r: &mut impl Ram, size: u32, f: &mut Found) -> Step {
     if f.wires != 0 {
         return Err("bad data wires");
     }
+    march(r, size, f)
+}
 
+pub(crate) fn march(r: &mut impl Mem, size: u32, f: &mut Found) -> Step {
     // Each block holds what belongs to its address; then up with the
     // opposite, and down again.  That finds every stuck or joined address
     // bit, every dead cell and cells that disturb each other.
@@ -125,7 +133,7 @@ fn steps(r: &mut impl Ram, size: u32, f: &mut Found) -> Step {
 }
 
 /// Over `n` blocks: read what should be there, write the next.
-fn pass(r: &mut impl Ram, n: u32, down: bool, old: Option<bool>, new: Option<bool>, at: &mut Option<u32>) -> Step {
+fn pass(r: &mut impl Mem, n: u32, down: bool, old: Option<bool>, new: Option<bool>, at: &mut Option<u32>) -> Step {
     for i in 0..n {
         let a = if down { n - 1 - i } else { i } * BLOCK as u32;
         if i % 8192 == 0 {
