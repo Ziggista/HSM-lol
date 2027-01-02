@@ -1,0 +1,3 @@
+Line,Designator,Qty per board,Manufacturer part,Package,Fitted by,Note
+1,J2,1,FH12-12S-0.5SH(55),Hirose_FH12-12S-0.5SH_1x12-1MP_P0.50mm_Horizontal,factory,"Flat cable connector, 0.5 mm, 12 way, contacts at the bottom"
+2,D1,1,TLLK4401,LED_D3.0mm,factory,"3 mm red light, lies flat as printed on the board"

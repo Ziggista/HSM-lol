@@ -25,7 +25,7 @@ Family 6 is ["Large" rev C](../hsm-board-v5c/README.md) with a new main chip, ST
 
 | Brief | This design | Why |
 | --- | --- | --- |
-| APS6404L memory, 8 legs, 4 data lines | **APS6408L-3OBM-BA**, 24 balls, 8 data lines and a strobe | About 5 times faster for program code by my sum, at about the same price. The strobe also avoids two faults in ST's errata |
+| APS6404L memory, 8 legs, 4 data lines | **S27KL0642DPBHI023**, 24 balls, 8 data lines and a strobe | About 5 times faster for program code by my sum, at about the same price. The strobe also avoids two faults in ST's errata |
 | The chip encrypts all of the outside memory | It encrypts the program only. Our software seals the threshold data | The freeze |
 | ST's ROM check replaces trust in our loader | Our loader stays the first check | See [start-up](#start-up) |
 | The chip can only check ECC signatures | Probably the full public-key unit. The features table and section 3.34 say so, but the front page says checking only. Test it early on a real chip | [Data sheet][ds] |
@@ -39,7 +39,7 @@ flowchart LR
   PC[USB-C, PC] -->|480 Mbit/s| MCU
   SER[USB-C, serial] --> CH[CH340C] -->|USART1| MCU
   MCU["STM32H7S3V8T6<br/>600 MHz, 620 KB memory<br/>64 KB flash"]
-  MCU <-->|"only fast port, 8 lines"| RAM["APS6408L, 8 MB<br/>program and threshold data"]
+  MCU <-->|"only fast port, 8 lines"| RAM["S27KL0642, 8 MB<br/>program and threshold data"]
   MCU <-->|SPI1| FL["W25Q512JV, 64 MB<br/>firmware, keys, encrypted"]
   MCU <-->|SPI2| BA[Backup A, M95P32, 4 MB]
   MCU <-->|SPI3| BB[Backup B, M95P32, 4 MB]
@@ -131,9 +131,22 @@ The chip has 620 KB in several blocks, and an option setting decides how much is
 | Memory | Time | Processor steps lost at 600 MHz |
 | --- | --- | --- |
 | APS6404L, 4 lines, 84 MHz | about 0.93 µs | about 560 |
-| **APS6408L, 8 lines, 133 MHz** | about 0.2 µs | about 120 |
+| **APS6408L, 8 lines, 133 MHz.** The S27KL0642 should be close | about 0.2 µs | about 120 |
 
 The chip keeps recently used code in a 32 KB cache, so this cost comes only when code isn't there. Signing itself runs from ITCM and shouldn't notice. Threshold signing will.
+
+### The memory chip
+
+Changed on 2 January 2027 from the APS6408L to the **S27KL0642DPBHI023**, so that JLCPCB can supply it from stock. From the data sheets, not tested:
+
+| | What it means |
+| --- | --- |
+| Size, supply, balls | 8 MB, 2.7 to 3.6 V, and all 18 balls we wire have the same job. `B1` is a second clock that stays unused, and may be left open in the chip's default mode |
+| Speed | The chip allows 166 MHz and the main chip 185 to 190 MHz. The plan stays at 133 MHz |
+| Firmware | Set the main chip's memory port (XSPI) to HyperBus. The APS6408L's commands don't work |
+| Limit on long transfers | The memory must be released at least every 4 µs to refresh itself, so set the port's refresh limit |
+
+**If JLCPCB runs out:** S27KL0642DPBHI020 is the same chip in a tray, and S27KL0642GABHI020 and GABHI023 are the 200 MHz version. The APS6408L-3OBM-BA and -3OBMX-BA also fit the board, but need their own firmware settings.
 
 ## Start-up
 
@@ -256,10 +269,10 @@ Counted from the [LQFP100 pin list][pins], and checked by script: no pin is used
 
 ## Board
 
-- One side, 4 layers, 90 x 50 mm as drawn. The larger chip needs more room than family 5a's 85 x 48 mm. Staying inside 100 x 100 mm keeps the lowest board price.
+- One side, 4 layers, 90 x 55 mm, of which 5 mm is for the key cable. The larger chip needs more room than family 5a's 85 x 48 mm. Staying inside 100 x 100 mm keeps the lowest board price.
 - The memory chip sits right beside pins 29 to 49, with short wires. **They run on the outer layers,** because the inner two are whole ground and 3.3 V planes. That leaves them easier to probe.
 - It has balls underneath at 1.0 mm spacing. The factory fits it. By hand it needs hot air.
-- **Key board: unchanged.** Family 5a's fits.
+- **Key board: shared with 5c.** It joins with a [small flat cable](order.md#the-cable).
 - The W72's surroundings are copied from rev C. NXP's own guide and board files stay out of this public repository.
 
 ## Price
@@ -274,7 +287,7 @@ Estimated on 31 December 2026 from the drawn board, using the factories' calcula
 
 - **Allow 10 to 15 percent either way.** No files were uploaded, so neither factory has quoted this.
 - PCBWay's family 5a figure has about A$5.50 a box added for the switches and lights. It still uses an older, lower fitting price, so the real gap to family 6 is probably smaller.
-- **The APS6408L-3OBM-BA was out of stock at Mouser,** with more due on 19 February 2027. The price uses the APS6408L-3OBMX-BA, which fits the same pads and was in stock at US$4.99.
+- **The memory has changed since this price** to the S27KL0642DPBHI023, US$5.49 at JLCPCB in place of US$4.99 at Mouser.
 - An earlier version of this page said A$152 and A$182 a box for 5, before anything was drawn.
 
 **One-off: ST's test board is about A$266 with GST, before postage** (STM32H7S78-DK, US$157.31, 361 at Mouser). Family 6 doesn't save money, so this comes on top.
@@ -335,6 +348,7 @@ Read on 31 December 2026, mostly as excerpts found by search. **Check pins and s
 - [Memory encryption, AN6088](https://www.st.com/resource/en/application_note/an6088-how-to-use-mce-for-encryptiondecryption-on-stm32-mcus-stmicroelectronics.pdf), Rev 1: stream mode's limits
 - [Architecture, AN6062](https://www.st.com/resource/en/application_note/an6062-introduction-to-stm32h7rx7sx-system-architecture-and-performance-stmicroelectronics.pdf): one outside memory on this package
 - [Memory block sizes](https://www.st.com/content/ccc/resource/training/technical/product_training/group1/38/be/04/63/df/48/4e/fa/stm32h7rs-system-ram-configuration-ramcfg/files/stm32h7rs-system-ram-configuration-ramcfg.pdf/jcr%3Acontent/translations/en.stm32h7rs-system-ram-configuration-ramcfg.pdf), ST training
+- [S27KL0642](https://www.infineon.com/assets/row/public/documents/10/49/infineon-s27kl0642-s27ks0642-3.0-v-1.8-v-64-mb-8-mb-hyperram-self-refresh-dram-datasheet-en.pdf) data sheet, read as excerpts
 - [APS6404L](https://www.pjrc.com/store/APS6404L_3SQR.pdf) and [APS6408L-3OBM](https://www.apmemory.com/tw/downloadFiles/0324112221b2583847) data sheets
 - [HSLV warning](https://github.com/embassy-rs/embassy/blob/main/embassy-stm32/src/rcc/h.rs), in the Rust chip library
 
