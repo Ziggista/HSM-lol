@@ -14,10 +14,10 @@ This is ["Large" rev C](../hsm-board-v5c/README.md) with a faster main chip (STM
 
 | Question | Answer |
 | --- | --- |
-| Size | 90 x 50 mm, 4 layers, every factory part on the top. Rev C was 85 x 48 mm |
+| Size | 90 x 58 mm, 4 layers, every factory part on the top. Rev C was 85 x 48 mm. The last 8 mm hold the cable connector and sit under the key board |
 | Does the chip have enough pins? | Yes. 67 usable: 11 of the 13 memory pins and 49 of the other 54 are used. 5 stay free |
 | Do ST's figures match the architecture? | The pins do. [Four other points differ](#checked-against-the-data-sheets) |
-| Key board | Rev C's fits unchanged. Use [its files](../hsm-board-v5c/keys/) |
+| Key board | Shared with rev C. Use [its files](../hsm-board-v5c/keys/). A [small flat cable](order.md#the-cable) joins it, with both connectors on top |
 | Price for 5 boxes, with GST | **About A$161 a box at JLCPCB, A$195 at PCBWay** |
 
 **Every feature of rev C is here:** one W72 on the board, SE052F, 64 MB flash, two 4 MB backup chips, SH1106 screen, both USB-C ports with the CH340C on the serial one, keypad PIN entry, wipe switch, `APPROVE` lights, debug lights, 8-way DIP switch, and the clock with its coin cell.
@@ -133,6 +133,7 @@ In the factory's preview, before paying:
 | KiCad board check | 0 unconnected, 0 spacing errors, circuit and board match. 16 warnings, the same kinds as rev C: 4 printed lines that touch the board's edge, and outlines I removed on purpose from four pin rows and the eight link places under the DIP switch |
 | [JLCPCB's published limits](https://jlcpcb.com/capabilities/pcb-capabilities), 2 January 2027 | Holes, tracks, gaps, rings, slots and copper to the edge all pass, on this board and on the key board. Before that, [a script](scripts/factory_fixes6.py) moved the ground holes under `U7` and `U6` out of the solder paste, and took copper from 0.15 to 0.2 mm away from unplated holes. Run it again if the board is ever rebuilt from the other scripts. Small printed labels are under JLCPCB's 1 mm height and may be hard to read |
 | [JLCPCB's own checker](https://jlcdfm.com/), 2 January 2027 | No track, hole or gap between different nets breaks JLCPCB's published limits. It still marks some things red under its own stricter levels: 0.1 mm copper rings round holes, 0.6 mm USB slots, printing over holes, and pins under 2 mm from surface parts. Its smallest copper gaps are all within one net. Its assembly check wasn't run |
+| After adding the key cable, 2 January 2027 | Both KiCad checks give the same result, and so do JLCPCB's published limits, on this board and the key board. All 12 wires reach the same signal on both boards. JLCPCB's own checker wasn't run again |
 | After the change of backup chips, 1 January 2027 | Both KiCad checks give the same result. The factory files for the bare board, exported again, match the ones here apart from their dates |
 | Pin functions | All match ST's pin data |
 | Keypad, in a model with rev C's key board | All 20 keys and the wipe switch read as their own place. All 210 pairs read correctly |
@@ -142,6 +143,6 @@ In the factory's preview, before paying:
 
 - [KiCad project](kicad/) and [circuit as PDF](schematic.pdf)
 - [How to order](order.md) from PCBWay in one order, or from JLCPCB, with pin rows, sockets, coin holder and key switches fitted
-- [Factory files](fab/): `HSM6-gerbers.zip`, and a parts list and placement file for each factory. [A script](scripts/fit_everything6.py) adds the pin rows, sockets, coin holder and key switches to both
-- [Scripts](scripts/): `design6.py` lists the parts, nets and positions, starting from rev C's `design5c.py`. `s1.sh`, `s2.sh` and `s3.sh` run the rest in the KiCad 9 container. They also need `k.py` and `v4k/` (version 4's KiCad folder), and KiCad's own symbol libraries in `lib/`. The router makes a slightly different, equally valid layout on each run
+- [Factory files](fab/): `HSM6-gerbers.zip`, and a parts list and placement file for each factory. [A script](scripts/fit_everything6.py) adds the pin rows, sockets, cable connectors, coin holder and key switches to both
+- [Scripts](scripts/): `design6.py` lists the parts, nets and positions, starting from rev C's `design5c.py`. `s1.sh`, `s2.sh` and `s3.sh` run the rest in the KiCad 9 container. They also need `k.py` and `v4k/` (version 4's KiCad folder), and KiCad's own symbol libraries in `lib/`. [`add_cable6.py`](scripts/add_cable6.py) then adds the key cable, after `factory_fixes6.py`. The router makes a slightly different, equally valid layout on each run
 - Key board: [rev C's](../hsm-board-v5c/keys/), with its [board files](../hsm-board-v5c/fab/HSM5c-keys-gerbers.zip)

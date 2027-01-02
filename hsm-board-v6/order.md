@@ -6,9 +6,9 @@ For 5 boxes with the 100-leg board. Nothing has been ordered.
 | --- | --- | --- |
 | Least for you to do | **Yes.** Upload once, answer its questions, pay its quote | You buy 7 kinds of part first, wait, then order the boards |
 | Buys all the parts | Yes, after you approve them | Yes, in two places on its site |
-| Key board header on the back | Yes | Yes |
+| Supplies the small cable | Ask, it's in the parts list | No. You buy it |
 | Can also fit the screen and join the boards | It offers box building. Ask for a price | No |
-| Estimate for 5, before the key board and pin rows were added | A$974 | A$803 |
+| Estimate for 5, before the key board, cable and pin rows were added | A$974 | A$803 |
 
 ## PCBWay: one order
 
@@ -21,9 +21,9 @@ For 5 boxes with the 100-leg board. Nothing has been ordered.
 | Parts list | [bom-pcbway.csv](fab/bom-pcbway.csv) | [keys-bom-pcbway.csv](../hsm-board-v5c/fab/keys-bom-pcbway.csv) |
 | Placement | [cpl-pcbway.csv](fab/cpl-pcbway.csv) | [keys-cpl-pcbway.csv](../hsm-board-v5c/fab/keys-cpl-pcbway.csv) |
 | Layers, finish | 4, gold (ENIG) | 2, the cheapest |
-| Assembly sides | Top | Both |
+| Assembly sides | Top | Top |
 
-3. Paste this in the notes: *Please supply and fit all parts, including through-hole. Ask before replacing any part, except the plain pin headers and sockets. Please also quote for supplying a 1.3 inch SH1106 I2C 128x64 screen with 4 pins, in the order GND, VCC, SCL, SDA (not VCC first), fitting it in J3, joining each main board to a key board with M2.5 spacers, and supplying keycaps.*
+3. Paste this in the notes: *Please supply and fit all parts, including through-hole. Ask before replacing any part, except the plain pin headers and sockets. Please also quote for supplying a 1.3 inch SH1106 I2C 128x64 screen with 4 pins, in the order GND, VCC, SCL, SDA (not VCC first), fitting it in J3, joining each main board to a key board with the flat cable in the parts list and two 11 mm M2.5 spacers, and supplying keycaps.*
 4. Check its quote, then pay.
 
 - PCBWay buys from sellers such as Digi-Key and Mouser, and says sourcing usually takes 5 to 10 working days. Fitting starts after that.
@@ -62,18 +62,32 @@ Once the parts show in your JLCPCB parts list, order both boards in one cart:
 | Placement | [cpl-jlcpcb.csv](fab/cpl-jlcpcb.csv) | [keys-cpl-jlcpcb.csv](../hsm-board-v5c/fab/keys-cpl-jlcpcb.csv) |
 | Layers | 4 | 2 |
 | Finish | Gold (ENIG) | The cheapest |
-| Sides with parts | Top | Both. The pin row goes on the back |
+| Sides with parts | Top | Top |
 | If asked | Let JLCPCB add edge rails | |
 
 - JLCPCB's page files `U13`, the memory, under wave soldering. It has solder balls underneath, so it must go through the oven (reflow). If the order page treats it as a through-hole part, ask JLCPCB before paying.
 - Look at the placement preview before paying. Check the [angles on the main board](README.md#angles-to-check), the coin holder `BT1`, the switches, and the light `D1`. None of these has been seen in the preview.
-- **Cheaper key board:** untick `J1`. All parts are then on one side, which saves about US$74 in JLCPCB's published fees. You solder one 12-pin row to the back of each key board.
+- The cable connectors, `J12` on the main board and `J2` on the key board, are C88360. JLCPCB had 3,997 on 2 January 2027, at US$0.62.
+- Buy the cables yourself, one for each box: see [the cable](#the-cable). JLCPCB doesn't ship loose parts.
+
+## The cable
+
+**Buy:** GCT `05-12-D-0050-A-4-06-4-T-HF`, a flat cable with 12 wires, 0.5 mm apart, 50 mm long. Mouser listed 763 to 850 in stock at US$1.40. A replacement must be 0.3 mm thick at the ends and have its contacts on **opposite sides**, often called type D. The same-side kind, type A, won't connect.
+
+1. Flip up the brown lock on `J12`, on the main board. Push one end in with its bare contacts facing the board, then close the lock.
+2. Fit the two spacers and the key board. `J12` is then underneath, out of reach, so do step 1 first.
+3. Bend the cable up around the key board's top edge, without a sharp crease.
+4. Push the other end into `J2` the same way, contacts facing the board, and close the lock.
+
+The bend stands a little in front of the DIP switch and the main board's own `APPROVE` button. Set the DIP switch first. The key board has its own `APPROVE` key. This path is worked out from the drawings, and no cable has been fitted yet.
+
+The old 12-hole rows, `J7` and `J1`, are still there and wired the same, but stay empty. You can solder wires to them if a cable fails.
 
 ## What's left for you with either factory
 
 - Plug in a 1.3 inch SH1106 I2C screen with 4 pins, in the order `GND VCC SCL SDA`. Many are sold with `VCC` first, and those would be powered backwards. JLCPCB can't fit it.
 - Clip in a CR2032 cell.
-- Plug the two boards together, with two M2.5 spacers.
+- Join the two boards with [the cable](#the-cable) and two 11 mm M2.5 spacers.
 - Push on keycaps, and print a case if you want one.
 - Do the [first power-up](README.md#first-power-up). The firmware for this board isn't finished.
 

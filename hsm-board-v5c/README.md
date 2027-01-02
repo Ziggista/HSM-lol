@@ -229,7 +229,9 @@ The pin rows match one for one, `LT 1A 1B 2A 2B 3A R1 R2 R3 R4 OK GND`, on both 
 
 Solder a 3 mm light at `LIVE`, beside `APPROVE`, with its flat side down as printed on the back. Red, yellow or green all work. Blue and white would be dim. Its resistor is on the main board.
 
-Solder the pin row on the back of the key board, the side without the switches.
+Solder the pin row on the back of the key board, the side without the switches. The factory lists leave it out.
+
+The key board also has a flat cable connector on top, `J2`. Only the [family 6 board](../hsm-board-v6/order.md#the-cable) has its other end. Leave it unused with this main board.
 
 For your case, [`case/`](case/) has 3D files (STEP) of both boards. Four more M2.5 holes sit between the keys.
 
