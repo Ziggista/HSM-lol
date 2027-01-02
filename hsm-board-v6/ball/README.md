@@ -8,6 +8,8 @@ This is [family 6](../README.md) with the ball-grid version of the same main chi
 
 ![The board with its parts and screen](renders/with-screen.jpg)
 
+**Changed on 2 January 2027:** it now has the 100-leg board's flat cable connector, is 5 mm longer, and has wider tracks, gaps and hole rings. The older pictures don't show this yet. The [new front](renders/cable-top.png) and [new back](renders/cable-bottom.png) do.
+
 **[How the ball board runs](how-it-runs.md)** has more pictures, the data path map, the memory map, and how the program runs from power-on to a signature.
 
 [Bare front](renders/front.jpg), [bare back](renders/back.jpg), [circuit](schematic.pdf).
@@ -35,8 +37,8 @@ This is [family 6](../README.md) with the ball-grid version of the same main chi
 | 64 MB flash | Plain one-line port | Second fast port, 4 lines |
 | Two backup chips | 1 MB each as first drawn, 4 MB planned | 4 MB each, M95P32-IXMNT/E |
 | Main chip current, typical, units off / on | 125 / 130 mA | 66 / 70 mA |
-| Board | 90 x 55 mm, 4 layers, with the key cable | 90 x 50 mm, 4 layers. No cable connector yet, so it uses the pin row |
-| Finest track and gap | 0.12 and 0.11 mm | 0.10 and 0.10 mm |
+| Board | 90 x 55 mm, 4 layers, with the key cable | 90 x 55 mm, 4 layers, with the same key cable |
+| Finest track and gap | 0.12 and 0.11 mm | 0.102 and 0.102 mm, in a few places |
 | Price for 5, a box | A$161 / A$195 | **About A$174 / A$203** |
 
 - The prices are JLCPCB / PCBWay, with GST.
@@ -131,7 +133,8 @@ The wires follow ST's routing advice ([AN5935](https://www.st.com/resource/en/ap
 
 ## Compromises
 
-- **The wiring is much tighter.** It uses 0.10 mm tracks and gaps, where the 100-leg board uses 0.12 and 0.11. Both factories list this as standard. PCBWay's 4 mil setting is 0.1016 mm, so ask it to confirm 0.10 mm before ordering.
+- **The wiring is still tighter than the 100-leg board's.** Most signal tracks are now 0.127 mm (5 mil). Where there is no room, tracks and gaps go down to 0.102 mm, just inside PCBWay's 4 mil (0.1016 mm). Choose the 4/4 mil setting, which may cost more than 5/5.
+- **The copper rings round 428 of the 690 small holes are 0.125 to 0.128 mm.** PCBWay's main page asks for 0.15 mm, and its advanced table accepts 0.102. The other 262 have 0.15 mm. Ask PCBWay to confirm.
 - **The memory wires are balanced but not simulated.** Ten of them change layers, and the clock has less room than ST asks for under the two chips, where the balls leave no space. Start slowly and speed up on a real board.
 - **The core supply shares the back layer.** It is a copper area with fixed tracks joining every core ball, broken up by other wires. Its voltage drop hasn't been calculated.
 - The PC USB pair is 31 and 32 mm long.
@@ -140,7 +143,7 @@ The wires follow ST's routing advice ([AN5935](https://www.st.com/resource/en/ap
 ## Before anyone orders
 
 1. Prove the memory at speed, with stream encryption, on ST's test board.
-2. Ask the factory to confirm 0.10 mm tracks and gaps, and [the layers](#layers-to-order).
+2. Ask the factory to confirm 0.102 mm tracks and gaps, the 0.125 mm copper rings, and [the layers](#layers-to-order).
 3. Check `U1`, `U13` and `U10` in the factory's placement preview. I had no JLCPCB footprint to compare them with. `U14` is turned like `U2`, also unseen.
 4. Read the [100-leg board's warnings](../README.md#before-anyone-orders). All but the memory stock apply here. Its first power-up steps apply too. Also check for 1.8 V on `U14` pin 5.
 5. Run the [factory test](factory-test.md) on the first board at home before a factory uses it.
@@ -154,9 +157,10 @@ The wires follow ST's routing advice ([AN5935](https://www.st.com/resource/en/ap
 | Pins used on the 100-leg board | All present |
 | Memory wire lengths | Measured on the finished board, in the table above |
 | KiCad circuit check | 0 errors |
-| KiCad board check | 0 unconnected, 0 spacing errors, circuit and board match. 19 warnings, all about printed lines or outlines removed on purpose |
+| KiCad board check | 0 unconnected, 0 spacing errors, circuit and board match. 20 warnings, all about printed lines or outlines removed on purpose |
 | [JLCPCB's published limits](https://jlcpcb.com/capabilities/pcb-capabilities), 2 January 2027 | Holes, tracks, gaps, rings, slots and copper to the edge all pass. Before that, [a script](../scripts/factory_fixes6.py) moved the ground holes under `U7` and `U6` out of the solder paste, and moved four other holes slightly. Run it again if the board is ever rebuilt from the other scripts. Small printed labels are under JLCPCB's 1 mm height and may be hard to read |
-| [JLCPCB's own checker](https://jlcdfm.com/), 2 January 2027 | No track, hole or gap between different nets breaks JLCPCB's published limits. It marks every 0.10 mm track and gap red, though the published limit is 0.09 mm, so there is little margin. It also marks the 0.6 mm USB slots, printing over holes, and pins under 2 mm from surface parts. Its smaller copper gaps are all within one net. Its assembly check wasn't run |
+| [PCBWay's published limits](https://www.pcbway.com/capabilities.html), 2 January 2027 | Nothing is under 4 mil (0.1016 mm). Hole spacing, slots, inner copper round holes and copper to the edge pass. USB leg rings are now 0.254 mm. See the two points on tracks and rings under [Compromises](#compromises) |
+| [JLCPCB's own checker](https://jlcdfm.com/), 2 January 2027, **before the tracks were widened** | No track, hole or gap between different nets breaks JLCPCB's published limits. It marks every 0.10 mm track and gap red, though the published limit is 0.09 mm, so there is little margin. It also marks the 0.6 mm USB slots, printing over holes, and pins under 2 mm from surface parts. Its smaller copper gaps are all within one net. Its assembly check wasn't run |
 | Firmware on an emulated board | [Runs](how-it-runs.md), from power-on to a signed root certificate |
 | Real board, memory speed, heat, case fit | **Not checked** |
 
@@ -164,8 +168,8 @@ The wires follow ST's routing advice ([AN5935](https://www.st.com/resource/en/ap
 
 - [KiCad project](kicad/) and [circuit as PDF](schematic.pdf)
 - [Pictures](renders/) and [drawings](drawings/), which open and edit in draw.io. Their scripts are in [scripts/render/](scripts/render/)
-- [Factory files](fab/): `HSM6B-gerbers.zip`, a parts list for each factory, and JLCPCB's placement file
-- [Scripts](scripts/): `design6b.py` lists what changes from `../scripts/design6.py`. `run2.sh` draws and checks everything, and `run3.sh` makes the factory files, both in the KiCad 9 container. `mem6b-search.py` finds the balanced memory wiring and `mem6b-routes.json` holds the result. They expect these scripts and the 100-leg board's in `tools/`, KiCad's symbol libraries and `HSM6B.kicad_sym` in `lib/`, `HSM6B.kicad_pro.good` and the compiled `pathfind` beside them, and version 4's KiCad folder as `v4k/`
+- [Factory files](fab/): `HSM6B-gerbers.zip`, a parts list and a placement file for each factory. The factory fits everything, including the pin headers, the screen socket and the coin holder. `J7` stays as empty holes
+- [Scripts](scripts/): `add_cable6b.py` and then `roomier6b.py` made the 2 January changes on the finished board; `../scripts/fit_everything6.py` then makes the factory lists. Run all three again if the board is ever rebuilt. `design6b.py` lists what changes from `../scripts/design6.py`. `run2.sh` draws and checks everything, and `run3.sh` makes the factory files, both in the KiCad 9 container. `mem6b-search.py` finds the balanced memory wiring and `mem6b-routes.json` holds the result. They expect these scripts and the 100-leg board's in `tools/`, KiCad's symbol libraries and `HSM6B.kicad_sym` in `lib/`, `HSM6B.kicad_pro.good` and the compiled `pathfind` beside them, and version 4's KiCad folder as `v4k/`
 - Key board: [rev C's](../../hsm-board-v5c/keys/), unchanged
 
 ## Sources
