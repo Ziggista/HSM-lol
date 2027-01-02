@@ -43,7 +43,7 @@ def pcbway(board,bom,out_bom,out_cpl,keys=False):
             if keys or x in MAIN or x=='J12': q=place(F[x])
             else: o=F[x].GetPosition(); q=[x,f'{mm(o.x):.4f}mm',f'{-mm(o.y):.4f}mm','Top','']
             q[4]=f'{F[x].GetOrientationDegrees()%360:g}'; C.append(q)
-    if not keys: T.append([len(T),'CABLE',1,'05-12-D-0030-A-4-06-4-G','GCT flat cable, 12 way, 0.5 mm, 30 mm, contacts on OPPOSITE sides (type D)','loose','One for each pair of boards. Not soldered: plug it in or pack it with them'])
+    if not keys: T.append([len(T),'CABLE',1,'05-12-D-0101-A-4-06-4-T','GCT flat cable, 12 way, 0.5 mm, 101 mm, contacts on OPPOSITE sides (type D)','loose','One for each pair of boards. Not soldered: plug it in or pack it with them'])
     save(out_bom,T); save(out_cpl,C); print('PCBWay',len(T)-1,'kinds',len(C)-1,'parts')
 if __name__=='__main__':
     for d,n in (('hsm-board-v6','HSM6'),('hsm-board-v6/ball','HSM6B')):
