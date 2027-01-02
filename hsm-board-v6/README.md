@@ -145,4 +145,4 @@ In the factory's preview, before paying:
 - [How to order](order.md) from PCBWay in one order, or from JLCPCB, with pin rows, sockets and coin holder fitted. You solder the 21 key switches
 - [Factory files](fab/): `HSM6-gerbers.zip`, and a parts list and placement file for each factory. [A script](scripts/fit_everything6.py) adds the pin rows, sockets, cable connectors and coin holder to both
 - [Scripts](scripts/): `design6.py` lists the parts, nets and positions, starting from rev C's `design5c.py`. `s1.sh`, `s2.sh` and `s3.sh` run the rest in the KiCad 9 container. They also need `k.py` and `v4k/` (version 4's KiCad folder), and KiCad's own symbol libraries in `lib/`. [`add_cable6.py`](scripts/add_cable6.py) then adds the key cable, after `factory_fixes6.py`. The router makes a slightly different, equally valid layout on each run
-- Key board: [rev C's](../hsm-board-v5c/keys/), with its [board files](../hsm-board-v5c/fab/HSM5c-keys-gerbers.zip)
+- Key board: [rev C's](../hsm-board-v5c/keys/), with its [board files](../hsm-board-v5c/fab/HSM5c-keys-gerbers.zip). [Other key boards compared](key-board-options/README.md)
