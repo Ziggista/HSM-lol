@@ -71,14 +71,14 @@ Once the parts show in your JLCPCB parts list, order both boards in one cart:
 
 ## The cable
 
-**Buy:** GCT `05-12-D-0030-A-4-06-4-G`, a flat cable with 12 wires, 0.5 mm apart, 30 mm long. DigiKey listed 483 in stock. Molex `15120-0118` is the same kind, and Mouser listed 115 at US$3.08. Any other must be 30 mm long, 0.3 mm thick at the ends, and have its contacts on **opposite sides**, often called type D. The same-side kind, type A, won't connect.
+**Buy:** GCT `05-12-D-0101-A-4-06-4-T`, a flat cable with 12 wires, 0.5 mm apart, 101 mm (about 10 cm) long. DigiKey listed 196 in stock. Any other must be 0.3 mm thick at the ends and have its contacts on **opposite sides**, often called type D. The same-side kind, type A, won't connect with the boards stacked like this.
 
 1. Flip up the brown lock on `J12`, on the main board. Push one end in with its bare contacts facing the board, then close the lock.
-2. With the key switches already soldered, stand the key board on its top edge beside `J12`. Push the other end into `J2` the same way, contacts facing the board, and close the lock.
-3. Lower the key board over the main board, so the cable bends round its top edge without a sharp crease.
-4. Fit the two spacers and their screws.
+2. With the key switches already soldered, fit the two spacers and the key board. `J12` is then underneath, out of reach, so do step 1 first.
+3. Bring the cable up round the key board's top edge, without a sharp crease.
+4. Push the other end into `J2` the same way, contacts facing the board, and close the lock.
 
-Plug in both ends before the screws go in. The cable has only a millimetre or so to spare, and `J12` ends up under the key board, out of reach. The bend stands about 3 mm in front of the key board's edge, over light 7 and the `LOADER` link. This is worked out from the drawings, and no cable has been fitted yet. If 30 mm turns out too short, the 50 mm one, `05-12-D-0050-A-4-06-4-G`, fits the same connectors with a bigger loop.
+Only about 30 mm is needed to reach, so about 70 mm is spare. Tuck the loop away from the screen and the buttons. This is worked out from the drawings, and no cable has been fitted yet. For less loop, the same cable comes in 50 mm (`05-12-D-0050-A-4-06-4-G`).
 
 The old 12-hole rows, `J7` and `J1`, are still there and wired the same, but stay empty. You can solder wires to them if a cable fails.
 
