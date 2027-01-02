@@ -1,0 +1,4 @@
+Line,Designator,Qty per board,Manufacturer part,Package,Fitted by,Note
+1,"SW11,SW12,SW13,SW14,SW15,SW16,SW17,SW18,SW19,SW20,SW21,SW22,SW23,SW24,SW25,SW26,SW27,SW28,SW29,SW30,SW31",21,MX1A-11NW,SW_Cherry_MX_1.00u_PCB,factory,
+2,J1,1,HC-PZ254-11.5L-1x12PZ,PinHeader_1x12_P2.54mm_Vertical,factory,"Standard 1x12 pin header, 2.54 mm, straight, on the BOTTOM side. Any equal part is fine"
+3,D1,1,TLLK4401,LED_D3.0mm,factory,"3 mm red light, lies flat as printed on the board"
