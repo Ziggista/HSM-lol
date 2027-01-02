@@ -4,12 +4,14 @@ mm=pcbnew.ToMM; L=lambda p:pcbnew.LoadBoard(p); new=L('hsm-board-v6/soft-keys/ki
 def fp(b): return {f.GetReference():f for f in b.GetFootprints()}
 A,B,M=fp(new),fp(old),fp(main); net=lambda f:{p.GetNumber():p.GetNetname() for p in f.Pads() if p.GetNumber() not in('MP','')}
 assert net(A['J1'])==net(B['J1']) and net(A['J2'])==net(B['J2']); same=lambda s:s.replace('/KBTN_OK','/BTN_OK')
-assert {k:same(v) for k,v in net(M['J7']).items()}==net(A['J1']); assert {k:same(v) for k,v in net(M['J12']).items()}==net(A['J2']); print('J1 and J2 match rev C and the family 6 main board, pin for pin')
+assert {k:same(v) for k,v in net(M['J7']).items()}==net(A['J1']); assert {k:same(v) for k,v in net(M['J12']).items()}==net(A['J2']); ball=fp(L('hsm-board-v6/ball/kicad/HSM6B.kicad_pcb')); assert {k:same(v) for k,v in net(ball['J7']).items()}==net(A['J1'])
+print('J1 and J2 match rev C and the family 6 main board, pin for pin, and J1 matches the ball board')
 sw=lambda F:{f.GetValue():net(f) for r,f in F.items() if r[:2]=='SW'}; assert sw(A)==sw(B),'keys'; print(len(sw(A)),'keys join the same two wires as on rev C')
 ref=lambda F,r,o:(round(mm(F[r].GetPosition().x-F[o].GetPosition().x),3),round(mm(F[r].GetPosition().y-F[o].GetPosition().y),3))
 for r in('H2','J1','J2'): assert ref(A,r,'H1')==ref(B,r,'H1'),r
 pads=lambda F,r:{p.GetNumber()+str(i):(round(mm(p.GetPosition().x-F['H1'].GetPosition().x),3),round(mm(p.GetPosition().y-F['H1'].GetPosition().y),3)) for i,p in enumerate(F[r].Pads())}
 for r in('J1','J2'): assert pads(A,r)==pads(B,r),r
+assert pads(A,'J1')==pads(ball,'J7') and ref(A,'H2','H1')==ref(ball,'H2','H1'); print('the ball board\'s J7 and two screw holes line up. Screw holes:',sum(r[0]=='H' for r in A))
 print('screw holes, pin row and cable connector sit in the same places relative to each other')
 T=[t for t in new.GetTracks() if t.Type()==pcbnew.PCB_TRACE_T]; V=[t for t in new.GetTracks() if t.Type()==pcbnew.PCB_VIA_T]
 holes=[(v.GetPosition(),mm(v.GetDrillValue()),v.GetNetname()) for v in V]+[(p.GetPosition(),mm(p.GetDrillSize().x),p.GetNetname()) for f in A.values() for p in f.Pads() if p.GetDrillSize().x]

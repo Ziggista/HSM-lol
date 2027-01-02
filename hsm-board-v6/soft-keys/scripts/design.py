@@ -17,5 +17,5 @@ part('D1','Device:LED','APPROVE light','LED_SMD:LED_0603_1608Metric','KT-0603R',
 part('J1','Connector_Generic:Conn_01x12','TO MAIN BOARD J7','Connector_PinHeader_2.54mm:PinHeader_1x12_P2.54mm_Vertical','','',9.0,H-4.6,90,KEYPINS,False)
 J2=(45.7,H-6.95)   # turned half round, so pin 1 of the cable is pin 12 of the row
 part('J2','Connector_Generic:Conn_01x12','CABLE TO MAIN BOARD','Connector_FFC-FPC:Hirose_FH12-12S-0.5SH_1x12-1MP_P0.50mm_Horizontal','FH12-12S-0.5SH(55)','C88360',*J2,180,{13-i:n for i,n in KEYPINS.items()})
-HOLES=((3.2,H-4),(81.8,H-4),(20.25,17),(69.75,17),(20.25,49),(69.75,49))   # the lower four carry spacers to a case, so the board does not bend when you press
+HOLES=((3.2,H-4),(81.8,H-4),(20.25,17),(69.75,17),(20.25,49),(69.75,49),(3.1,2.9),(86.9,2.9),(36.75,33))   # the first two join the main board. The other seven carry standoffs from a case floor, like a PC motherboard
 for i,(x,y) in enumerate(HOLES): part(f'H{i+1}','HSM:MountingHole','M2.5','hsm:Hole_M2.5','','',x,y,0,{},False)
