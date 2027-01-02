@@ -7,7 +7,6 @@ mm=pcbnew.ToMM
 ROW={2:('HX PZ2.54-1x2P ZZ','C32713268'),5:('HX PZ2.54-1x5P ZZ','C32713271'),6:('HX PZ2.54-1x6P ZZ','C32713272')}
 MAIN={'J2':ROW[6],'J9':ROW[6],'J8':ROW[5],'J10':ROW[5],'J11':ROW[2],'J3':('PM2.54-1x4PZZ-H8.5','C54876726'),'BT1':('3034TR','C5213768')}
 CABLE=('FH12-12S-0.5SH(55)','C88360')   # small flat cable between the boards, on top of both. The 1x12 hole rows, J7 and J1, stay empty
-SOCKET={'J7':('KH-2.54FH-1X12P-H8.5','C2905419')}   # the ball board has no cable connector yet
 KEYS={'J2':CABLE,'D1':('TLLK4401','C7069644')}
 GONE={'J7','J12'}   # dropped from the old lists before the right one is added
 def place(f):
@@ -47,7 +46,7 @@ def pcbway(board,bom,out_bom,out_cpl,keys=False):
     save(out_bom,T); save(out_cpl,C); print('PCBWay',len(T)-1,'kinds',len(C)-1,'parts')
 if __name__=='__main__':
     for d,n in (('hsm-board-v6','HSM6'),('hsm-board-v6/ball','HSM6B')):
-        b,c=lists(f'{d}/kicad/{n}.kicad_pcb',{**MAIN,**({'J12':CABLE} if n=='HSM6' else SOCKET)},rows(f'{d}/fab/bom-jlcpcb.csv'),rows(f'{d}/fab/cpl-jlcpcb.csv'))
+        b,c=lists(f'{d}/kicad/{n}.kicad_pcb',{**MAIN,'J12':CABLE},rows(f'{d}/fab/bom-jlcpcb.csv'),rows(f'{d}/fab/cpl-jlcpcb.csv'))
         for l in b:   # JLCPCB closed C84681 and lists the same chip under a new number
             if l[1]=='U8': l[3]='C7464026'
         save(f'{d}/fab/bom-jlcpcb.csv',b); save(f'{d}/fab/cpl-jlcpcb.csv',c); print(n,len(b)-1,'kinds',len(c)-1,'parts')
@@ -55,4 +54,4 @@ if __name__=='__main__':
     b,c=lists(k,KEYS,[['Comment','Designator','Footprint','JLCPCB Part #']],[['Designator','Mid X','Mid Y','Layer','Rotation']])
     save('hsm-board-v5c/fab/keys-bom-jlcpcb.csv',b); save('hsm-board-v5c/fab/keys-cpl-jlcpcb.csv',c); print('keys',len(b)-1,'kinds',len(c)-1,'parts')
     pcbway(k,b,'hsm-board-v5c/fab/keys-bom-pcbway.csv','hsm-board-v5c/fab/keys-cpl-pcbway.csv',True)
-    pcbway('hsm-board-v6/kicad/HSM6.kicad_pcb',rows('hsm-board-v6/fab/bom-jlcpcb.csv'),'hsm-board-v6/fab/bom-pcbway.csv','hsm-board-v6/fab/cpl-pcbway.csv')
+    for d,n in (('hsm-board-v6','HSM6'),('hsm-board-v6/ball','HSM6B')): pcbway(f'{d}/kicad/{n}.kicad_pcb',rows(f'{d}/fab/bom-jlcpcb.csv'),f'{d}/fab/bom-pcbway.csv',f'{d}/fab/cpl-pcbway.csv')

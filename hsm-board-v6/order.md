@@ -2,7 +2,7 @@
 
 For 5 boxes with the 100-leg board. Nothing has been ordered.
 
-**No key switches to solder:** use the [soft-click key board](soft-keys/README.md) in place of rev C's. Take its files from that page, using the 100-leg lists. In the PCBWay note below, leave out the two sentences about the 21 switch places. You then print 21 small caps a box.
+**No key switches to solder:** use the [soft-click key board](soft-keys/README.md) in place of rev C's. Take all its files from that page. In the PCBWay note below, leave out the two sentences about the 21 switch places. You then print 21 small caps a box.
 
 | | [PCBWay](#pcbway-one-order) | [JLCPCB](#jlcpcb-parts-first-then-boards) |
 | --- | --- | --- |
