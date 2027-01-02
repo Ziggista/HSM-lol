@@ -14,7 +14,7 @@ This is ["Large" rev C](../hsm-board-v5c/README.md) with a faster main chip (STM
 
 | Question | Answer |
 | --- | --- |
-| Size | 90 x 58 mm, 4 layers, every factory part on the top. Rev C was 85 x 48 mm. The last 8 mm hold the cable connector and sit under the key board |
+| Size | 90 x 55 mm, 4 layers, every factory part on the top. Rev C was 85 x 48 mm. The last 5 mm help hold the cable connector and sit under the key board |
 | Does the chip have enough pins? | Yes. 67 usable: 11 of the 13 memory pins and 49 of the other 54 are used. 5 stay free |
 | Do ST's figures match the architecture? | The pins do. [Four other points differ](#checked-against-the-data-sheets) |
 | Key board | Shared with rev C. Use [its files](../hsm-board-v5c/keys/). A [small flat cable](order.md#the-cable) joins it, with both connectors on top |

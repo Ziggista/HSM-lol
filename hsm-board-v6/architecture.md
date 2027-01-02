@@ -269,7 +269,7 @@ Counted from the [LQFP100 pin list][pins], and checked by script: no pin is used
 
 ## Board
 
-- One side, 4 layers, 90 x 58 mm, of which 8 mm is for the key cable. The larger chip needs more room than family 5a's 85 x 48 mm. Staying inside 100 x 100 mm keeps the lowest board price.
+- One side, 4 layers, 90 x 55 mm, of which 5 mm is for the key cable. The larger chip needs more room than family 5a's 85 x 48 mm. Staying inside 100 x 100 mm keeps the lowest board price.
 - The memory chip sits right beside pins 29 to 49, with short wires. **They run on the outer layers,** because the inner two are whole ground and 3.3 V planes. That leaves them easier to probe.
 - It has balls underneath at 1.0 mm spacing. The factory fits it. By hand it needs hot air.
 - **Key board: shared with 5c.** It joins with a [small flat cable](order.md#the-cable).

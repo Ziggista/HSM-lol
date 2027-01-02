@@ -41,4 +41,4 @@ Line,Designator,Qty per board,Manufacturer part,Package,Fitted by,Note
 40,J3,1,PM2.54-1x4PZZ-H8.5,PinSocket_1x04_P2.54mm_Vertical,factory,"1x4 socket, 2.54 mm, 8.5 mm tall. Any equal part is fine"
 41,BT1,1,3034TR,BatteryHolder_Keystone_3034_1x20mm,factory,
 42,J12,1,FH12-12S-0.5SH(55),Hirose_FH12-12S-0.5SH_1x12-1MP_P0.50mm_Horizontal,factory,"Flat cable connector, 0.5 mm, 12 way, contacts at the bottom"
-43,CABLE,1,05-12-D-0050-A-4-06-4-T-HF,"GCT flat cable, 12 way, 0.5 mm, 50 mm, contacts on OPPOSITE sides (type D)",loose,One for each pair of boards. Not soldered: plug it in or pack it with them
+43,CABLE,1,05-12-D-0030-A-4-06-4-G,"GCT flat cable, 12 way, 0.5 mm, 30 mm, contacts on OPPOSITE sides (type D)",loose,One for each pair of boards. Not soldered: plug it in or pack it with them

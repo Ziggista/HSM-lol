@@ -233,7 +233,7 @@ Solder the pin row on the back of the key board, the side without the switches. 
 
 The key board also has a flat cable connector on top, `J2`. Only the [family 6 board](../hsm-board-v6/order.md#the-cable) has its other end. Leave it unused with this main board.
 
-For your case, [`case/`](case/) has 3D files (STEP) of both boards. Four more M2.5 holes sit between the keys.
+For your case, [`case/`](case/) has 3D files (STEP) of both boards. The key board's file is older than the cable connector: `LIVE` now sits 6 mm lower, and `J2` isn't in it. Four more M2.5 holes sit between the keys.
 
 ## First power-up
 

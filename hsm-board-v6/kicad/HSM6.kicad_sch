@@ -45799,7 +45799,7 @@
 		(in_bom yes)
 		(on_board yes)
 		(dnp no)
-		(uuid "cb685c6e-b5dc-410b-b5cf-b656618dd812")
+		(uuid "ff9dbb3d-b7ac-42db-873a-ff22ee43f9b0")
 		(property "Reference" "J12"
 			(at 450.85 246.46 0)
 			(effects
@@ -45853,40 +45853,40 @@
 			)
 		)
 		(pin "1"
-			(uuid "a7d0f1b4-40d2-4986-8d84-25f50ea5db80")
+			(uuid "a7055656-f8c4-4be0-9239-e40b0030738e")
 		)
 		(pin "2"
-			(uuid "d8e735d9-e07a-4db3-9dc6-c8005cc58387")
+			(uuid "358942ca-2826-4c0e-abbd-9285b1fc09d4")
 		)
 		(pin "3"
-			(uuid "932a1924-9789-4e75-a1c4-091e3b39679e")
+			(uuid "b013c1c2-3d10-4960-8ad4-d97b0df5a088")
 		)
 		(pin "4"
-			(uuid "c3de166b-974e-4547-b391-5df27b3aa68d")
+			(uuid "8bd587a6-18a4-4201-83c4-6a5c7c3df432")
 		)
 		(pin "5"
-			(uuid "25c90f87-7e68-4463-9848-0f05a13da74c")
+			(uuid "74c4abc4-51f5-46bc-9aca-37abf37d0b6d")
 		)
 		(pin "6"
-			(uuid "329a3dc5-f3d8-4bde-bc15-5198c3c306e3")
+			(uuid "0d396eab-69d1-403b-8534-0876c7e6fa9f")
 		)
 		(pin "7"
-			(uuid "a2658b0c-d2d8-4626-bb2e-f4944d957760")
+			(uuid "127d65c3-f26b-42c3-8bbe-ff195056fb0b")
 		)
 		(pin "8"
-			(uuid "55130497-1d26-417c-bbd4-f62d9c856a05")
+			(uuid "5d8f62cb-bec8-429a-9373-165e9cd306ed")
 		)
 		(pin "9"
-			(uuid "6cb1288e-dab7-48bd-b99e-669ae35c0918")
+			(uuid "99084f95-7216-4bc9-9669-fefa47c7864b")
 		)
 		(pin "10"
-			(uuid "20f9a808-267f-49c4-a2af-ec72bdb26f23")
+			(uuid "467e39c4-fc8a-4134-b186-cf33dc4067d0")
 		)
 		(pin "11"
-			(uuid "e1c4a531-9232-415f-a356-e442fba90aa8")
+			(uuid "693afd65-b925-42d2-b846-6637b67a3650")
 		)
 		(pin "12"
-			(uuid "779f97f9-4cca-44d4-baa2-0ea7f41d1ffd")
+			(uuid "4425f767-8259-46fa-90bd-9f1602bafa60")
 		)
 		(instances
 			(project "HSM6"
@@ -45905,7 +45905,7 @@
 			)
 			(justify right bottom)
 		)
-		(uuid "362b951c-07a7-4672-afd1-816c34efd91c")
+		(uuid "387d82e0-5523-4bb9-a3ba-e33d0e6df706")
 	)
 	(label "K1A"
 		(at 445.77 276.86 180)
@@ -45915,7 +45915,7 @@
 			)
 			(justify right bottom)
 		)
-		(uuid "60770277-6d7a-4166-9aaf-03bdec5da23d")
+		(uuid "d7f33f0c-6a4f-4744-b34b-f79721a112a6")
 	)
 	(label "K1B"
 		(at 445.77 274.32 180)
@@ -45925,7 +45925,7 @@
 			)
 			(justify right bottom)
 		)
-		(uuid "4ab1f0c8-dd67-4d6c-8420-729bc1c76496")
+		(uuid "865f2f85-012c-487d-9f8d-6cafdc837336")
 	)
 	(label "K2A"
 		(at 445.77 271.78 180)
@@ -45935,7 +45935,7 @@
 			)
 			(justify right bottom)
 		)
-		(uuid "32a5c658-ff97-4841-a3b9-751fba3ac2da")
+		(uuid "61216d02-f289-4071-b9df-1d83d1612e35")
 	)
 	(label "K2B"
 		(at 445.77 269.24 180)
@@ -45945,7 +45945,7 @@
 			)
 			(justify right bottom)
 		)
-		(uuid "f5d4829d-8629-4495-9357-57f32f2da6af")
+		(uuid "516db6d7-ff44-46e1-8b72-ff3be4125357")
 	)
 	(label "K3A"
 		(at 445.77 266.7 180)
@@ -45955,7 +45955,7 @@
 			)
 			(justify right bottom)
 		)
-		(uuid "71426eb4-dcc6-4fdb-a820-9c2abb268b31")
+		(uuid "4be324bf-2a7f-4362-a4d9-e8043337c551")
 	)
 	(label "ROW1"
 		(at 445.77 264.16 180)
@@ -45965,7 +45965,7 @@
 			)
 			(justify right bottom)
 		)
-		(uuid "3a224a2f-dfb1-4e27-ada1-3bd860c46789")
+		(uuid "6fc864b5-36ca-4da8-ac12-e02cfb308d7f")
 	)
 	(label "ROW2"
 		(at 445.77 261.62 180)
@@ -45975,7 +45975,7 @@
 			)
 			(justify right bottom)
 		)
-		(uuid "94df3c27-4915-4630-8d48-158ad8130e55")
+		(uuid "c7c3e1eb-43ac-4d35-8e22-20b01aa1bd96")
 	)
 	(label "ROW3"
 		(at 445.77 259.08 180)
@@ -45985,7 +45985,7 @@
 			)
 			(justify right bottom)
 		)
-		(uuid "ef513720-56ca-4f34-8bcd-fdae70e67f0e")
+		(uuid "5560f691-a2a8-4034-8a9f-0764c50a35e9")
 	)
 	(label "ROW4"
 		(at 445.77 256.54 180)
@@ -45995,7 +45995,7 @@
 			)
 			(justify right bottom)
 		)
-		(uuid "7b92a98c-8db0-4240-a450-737f35e07bc2")
+		(uuid "f1752692-0f80-4b33-8e7d-74bf1f894978")
 	)
 	(label "KBTN_OK"
 		(at 445.77 254 180)
@@ -46005,7 +46005,7 @@
 			)
 			(justify right bottom)
 		)
-		(uuid "c609df5a-cf65-4275-a215-5f3e0443ebe9")
+		(uuid "f5959b8b-e64c-4247-90b6-4adbcd0c41e9")
 	)
 	(wire
 		(pts
@@ -46015,7 +46015,7 @@
 			(width 0)
 			(type default)
 		)
-		(uuid "917f0cc8-f9ca-46b9-a73f-67871cec8cb1")
+		(uuid "3b43c1f4-c9c5-4c71-8433-f9c834f91d3a")
 	)
 	(symbol
 		(lib_id "power:GND")
@@ -46025,7 +46025,7 @@
 		(in_bom no)
 		(on_board yes)
 		(dnp no)
-		(uuid "42ffd3a4-66d0-45cc-9a50-13211d335bc7")
+		(uuid "6a9dd41e-4009-4537-b377-40a60b29a1af")
 		(property "Reference" "#PWR208"
 			(at 446.73 250.06 0)
 			(effects
@@ -46071,7 +46071,7 @@
 			)
 		)
 		(pin "1"
-			(uuid "c292d819-7e50-4e4e-b99b-cae4ff865f55")
+			(uuid "4edd6b78-7da3-4311-8312-67a88441c8e3")
 		)
 		(instances
 			(project "HSM6"
