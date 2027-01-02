@@ -7,7 +7,7 @@ Two flows for board version 6 ("family 6, ball version"), from a new, empty boar
 - [Which chip does what](#which-chip-does-what)
 - [Blank board to offline root CA](#blank-board-to-offline-root-ca)
 - [Blank board to intermediate CA in OpenBao](#blank-board-to-intermediate-ca-in-openbao)
-- [What if: an ST TPM in place of the W72](#what-if-an-st-tpm-in-place-of-the-w72), with [the cost](#the-cost)
+- [What if: an ST TPM in place of the W72](#what-if-an-st-tpm-in-place-of-the-w72), with [what it must support](#what-the-chip-must-support) and [the cost](#the-cost)
 - [Other chips, and whether they can be bought](#other-chips-and-whether-they-can-be-bought)
 
 ## Which chip does what
@@ -81,12 +81,27 @@ The commands are in [drawing 6](README.md#6-attach-the-intermediate-to-openbao) 
 
 **A later idea, not worked out:** a TPM can also check PINs and hold secrets, so it might replace the SE052F too.
 
+### What the chip must support
+
+Australia's ASD and the US's NIST already settle the algorithms. Where they differ, we follow the stricter one.
+
+| For | We need | Why | ST33KTPM2X |
+| --- | --- | --- | --- |
+| CA signatures | **ML-DSA-87** | [ASD][ism] approves 65 only until 2030, and never 44. [NIST][nist] approves all three | After the update, [says ST][brochure]. **To confirm** |
+| Protecting keys | **ML-KEM-1024** | ASD approves 768 only until 2030, and never 512. NIST approves all three | After the update, says ST. **To confirm** |
+| Hashes | **SHA-384 or SHA-512** | ASD stops approving SHA-256 after 2030. NIST has no end date | [Yes, as sold][brief] |
+| Encryption, such as the link to U1 | **AES-256,** never in ECB mode | ASD stops approving AES-128 and AES-192 after 2030 | Yes, as sold |
+| Older certificates, only while something still needs them | **P-384, or RSA of 3072 bits or more** | ASD approves neither after 2030. NIST deprecates both after 2028 and plans to disallow them after 2032 | Yes, as sold |
+| Not for new keys | P-256 and Ed25519 | NIST deprecates them now and disallows them after 2027 | It has P-256. We wouldn't use it |
+
+**A FIPS 140-3 certificate for the update isn't a must:** ASD prefers one for ML-DSA and ML-KEM, but doesn't require it.
+
 ### Open questions about the update
 
-ST says the chip can be upgraded. EnactTrust [announced on 18 December 2026][enact] that it can deliver the update for this chip.
+ST says the chip can be upgraded. EnactTrust [announced on 18 December 2026][enact] that it can deliver the update for this chip. Neither ASD nor NIST can answer these:
 
-1. What does it cost for 10 to 20 chips, and can a hobby project get it?
-2. Does it bring ML-DSA-87 and ML-KEM-1024, and not only the smaller sizes?
+1. Does the update for this chip include ML-DSA-87 and ML-KEM-1024? The TPM standard lets a chip stop at the smaller sizes.
+2. What does it cost for 10 to 20 chips, and can a hobby project get it?
 3. Can it be loaded over SPI or I2C by our own main chip, without Linux?
 4. Can a key be copied to a second TPM after the update?
 5. How long does an ML-DSA-87 signature take?
@@ -112,15 +127,17 @@ Prices: W72 (MCXW727AMFTBT) at [DigiKey][dk], US$8.11 for one and US$7.03 for 10
 
 ### To keep post-quantum keys in a security chip
 
-| Chip | ML-DSA and ML-KEM | Can one person buy a few? | Read on |
+"Meets our need" means ML-DSA-87 and ML-KEM-1024, [as above](#what-the-chip-must-support).
+
+| Chip | Meets our need? | Can one person buy a few? | Read on |
 | --- | --- | --- | --- |
-| **NXP MCX W72** (on the board) | 87 and 1024 | **Yes.** DigiKey, 1,290 in stock | 2 January |
-| ST ST33KTPM2X | After the update | **Chip yes, update not known** | 2 January |
-| ST ST33KTPMXQ | Built in | No listing found | 31 December |
-| SEALSQ QVault TPM 185 | Built in, as a TPM | No. Samples on request | 31 December |
-| SEALSQ QS7001 | ML-DSA-44 level, ML-KEM-1024 | No. Kit on request | 31 December |
-| SEALSQ VaultIC409 | 87 and 1024 | No. Samples planned for April to June 2027 | 31 December |
-| Infineon SLB 9678 | Built in, sizes not confirmed | No. Infineon says 2027. Nothing at Mouser | 2 January |
+| **NXP MCX W72** (on the board) | **Yes, the chip does.** Our firmware for it only does ML-DSA-65 so far | **Yes.** DigiKey, 1,290 in stock | 2 January |
+| ST ST33KTPM2X | After the update, says ST. To confirm | **Chip yes, update not known** | 2 January |
+| ST ST33KTPMXQ | Post-quantum built in. Sizes not confirmed | No listing found | 31 December |
+| SEALSQ QVault TPM 185 | ML-DSA-87 yes. ML-KEM size not confirmed | No. Samples on request | 31 December |
+| SEALSQ QS7001 | **No.** SEALSQ only lists the ML-DSA-44 level | No. Kit on request | 31 December |
+| SEALSQ VaultIC409 | Yes, 87 and 1024 | No. Samples planned for April to June 2027 | 31 December |
+| Infineon SLB 9678 | Post-quantum built in. Sizes not confirmed | No. Infineon says 2027. Nothing at Mouser | 2 January |
 | Microchip MEC1753B | Sizes not published | **Yes.** DigiKey, US$9.54, 260 in stock. Its data sheet needs a sign-in, and it's made for laptops | 2 January |
 
 The TPMs are expected to share ST's 32-pad package, so one place on a board might take any of them. Their pins need checking against each data sheet first.
@@ -149,6 +166,8 @@ Read on 2 January 2027. **None of these four does ML-DSA in hardware,** so they 
 | Anything with an ST TPM | Nothing | **Not tried.** From documents only |
 
 [brochure]: https://www.st.com/resource/en/brochure/stsafe-brochure.pdf
+[ism]: https://www.cyber.gov.au/business-government/asds-cyber-security-frameworks/ism/cyber-security-guidelines/guidelines-for-cryptography
+[nist]: https://csrc.nist.gov/projects/crypto-transitions
 [brief]: https://www.st.com/resource/en/data_brief/st33ktpm2x.pdf
 [fips]: https://csrc.nist.gov/projects/cryptographic-module-validation-program/certificate/5570
 [wolf]: https://www.wolfssl.com/documentation/manuals/wolftpm/post-quantum.html
