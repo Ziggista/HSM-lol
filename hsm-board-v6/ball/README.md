@@ -35,7 +35,7 @@ This is [family 6](../README.md) with the ball-grid version of the same main chi
 | 64 MB flash | Plain one-line port | Second fast port, 4 lines |
 | Two backup chips | 1 MB each as first drawn, 4 MB planned | 4 MB each, M95P32-IXMNT/E |
 | Main chip current, typical, units off / on | 125 / 130 mA | 66 / 70 mA |
-| Board | 90 x 50 mm, 4 layers | The same size and layers |
+| Board | 90 x 58 mm, 4 layers, with the key cable | 90 x 50 mm, 4 layers. No cable connector yet, so it uses the pin row |
 | Finest track and gap | 0.12 and 0.11 mm | 0.10 and 0.10 mm |
 | Price for 5, a box | A$161 / A$195 | **About A$174 / A$203** |
 
