@@ -7,7 +7,7 @@ publish = false
 
 [dependencies]
 selftest-core = { path = "../core" }
-embassy-stm32 = { version = "=0.6.0", default-features = false, features = ["rt", "stm32h7s3l8", "time-driver-tim2", "unstable-pac"] }
+embassy-stm32 = { version = "=0.6.0", default-features = false, features = ["rt", "time-driver-tim2", "unstable-pac"] }
 embassy-executor = { version = "0.10", features = ["platform-cortex-m", "executor-interrupt"] }
 embassy-time = "0.5"
 embassy-usb = "0.6"
@@ -17,6 +17,12 @@ cortex-m-rt = "0.7"
 embedded-hal-nb = "1"
 nb = "1"
 static_cell = "2"
+
+[features]
+default = ["ball"]
+# The board: exactly one of these.
+ball = ["embassy-stm32/stm32h7s3l8"]
+legs = ["embassy-stm32/stm32h7s3v8", "selftest-core/legs"]
 
 [[bin]]
 name = "selftest-fw"

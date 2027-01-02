@@ -89,6 +89,6 @@ The old 12-hole rows, `J7` and `J1`, are still there and wired the same, but sta
 - Clip in a CR2032 cell.
 - Join the two boards with [the cable](#the-cable) and two 11 mm M2.5 spacers.
 - Push on keycaps, and print a case if you want one.
-- Do the [first power-up](README.md#first-power-up). The firmware for this board isn't finished.
+- Do the [first power-up](README.md#first-power-up). Then run the [factory test](ball/factory-test.md) with the screen fitted. The firmware for this board isn't finished.
 
 **Order 2 to 5 first.** No family 6 board has been built yet.

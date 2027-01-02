@@ -107,7 +107,7 @@ Do this on one board before plugging in anything else.
 2. With no USB plugged in, check with a meter that `3V3` and `GND` aren't shorted.
 3. Plug in the `PC` port. The board takes its power only from there. `3V3` should read 3.25 to 3.45 V. If it doesn't, unplug at once.
 4. Plug in `SERIAL USB` as well, then hold BOOT while plugging in `PC` again. ST's loader answers on the serial port. **Nothing can be loaded through the `PC` port,** unlike rev C.
-5. Load a small test program that blinks the light, then one that tests the memory at low speed. For the ball version that is the [factory test](ball/factory-test.md).
+5. Load a small test program that blinks the light, then one that tests the memory at low speed. The [factory test](ball/factory-test.md) does both, and checks the rest of the board too. Fit the screen first.
 6. Turn switch 6 on and check the W72's `1.8V` and `1.1V` points, as in [rev C's steps](../hsm-board-v5c/README.md#first-power-up).
 
 - ST's loader reaches only the 64 KB inside the chip. The program that fills the 64 MB flash still has to be written.

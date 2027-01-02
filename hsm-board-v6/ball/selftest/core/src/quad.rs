@@ -1,4 +1,5 @@
-//! The 64 MB flash, Winbond W25Q512JV, on one and on four data lines.
+//! The 64 MB flash, Winbond W25Q512JV, on one data line, and on four where the
+//! board has them.
 
 use crate::{memory::HOLDS_DATA, pattern, Delay, Step};
 
@@ -9,6 +10,8 @@ pub enum Data<'a> {
 }
 
 pub trait Flash: Delay {
+    /// Are all four data lines wired to the main chip?
+    const FOUR: bool;
     /// One command.  Opcode and address go out on one line; `four` puts the
     /// data on all four.  Addresses are 32 bits long.  `false`: the bus
     /// block in the main chip gave up.
@@ -57,7 +60,7 @@ fn verify(f: &mut impl Flash, a: u32, four: bool, want: impl Fn(u32) -> u8) -> S
 
 /// Sectors that hold anything but this test's own data are left alone, unless
 /// `wipe` is set.
-pub fn test(f: &mut impl Flash, seed: u32, wipe: bool) -> Step {
+pub fn test<F: Flash>(f: &mut F, seed: u32, wipe: bool) -> Step {
     go(f, 0x66, None, 0, false, Data::None)?; // reset the chip
     go(f, 0x99, None, 0, false, Data::None)?;
     f.delay_us(100);
@@ -68,7 +71,7 @@ pub fn test(f: &mut impl Flash, seed: u32, wipe: bool) -> Step {
         [0xEF, _, _] => return Err("wrong size or version"),
         _ => return Err("wrong ID"),
     }
-    if status(f, 0x35)? & 2 == 0 {
+    if F::FOUR && status(f, 0x35)? & 2 == 0 {
         return Err("four-line mode is off: wrong version fitted?");
     }
     for a in SECTORS {
@@ -93,12 +96,18 @@ pub fn test(f: &mut impl Flash, seed: u32, wipe: bool) -> Step {
             *x = pattern(seed, i);
         }
         go(f, 0x06, None, 0, false, Data::None)?;
-        go(f, 0x34, Some(a), 0, true, Data::Write(&b))?;
+        go(f, if F::FOUR { 0x34 } else { 0x12 }, Some(a), 0, F::FOUR, Data::Write(&b))?;
         ready(f)?;
     }
     // One line needs only IO0 and IO1, so the two reads tell what is wrong.
     for a in SECTORS {
         let one = verify(f, a, false, |i| pattern(seed, i))?;
+        if !F::FOUR {
+            if !one {
+                return Err("read back wrong data");
+            }
+            continue;
+        }
         let four = verify(f, a, true, |i| pattern(seed, i))?;
         match (one, four) {
             (true, true) => {}
