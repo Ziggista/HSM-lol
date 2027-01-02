@@ -166,7 +166,7 @@ The wires follow ST's routing advice ([AN5935](https://www.st.com/resource/en/ap
 - [Pictures](renders/) and [drawings](drawings/), which open and edit in draw.io. Their scripts are in [scripts/render/](scripts/render/)
 - [Factory files](fab/): `HSM6B-gerbers.zip`, a parts list for each factory, and JLCPCB's placement file
 - [Scripts](scripts/): `design6b.py` lists what changes from `../scripts/design6.py`. `run2.sh` draws and checks everything, and `run3.sh` makes the factory files, both in the KiCad 9 container. `mem6b-search.py` finds the balanced memory wiring and `mem6b-routes.json` holds the result. They expect these scripts and the 100-leg board's in `tools/`, KiCad's symbol libraries and `HSM6B.kicad_sym` in `lib/`, `HSM6B.kicad_pro.good` and the compiled `pathfind` beside them, and version 4's KiCad folder as `v4k/`
-- Key board: [rev C's](../../hsm-board-v5c/keys/), unchanged
+- Key board: [rev C's](../../hsm-board-v5c/keys/), unchanged, or the [soft-click one](../soft-keys/README.md), which plugs into the same socket and has its buttons fitted
 
 ## Sources
 
