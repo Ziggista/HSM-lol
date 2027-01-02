@@ -14,10 +14,10 @@ This is ["Large" rev C](../hsm-board-v5c/README.md) with a faster main chip (STM
 
 | Question | Answer |
 | --- | --- |
-| Size | 90 x 50 mm, 4 layers, every factory part on the top. Rev C was 85 x 48 mm |
+| Size | 90 x 55 mm, 4 layers, every factory part on the top. Rev C was 85 x 48 mm. The last 5 mm help hold the cable connector and sit under the key board |
 | Does the chip have enough pins? | Yes. 67 usable: 11 of the 13 memory pins and 49 of the other 54 are used. 5 stay free |
 | Do ST's figures match the architecture? | The pins do. [Four other points differ](#checked-against-the-data-sheets) |
-| Key board | Rev C's fits unchanged. Use [its files](../hsm-board-v5c/keys/) |
+| Key board | Shared with rev C. Use [its files](../hsm-board-v5c/keys/). A [small flat cable](order.md#the-cable) joins it, with both connectors on top |
 | Price for 5 boxes, with GST | **About A$161 a box at JLCPCB, A$195 at PCBWay** |
 
 **Every feature of rev C is here:** one W72 on the board, SE052F, 64 MB flash, two 4 MB backup chips, SH1106 screen, both USB-C ports with the CH340C on the serial one, keypad PIN entry, wipe switch, `APPROVE` lights, debug lights, 8-way DIP switch, and the clock with its coin cell.
@@ -25,8 +25,8 @@ This is ["Large" rev C](../hsm-board-v5c/README.md) with a faster main chip (STM
 ## Before anyone orders
 
 1. **The memory encryption freezes the chip.** ST's block encryption of outside memory locks up the STM32H7S, and ST has published no fix. Stream encryption works, but is only safe for data that is written once. **The design never uses block encryption,** so [the freeze can be avoided](memory-encryption-freeze.md), in firmware that isn't written or tested. If stream encryption fails on this board too, the program can run without it at little loss.
-2. **The first-choice memory chip is out of stock.** Mouser had none of the APS6408L-3OBM-BA on 31 December 2026, and expects 7,894 on 19 February 2027. **The APS6408L-3OBMX-BA fits the same pads.** It is the wider-temperature version, and Mouser had 1,926 at US$4.99. The price below uses it.
-3. **JLCPCB doesn't stock either memory chip.** It lists the first only as a part you send in (C5274125). It also had 1 main chip and 3 W72s. So the main chip, memory, W72 and SE052F must all be bought in first.
+2. **The memory chip is now the S27KL0642DPBHI023,** because JLCPCB stocks it: 15 on 2 January 2027, at US$5.49. It has the same size, 8 MB, and the same balls as the APS6408L first drawn, so no wire moved. It speaks another language, HyperBus, which the main chip supports. The firmware has to be [written for it](architecture.md#the-memory-chip).
+3. **Six kinds of chip must be bought first if you use JLCPCB.** PCBWay buys everything as part of its order. It holds them for your order, so you don't post anything. [How to order](order.md) lists them, with prices.
 4. **JLCPCB has backup chips on the shelf for 5 boxes, not for 10.** On 1 January 2027 its page showed 11 of the M95P32-IXMNT/E (C5267629). 10 boxes need 20, so they need its pre-order, estimated at US$2.88 each. Mouser had 65,380 at US$1.30 for 10 or more. The 1 MB M95P08-IXMNT/E fits the same pads, but has no room for the [second and third copy of the firmware](storage.md).
 5. **Look at the factory's placement preview.** See [angles to check](#angles-to-check).
 
@@ -131,6 +131,9 @@ In the factory's preview, before paying:
 | --- | --- |
 | KiCad circuit check | 0 errors |
 | KiCad board check | 0 unconnected, 0 spacing errors, circuit and board match. 16 warnings, the same kinds as rev C: 4 printed lines that touch the board's edge, and outlines I removed on purpose from four pin rows and the eight link places under the DIP switch |
+| [JLCPCB's published limits](https://jlcpcb.com/capabilities/pcb-capabilities), 2 January 2027 | Holes, tracks, gaps, rings, slots and copper to the edge all pass, on this board and on the key board. Before that, [a script](scripts/factory_fixes6.py) moved the ground holes under `U7` and `U6` out of the solder paste, and took copper from 0.15 to 0.2 mm away from unplated holes. Run it again if the board is ever rebuilt from the other scripts. Small printed labels are under JLCPCB's 1 mm height and may be hard to read |
+| [JLCPCB's own checker](https://jlcdfm.com/), 2 January 2027 | No track, hole or gap between different nets breaks JLCPCB's published limits. It still marks some things red under its own stricter levels: 0.1 mm copper rings round holes, 0.6 mm USB slots, printing over holes, and pins under 2 mm from surface parts. Its smallest copper gaps are all within one net. Its assembly check wasn't run |
+| After adding the key cable, 2 January 2027 | Both KiCad checks give the same result, and so do JLCPCB's published limits, on this board and the key board. All 12 wires reach the same signal on both boards. JLCPCB's own checker wasn't run again |
 | After the change of backup chips, 1 January 2027 | Both KiCad checks give the same result. The factory files for the bare board, exported again, match the ones here apart from their dates |
 | Pin functions | All match ST's pin data |
 | Keypad, in a model with rev C's key board | All 20 keys and the wipe switch read as their own place. All 210 pairs read correctly |
@@ -139,6 +142,7 @@ In the factory's preview, before paying:
 ## Files
 
 - [KiCad project](kicad/) and [circuit as PDF](schematic.pdf)
-- [Factory files](fab/): `HSM6-gerbers.zip`, a parts list for each factory, and JLCPCB's placement file
-- [Scripts](scripts/): `design6.py` lists the parts, nets and positions, starting from rev C's `design5c.py`. `s1.sh`, `s2.sh` and `s3.sh` run the rest in the KiCad 9 container. They also need `k.py` and `v4k/` (version 4's KiCad folder), and KiCad's own symbol libraries in `lib/`. The router makes a slightly different, equally valid layout on each run
+- [How to order](order.md) from PCBWay in one order, or from JLCPCB, with pin rows, sockets and coin holder fitted. You solder the 21 key switches
+- [Factory files](fab/): `HSM6-gerbers.zip`, and a parts list and placement file for each factory. [A script](scripts/fit_everything6.py) adds the pin rows, sockets, cable connectors and coin holder to both
+- [Scripts](scripts/): `design6.py` lists the parts, nets and positions, starting from rev C's `design5c.py`. `s1.sh`, `s2.sh` and `s3.sh` run the rest in the KiCad 9 container. They also need `k.py` and `v4k/` (version 4's KiCad folder), and KiCad's own symbol libraries in `lib/`. [`add_cable6.py`](scripts/add_cable6.py) then adds the key cable, after `factory_fixes6.py`. The router makes a slightly different, equally valid layout on each run
 - Key board: [rev C's](../hsm-board-v5c/keys/), with its [board files](../hsm-board-v5c/fab/HSM5c-keys-gerbers.zip)

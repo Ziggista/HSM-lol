@@ -38,8 +38,8 @@ c('C32','1uF',55.9,24.85,270,V)
 c('C11','2.2uF',71.25,30.6,0,'VCORE'); c('C3','100nF',70.75,32.1,0,V); c('C12','2.2uF',71.25,36.2,0,'VCORE'); c('C4','100nF',70.75,37.6,0,V)
 c('C33','100nF',66.2,44.14,90,V); c('C34','1uF',67.2,44.14,90,V); c('C35','100nF',63.75,44.14,90,'VCORE'); c('C36','100nF',62.5,44.14,90,V)
 c('C37','2.2uF',58.25,44.75,90,'VCORE'); c('C38','100nF',56.8,44.14,90,V); c('C1','10uF',53.6,44.55,90,V)
-# 8 MB memory chip. Upside down, so its data balls face the main chip. Its reset follows the main chip's, so both always start in the same mode
-part('U13','HSM6:APS6408L-3OBM-BA','APS6408L-3OBM-BA','Package_BGA:BGA-24_6x8mm_Layout5x5_P1.0mm','APS6408L-3OBM-BA','',61.5,18.9,180,
+# 8 MB memory chip, HyperBus type, which JLCPCB stocks. The symbol keeps the name of the APS6408L it replaced, which has the same balls. Upside down, so its data balls face the main chip. Its reset follows the main chip's, so both always start in the same mode
+part('U13','HSM6:APS6408L-3OBM-BA','S27KL0642DPBHI023','Package_BGA:BGA-24_6x8mm_Layout5x5_P1.0mm','S27KL0642DPBHI023','C17640742',61.5,18.9,180,
  {'D3':'M_D0','D2':'M_D1','C4':'M_D2','D4':'M_D3','D5':'M_D4','E3':'M_D5','E2':'M_D6','E1':'M_D7','C3':'M_DQS','B2':'M_CLK','A3':'M_CS','A4':'NRST','B4':V,'D1':V,'E4':V,'B3':G,'C1':G,'E5':G})
 c('C39','1uF',56.5,17.9,180,V); c('C40','100nF',56.5,16.8,180,V); c('C41','100nF',66.5,19.9,0,V); r('R66','10k',66.5,16.9,0,'M_CS',V)
 # backup chips: 4 MB in place of 1 MB, same pads and pins, so each also holds a copy of the firmware. The symbol keeps the small chip's name

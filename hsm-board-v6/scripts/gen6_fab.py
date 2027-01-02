@@ -9,7 +9,6 @@ for f in kids(b,'footprint'):
 key=lambda r:(re.sub(r'\d','',r),int(re.sub(r'\D','',r)))
 fit=sorted((r for r in P if P[r][9]),key=key); assert set(fit)==set(pos),set(fit)^set(pos)
 JR={**{u:270 for u in('U1','U3','U4','U5','U6','U8','U11','U12','SW4')},**{u:180 for u in('D5','D6','D7','D8','D9','Q1','Q2','U2')}}; JO={'J1':(-1.57,0),'J4':(1.57,0)}
-P['U13']=(*P['U13'][:3],'APS6408L-3OBM-BA or APS6408L-3OBMX-BA','C5274125',*P['U13'][5:])   # JLCPCB lists it only as a part you send in
 if __name__=='__main__':
     g={}
     for r in fit: g.setdefault((P[r][4],P[r][3],P[r][2].split(':')[1]),[]).append(r)

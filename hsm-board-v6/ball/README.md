@@ -35,7 +35,7 @@ This is [family 6](../README.md) with the ball-grid version of the same main chi
 | 64 MB flash | Plain one-line port | Second fast port, 4 lines |
 | Two backup chips | 1 MB each as first drawn, 4 MB planned | 4 MB each, M95P32-IXMNT/E |
 | Main chip current, typical, units off / on | 125 / 130 mA | 66 / 70 mA |
-| Board | 90 x 50 mm, 4 layers | The same size and layers |
+| Board | 90 x 55 mm, 4 layers, with the key cable | 90 x 50 mm, 4 layers. No cable connector yet, so it uses the pin row |
 | Finest track and gap | 0.12 and 0.11 mm | 0.10 and 0.10 mm |
 | Price for 5, a box | A$161 / A$195 | **About A$174 / A$203** |
 
@@ -155,6 +155,8 @@ The wires follow ST's routing advice ([AN5935](https://www.st.com/resource/en/ap
 | Memory wire lengths | Measured on the finished board, in the table above |
 | KiCad circuit check | 0 errors |
 | KiCad board check | 0 unconnected, 0 spacing errors, circuit and board match. 19 warnings, all about printed lines or outlines removed on purpose |
+| [JLCPCB's published limits](https://jlcpcb.com/capabilities/pcb-capabilities), 2 January 2027 | Holes, tracks, gaps, rings, slots and copper to the edge all pass. Before that, [a script](../scripts/factory_fixes6.py) moved the ground holes under `U7` and `U6` out of the solder paste, and moved four other holes slightly. Run it again if the board is ever rebuilt from the other scripts. Small printed labels are under JLCPCB's 1 mm height and may be hard to read |
+| [JLCPCB's own checker](https://jlcdfm.com/), 2 January 2027 | No track, hole or gap between different nets breaks JLCPCB's published limits. It marks every 0.10 mm track and gap red, though the published limit is 0.09 mm, so there is little margin. It also marks the 0.6 mm USB slots, printing over holes, and pins under 2 mm from surface parts. Its smaller copper gaps are all within one net. Its assembly check wasn't run |
 | Firmware on an emulated board | [Runs](how-it-runs.md), from power-on to a signed root certificate |
 | Real board, memory speed, heat, case fit | **Not checked** |
 

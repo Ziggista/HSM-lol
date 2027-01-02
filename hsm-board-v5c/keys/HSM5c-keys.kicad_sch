@@ -3883,6 +3883,288 @@
 			)
 		)
 	)
+	(symbol
+		(lib_id "Connector_Generic:Conn_01x12")
+		(at 101.6 76.2 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "07ab4231-9cde-46dd-b320-c2c0502127cb")
+		(property "Reference" "J2"
+			(at 101.6 58.5 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "CABLE TO MAIN BOARD"
+			(at 101.6 60.7 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "Connector_FFC-FPC:Hirose_FH12-12S-0.5SH_1x12-1MP_P0.50mm_Horizontal"
+			(at 101.6 76.2 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" "~"
+			(at 101.6 76.2 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Description" ""
+			(at 101.6 76.2 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(pin "1"
+			(uuid "1db752b6-32ce-45e1-baf0-ad08c36d17e2")
+		)
+		(pin "2"
+			(uuid "3351dcda-8734-4a3e-94e0-a38ce79ef7af")
+		)
+		(pin "3"
+			(uuid "57c1eb4e-feb7-4911-b590-4b744689a2b8")
+		)
+		(pin "4"
+			(uuid "14404a14-a2a8-4675-afe0-4d8a91637808")
+		)
+		(pin "5"
+			(uuid "245fc7aa-f1de-4b20-bb8e-8d355b93502c")
+		)
+		(pin "6"
+			(uuid "4a59181a-25d5-4084-9750-02528d41b8b1")
+		)
+		(pin "7"
+			(uuid "6579b5e4-28a8-4da4-a71b-bcaec0d65986")
+		)
+		(pin "8"
+			(uuid "f2b6e306-061d-4f8d-8fca-c484f9b5dbb9")
+		)
+		(pin "9"
+			(uuid "0713ad04-3a2c-4120-90e6-f0b294a30f1a")
+		)
+		(pin "10"
+			(uuid "851ff0d5-099e-4108-854a-c91aee90f139")
+		)
+		(pin "11"
+			(uuid "663793bd-c8b1-4b21-98fe-cfbdab06af2e")
+		)
+		(pin "12"
+			(uuid "97c93c77-5d74-4616-905a-3aded8f171a8")
+		)
+		(instances
+			(project "HSM5c-keys"
+				(path "/5c5e000c-0000-4000-8000-0000000000d5"
+					(reference "J2")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(label "KEY_LED"
+		(at 96.52 91.44 180)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right bottom)
+		)
+		(uuid "0adf48db-1c93-45af-bca6-915658d5bce1")
+	)
+	(label "K1A"
+		(at 96.52 88.9 180)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right bottom)
+		)
+		(uuid "88cc6594-d531-4f30-864d-908915e3f623")
+	)
+	(label "K1B"
+		(at 96.52 86.36 180)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right bottom)
+		)
+		(uuid "41d8e9bb-0316-400f-ac65-1e669b5a6e2a")
+	)
+	(label "K2A"
+		(at 96.52 83.82 180)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right bottom)
+		)
+		(uuid "bb892d8e-3a69-405d-9409-bb83e9760d48")
+	)
+	(label "K2B"
+		(at 96.52 81.28 180)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right bottom)
+		)
+		(uuid "089f2acf-e144-4c33-9d91-3d9aa0e4c418")
+	)
+	(label "K3A"
+		(at 96.52 78.74 180)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right bottom)
+		)
+		(uuid "383bd1ab-1935-4287-a6ce-d1f458a6e879")
+	)
+	(label "ROW1"
+		(at 96.52 76.2 180)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right bottom)
+		)
+		(uuid "8c14d84c-eed5-4280-a6a5-b10ecc888603")
+	)
+	(label "ROW2"
+		(at 96.52 73.66 180)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right bottom)
+		)
+		(uuid "e94e6e80-8e4f-4b76-b277-e397e06ba5d7")
+	)
+	(label "ROW3"
+		(at 96.52 71.12 180)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right bottom)
+		)
+		(uuid "3950340e-c312-4f96-b6d9-3747571dd22d")
+	)
+	(label "ROW4"
+		(at 96.52 68.58 180)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right bottom)
+		)
+		(uuid "6a4d911d-8faf-4a65-b86f-58757710ae0a")
+	)
+	(label "BTN_OK"
+		(at 96.52 66.04 180)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right bottom)
+		)
+		(uuid "ad5af25c-755f-48e4-bb8a-f2a3c14aace3")
+	)
+	(wire
+		(pts
+			(xy 96.52 63.5) (xy 93.98 63.5)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "7298268f-d52e-494a-ae00-e1dac69cb93e")
+	)
+	(symbol
+		(lib_id "power:GND")
+		(at 93.98 63.5 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom no)
+		(on_board yes)
+		(dnp no)
+		(uuid "1bd58d0a-30c0-44d2-8625-6c9e9ba4d3b6")
+		(property "Reference" "#PWR005"
+			(at 97.48 62.1 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Value" "GND"
+			(at 93.98 67.3 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 93.98 63.5 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" "~"
+			(at 93.98 63.5 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Description" ""
+			(at 93.98 63.5 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(pin "1"
+			(uuid "534cf046-e899-46ac-b66b-56a5759ff70a")
+		)
+		(instances
+			(project "HSM5c-keys"
+				(path "/5c5e000c-0000-4000-8000-0000000000d5"
+					(reference "#PWR005")
+					(unit 1)
+				)
+			)
+		)
+	)
 	(sheet_instances
 		(path "/"
 			(page "1")
