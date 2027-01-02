@@ -23599,7 +23599,7 @@
 				)
 			)
 		)
-		(property "Value" "APS6408L-3OBM-BA"
+		(property "Value" "S27KL0642DPBHI023"
 			(at 0 5 180)
 			(layer "F.Fab")
 			(hide yes)
@@ -23635,7 +23635,7 @@
 				)
 			)
 		)
-		(property "MPN" "APS6408L-3OBM-BA"
+		(property "MPN" "S27KL0642DPBHI023"
 			(at 0 0 0)
 			(layer "F.SilkS")
 			(hide yes)

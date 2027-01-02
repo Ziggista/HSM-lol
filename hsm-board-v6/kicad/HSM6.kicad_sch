@@ -44267,7 +44267,7 @@
 				)
 			)
 		)
-		(property "Value" "APS6408L-3OBM-BA"
+		(property "Value" "S27KL0642DPBHI023"
 			(at 492.76 232.15 0)
 			(effects
 				(font
@@ -44302,7 +44302,7 @@
 				(hide yes)
 			)
 		)
-		(property "MPN" "APS6408L-3OBM-BA"
+		(property "MPN" "S27KL0642DPBHI023"
 			(at 492.76 248.92 0)
 			(effects
 				(font

@@ -29,9 +29,6 @@ def lists(board,parts,old_bom,old_cpl):
 if __name__=='__main__':
     for d,n in (('hsm-board-v6','HSM6'),('hsm-board-v6/ball','HSM6B')):
         b,c=lists(f'{d}/kicad/{n}.kicad_pcb',MAIN,rows(f'{d}/fab/bom-jlcpcb.csv'),rows(f'{d}/fab/cpl-jlcpcb.csv'))
-        if n=='HSM6':   # JLCPCB buys the memory from Mouser for you. With no number it is matched by name
-            for l in b:
-                if l[1]=='U13': l[0],l[3]='APS6408L-3OBMX-BA',''
         for l in b:   # JLCPCB closed C84681 and lists the same chip under a new number
             if l[1]=='U8': l[3]='C7464026'
         save(f'{d}/fab/bom-jlcpcb.csv',b); save(f'{d}/fab/cpl-jlcpcb.csv',c); print(n,len(b)-1,'kinds',len(c)-1,'parts')
