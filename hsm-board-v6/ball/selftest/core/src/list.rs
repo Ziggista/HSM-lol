@@ -40,7 +40,7 @@ list! {
     ApproveWire "approve-wire" 6 "APPROVE" "R117";
     Screen "screen" 6 "SCREEN" "J3";
     LightsSeen "lights-seen" 6 "LIGHTS" "D1 TO D21";
-    Keys "keys" 6 "KEYS" if LEGS { "J12 SW4" } else { "J7 SW4" };
+    Keys "keys" 6 "KEYS" "J12 SW4";
     Switches "switches" 6 "SWITCHES" "SW4";
     CaseSwitch "case-switch" 6 "CASE" "J11";
     ResetButton "reset-button" 6 "RESET" "SW3";

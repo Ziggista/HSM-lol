@@ -42,7 +42,7 @@ The light by `APPROVE` blinks whenever it is your turn. After a failure the scre
 
 The **test plug** is a 12-hole plug with these holes joined: `1A R1 3A`, `1B R2`, `2A R3`, `2B R4`, `OK GND`. Use it when the key board isn't fitted.
 
-On the **100-leg board** the key board joins through the flat cable at `J12`. Its 12 holes, `J7`, are wired the same but empty, so a test plug needs 12 pins that press into bare holes. With the plug, `J12` and the cable stay untested. The key board with its switches soldered in is the better test.
+The key board joins through the flat cable at `J12`. The 12 holes at `J7` are wired the same but empty, so a test plug needs 12 pins that press into bare holes. With the plug, `J12` and the cable stay untested, so the key board is the better test.
 
 ## Steps
 
