@@ -1,6 +1,6 @@
 # What the factory test covers on the ball board, HSM6B
 
-Made by [`coverage.py`](coverage.py) from the board's own files. All 141 wires and 181 parts are in this table, and the program's pins match the board's. The names are those of the 26 tests in the report.
+Made by [`coverage.py`](coverage.py) from the board's own files. All 141 wires and 182 parts are in this table, and the program's pins match the board's. The names are those of the 26 tests in the report.
 
 | On the board | Tested by | What stays unproven |
 | --- | --- | --- |
@@ -26,10 +26,10 @@ Made by [`coverage.py`](coverage.py) from the board's own files. All 141 wires a
 | Eight debug lights | `light-chip`, `lights-seen`, **by eye** | The chip finds joined wires, only the eye finds a dead light |
 | Main light | `lights-seen`, **by eye** |  |
 | Light by APPROVE | `approve-wire`, `lights-seen`, **by eye** |  |
-| Key board's APPROVE light | `lights-seen`, **by eye** | Needs the key board. The test plug doesn't show it |
+| Key board's APPROVE light | `lights-seen`, **by eye** | Needs the key board and its cable. The test plug doesn't show it |
 | Power lights, ON and W72 | `lights-seen`, **by eye** |  |
 | Screen | `screen`, `lights-seen`, **by eye** | The chip finds a missing screen, only the eye finds bad dots |
-| Keys and switches 1 to 4 | `keys` | A surge part, D5 to D7, that is missing on a wire it only protects |
+| Keys and switches 1 to 4 | `keys` | A surge part, D5 to D7, that is missing on a wire it only protects. Through the key board and its cable it tests `J12`, through the test plug only the holes `J7` |
 | Switch 5, erase arm | `switches` |  |
 | Switch 7, spare | `switches` |  |
 | APPROVE button on the board | `lights-seen` | The chip can't tell it from the key board's own. Use this one to answer the lights |
