@@ -32,7 +32,7 @@ Line,Designator,Qty per board,Manufacturer part,Package,Fitted by
 31,U8,1,CH340C,SOIC-16_3.9x9.9mm_P1.27mm,factory
 32,U10,1,MCXW727AMFTBT,NXP_SOT619-17_HVQFN48,factory
 33,U12,1,TCA9555PWR,TSSOP-24_4.4x7.8mm_P0.65mm,factory
-34,U13,1,APS6408L-3OBM-BA or APS6408L-3OBMX-BA,BGA-24_6x8mm_Layout5x5_P1.0mm,factory
+34,U13,1,S27KL0642DPBHI023,BGA-24_6x8mm_Layout5x5_P1.0mm,factory
 35,Y1,1,X322524MLB4SI,Crystal_SMD_3225-4Pin_3.2x2.5mm,factory
 36,Y2,1,Q13FC13500004,Crystal_SMD_3215-2Pin_3.2x1.5mm,factory
 37,J3,1,"1x4 socket, 2.54 mm, 8.5 mm tall","through hole, top",by hand
